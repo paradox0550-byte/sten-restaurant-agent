@@ -53,3 +53,8 @@ The canonical ChatGPT knowledge pack now carries versioned governance and valida
 - `manifest.json` records package version 0.5.2, file sizes and SHA-256 checksums.
 
 The nine knowledge blocks were supplemented with controls for RACI/delegation, configured guest-service SLAs, site-specific HACCP validation, current iiko configuration passports, calculation boundaries, audit closure evidence and answer-level AI evaluation. Stage 11 remains open: the reference cases still need to be executed against the actual calculation modules, and local approvals/site pilots remain outstanding.
+
+
+## DUMRAUF Evidence Base 1.0
+
+A source-discovery inventory of 59 owner-supplied labels is included in the ChatGPT pack, with a nine-domain map, claim-level review protocol and an initially empty claim register. Entries without unique bibliographic identifiers remain explicitly unresolved. Discovery indexes and journal homepages are not treated as evidence. Evidence Base 1.0 establishes governance and traceability infrastructure; it does not claim that every methodology statement has already been substantiated.
