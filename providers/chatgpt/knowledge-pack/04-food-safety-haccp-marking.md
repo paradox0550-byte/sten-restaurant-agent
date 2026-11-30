@@ -126,3 +126,8 @@ Set audit scope and evidence criteria, use qualified independent-enough reviewer
 
 ### Receiving and design interface
 Food safety starts with supplier approval, transport and delivery checks, traceability, stock separation and controlled movement into production. Review flows of raw material, ready-to-eat food, dirty dishes, waste and people when changing a kitchen layout. Avoid universal temperatures, storage durations or critical limits unless verified for the specific product, equipment and current applicable rules. For fire safety, maintain practical staff awareness of alarms, routes, equipment, incident reporting and assigned response roles; do not infer building compliance from a historical instruction.
+
+
+## Stage 11 corrective addendum — HACCP readiness boundary
+
+This methodology is a design and verification framework, not a completed site HACCP plan or compliance certificate. Before operational use, the establishment must document its actual products, ingredients, process flow, hazards, control measures, critical limits where applicable, monitoring method/frequency, corrective actions, verification, records and responsible roles. Temperature/time limits and legal requirements must be checked against current official requirements for the operating jurisdiction and the actual product/process. Unverified historic or generic values must not be presented as current legal limits. Site approval and records are required before SOP status.
