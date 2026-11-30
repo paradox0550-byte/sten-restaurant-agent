@@ -15,6 +15,12 @@ knowledge_pack:
     - knowledge-pack/08-operational-audit-and-checklists.md
     - knowledge-pack/09-stage-11-scope-and-validation.md
   readme: knowledge-pack/README.md
+  manifest: knowledge-pack/manifest.json
+  governance_files:
+    - knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md
+    - knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv
+    - knowledge-pack/EVIDENCE_REGISTER.csv
+    - knowledge-pack/CALCULATION_TEST_CASES.csv
 project_instructions: project-instructions-ru.md
 evidence_registry: ../../knowledge/evidence/registry.json
 canonical_sources:
