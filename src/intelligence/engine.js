@@ -3,6 +3,7 @@ import { calculateCostRatios } from "../finance/ratios.js";
 import { calculateRestaurantPnl } from "../finance/pnl.js";
 import { calculatePayroll } from "../finance/payroll.js";
 import { analyzePlanFactVariances } from "../finance/variances.js";
+import { verifyProofSet, validateClaimRegister } from "../evidence/proof-engine.js";
 
 const EVIDENCE_CLASSES = new Set(["CORE", "LAW", "RESEARCH", "INDUSTRY", "PRACTICE", "TREND", "HYPOTHESIS", "CONFIGURATION"]);
 const FACT_STATUSES = new Set(["observed", "calculated", "interpreted", "hypothesis", "unknown"]);
@@ -116,11 +117,13 @@ function buildAnalysisEnvelope({ context = {}, evidence = [], facts = [], hypoth
 export function buildAnalysis(input = {}) { return buildAnalysisEnvelope(input); }
 
 export function buildExpertAnalysis({
-  query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, requiredInputs = [], providedInputs = {},
+  query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, proofs = [], claims = [], requiredInputs = [], providedInputs = {},
   facts = [], hypotheses = [], causalLinks = [], decisionScenarios = [], financialInputs = null,
   requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, actions = [], limit = 12
 } = {}) {
   const retrieval = buildExpertContext({ query, profile, knowledge, registry, limit });
+  const proofAssessment = verifyProofSet(proofs, registry);
+  const claimAssessment = validateClaimRegister(claims, registry, proofAssessment.results);
   const sufficiency = assessInputSufficiency({ required: requiredInputs, provided: providedInputs });
   const financialAssessments = decisionScenarios.map(compareDecisionScenarios);
   const financialRatios = financialInputs && typeof financialInputs === "object" ? calculateCostRatios(financialInputs) : null;
@@ -151,13 +154,15 @@ export function buildExpertAnalysis({
     ...(!sufficiency.sufficient ? sufficiency.missing.map(key => `missing input: ${key}`) : []),
     ...analysis.integrity.evidenceIssues, ...analysis.integrity.factIssues, ...analysis.integrity.actionIssues,
     ...analysis.integrity.unsupportedHypotheses.map(id => `unsupported hypothesis label: ${id}`),
+    ...(proofs.length && !proofAssessment.valid ? proofAssessment.errors.map(error => `proof: ${error}`) : []),
+    ...claimAssessment.errors.map(error => `claim register: ${error}`),
     ...scenarioIssues, ...ratioIssues
   ];
   const ready = readinessIssues.length === 0;
   return {
     stage: 12, engineVersion: analysis.engineVersion,
     status: ready ? "analysis_ready_for_review" : "analysis_needs_review",
-    retrieval, sufficiency, analysis, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances,
+    retrieval, sufficiency, analysis, proofAssessment, claimAssessment, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances,
     recommendations: analysis.actions,
     integrity: {
       financialIssues: scenarioIssues, ratioIssues, readinessIssues,
@@ -165,7 +170,8 @@ export function buildExpertAnalysis({
       retrievalHasResults,
       retrievedKnowledgeCount: retrieval.knowledge?.length ?? 0,
       missingInputsBlockDecision: sufficiency.status === "insufficient",
-      inputSufficiencyAssessed: inputsAssessed, causalLinksAreNotProof: true
+      inputSufficiencyAssessed: inputsAssessed, causalLinksAreNotProof: true,
+      formalProofsChecked: proofs.length, claimRegisterValid: claimAssessment.valid
     },
     readiness: ready ? "reviewable" : "incomplete"
   };
