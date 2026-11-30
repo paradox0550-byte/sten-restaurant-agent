@@ -4,6 +4,7 @@ import { calculateRestaurantPnl } from "../finance/pnl.js";
 import { calculatePayroll } from "../finance/payroll.js";
 import { analyzePlanFactVariances } from "../finance/variances.js";
 import { verifyProofSet, validateClaimRegister } from "../evidence/proof-engine.js";
+import { buildVarianceActionDrafts } from "../workflow/variance-actions.js";
 
 const EVIDENCE_CLASSES = new Set(["CORE", "LAW", "RESEARCH", "INDUSTRY", "PRACTICE", "TREND", "HYPOTHESIS", "CONFIGURATION"]);
 const FACT_STATUSES = new Set(["observed", "calculated", "interpreted", "hypothesis", "unknown"]);
@@ -119,7 +120,7 @@ export function buildAnalysis(input = {}) { return buildAnalysisEnvelope(input);
 export function buildExpertAnalysis({
   query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, proofs = [], claims = null, requiredInputs = [], providedInputs = {},
   facts = [], hypotheses = [], causalLinks = [], decisionScenarios = [], financialInputs = null,
-  requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, actions = [], limit = 12
+  requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, varianceActionRules = {}, actions = [], limit = 12
 } = {}) {
   const retrieval = buildExpertContext({ query, profile, knowledge, registry, limit });
   const proofAssessment = verifyProofSet(proofs, registry);
@@ -130,13 +131,15 @@ export function buildExpertAnalysis({
   const pnl = pnlInput && typeof pnlInput === "object" ? calculateRestaurantPnl(pnlInput) : null;
   const payroll = Array.isArray(payrollRows) ? calculatePayroll(payrollRows, payrollOptions) : null;
   const variances = varianceInput && Array.isArray(varianceInput.rows) ? analyzePlanFactVariances(varianceInput.rows, varianceInput.options ?? {}) : null;
+  const varianceActionDrafts = variances ? buildVarianceActionDrafts(variances, varianceActionRules) : { status: "unavailable", actions: [], unassigned: [] };
+  const allActions = [...actions, ...varianceActionDrafts.actions];
   const normalizedCausalLinks = causalLinks.map((link, index) => ({ ...link, id: link.id ?? `causal-hypothesis-${index + 1}`, label: "HYPOTHESIS", verificationRequired: true }));
   const retrievedEvidence = retrieval.status === "ok" ? retrieval.evidence.filter(item => item.adaptedEvidence).map(item => item.adaptedEvidence) : [];
   const suppliedEvidence = Array.isArray(providedInputs.evidence) ? providedInputs.evidence : [];
   const evidenceById = new Map([...retrievedEvidence, ...suppliedEvidence].map(item => [item.id, item]));
   const evidence = [...evidenceById.values()];
   const allHypotheses = [...hypotheses, ...normalizedCausalLinks];
-  const analysis = buildAnalysisEnvelope({ context: { query: query ?? null, profile, retrievalStatus: retrieval.status }, evidence, facts, hypotheses: allHypotheses, actions });
+  const analysis = buildAnalysisEnvelope({ context: { query: query ?? null, profile, retrievalStatus: retrieval.status }, evidence, facts, hypotheses: allHypotheses, actions: allActions });
   const scenarioIssues = financialAssessments.flatMap((item, index) => item.status === "calculated" ? [] : item.issues.map(issue => `decisionScenarios[${index}]: ${issue}`));
   const requiredMetricNames = [...new Set(requiredFinancialMetrics)];
   const ratioIssues = requiredMetricNames.flatMap(metric => {
@@ -162,7 +165,7 @@ export function buildExpertAnalysis({
   return {
     stage: 12, engineVersion: analysis.engineVersion,
     status: ready ? "analysis_ready_for_review" : "analysis_needs_review",
-    retrieval, sufficiency, analysis, proofAssessment, claimAssessment, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances,
+    retrieval, sufficiency, analysis, proofAssessment, claimAssessment, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances, varianceActionDrafts,
     recommendations: analysis.actions,
     integrity: {
       financialIssues: scenarioIssues, ratioIssues, readinessIssues,
