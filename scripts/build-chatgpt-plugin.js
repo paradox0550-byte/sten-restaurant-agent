@@ -66,6 +66,11 @@ for (const name of knowledgeNames) {
 }
 const extraReferences = [
   ["providers/chatgpt/knowledge-pack/README.md", "knowledge-pack-README.md"],
+  ["providers/chatgpt/knowledge-pack/CALCULATION_TEST_CASES.csv", "calculation-test-cases.csv"],
+  ["providers/chatgpt/knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md", "stage-11-master-audit-register.md"],
+  ["providers/chatgpt/knowledge-pack/EVIDENCE_REGISTER.csv", "evidence-register.csv"],
+  ["providers/chatgpt/knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv", "knowledge-maturity-register.csv"],
+  ["providers/chatgpt/knowledge-pack/manifest.json", "knowledge-pack-manifest.json"],
   ["providers/chatgpt/project-instructions-ru.md", "project-instructions-ru.md"],
   ["docs/STAGE_11/GITHUB_COVERAGE_MAP.md", "github-coverage-map.md"]
 ];
