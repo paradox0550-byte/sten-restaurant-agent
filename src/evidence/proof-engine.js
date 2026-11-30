@@ -65,3 +65,27 @@ export function verifyProofSet(proofs,registry) {
   }
   return {valid:errors.length===0,results,errors};
 }
+
+const CLAIM_STATUSES = new Set(["internal_method","source_review_required","conditional_proof","calculation_test_required","configuration_dependent"]);
+export function validateClaimRegister(register, registry, proofResults = []) {
+  const errors = [];
+  if (!register || typeof register !== "object" || !Array.isArray(register.blocks) || !Array.isArray(register.claims)) return {valid:false,errors:["claim register must contain blocks[] and claims[]"],claimCount:0,blockCount:0};
+  const blockIds=new Set(register.blocks.map(block=>block?.id).filter(Boolean)), claimIds=new Set();
+  for (const [index,claim] of register.claims.entries()) {
+    const prefix=`claims[${index}]`;
+    if (!claim?.id || claimIds.has(claim.id)) errors.push(`${prefix}: claim id missing or duplicated`);
+    if (claim?.id) claimIds.add(claim.id);
+    if (!blockIds.has(claim?.block_id)) errors.push(`${prefix}: unknown block_id`);
+    if (!claim?.section || !claim?.statement || !claim?.kind) errors.push(`${prefix}: section, statement and kind are required`);
+    if (!CLAIM_STATUSES.has(claim?.status)) errors.push(`${prefix}: unsupported claim status`);
+    for (const id of claim?.evidence_ids ?? []) if (!registry?.records?.some(record=>record.id===id)) errors.push(`${prefix}: unknown evidence_id ${id}`);
+    for (const id of claim?.source_candidate_ids ?? []) if (!registry?.records?.some(record=>record.id===id)) errors.push(`${prefix}: unknown source_candidate_id ${id}`);
+    if (claim?.status==="conditional_proof") {
+      const result=proofResults.find(item=>item.id===claim.proof_id);
+      if (!result || !result.valid || result.status!=="conditionally_valid") errors.push(`${prefix}: conditional_proof must reference a valid conditionally-valid proof`);
+    }
+    if (claim?.status==="calculation_test_required" && !claim.test_refs?.length) errors.push(`${prefix}: calculation_test_required needs test_refs`);
+    if (claim?.status==="internal_method" && !(claim.evidence_ids?.length || claim.test_refs?.length)) errors.push(`${prefix}: internal_method needs a governance evidence id or test reference`);
+  }
+  return {valid:errors.length===0,errors,claimCount:register.claims.length,blockCount:register.blocks.length,byStatus:Object.fromEntries([...CLAIM_STATUSES].map(status=>[status,register.claims.filter(claim=>claim.status===status).length]))};
+}
