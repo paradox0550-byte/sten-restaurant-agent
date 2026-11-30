@@ -117,3 +117,8 @@ Treat it as both production space and a visible service touchpoint. Evaluate sig
 
 ### Review gates
 Use staged decisions: concept and process flows → layout alternatives → equipment/utilities schedule → operational simulation at peak → specialist review → documentation and cost reconciliation → commissioning and observation. Track unresolved assumptions, owner and evidence. Never carry forward historical equipment brands, project durations, dimensions or temperature setpoints as universal specifications.
+
+
+## Stage 11 corrective addendum — calculation and workload guardrails
+
+Keep full precision in intermediate calculations and apply an explicitly configured rounding policy only for display/final output. Distinguish missing, zero, negative and unavailable values; never replace missing cost, quantity, interval or station assignment with zero. Ratios with zero denominators are N/A/blocked. Negative contribution remains negative and must not be clamped. Negative sales quantities require classified return/reversal semantics before inclusion. For kitchen workload, define whether setup/changeover is per batch or per interval, use ceiling for batch count only when batch size is valid, check interval boundaries and productive availability (0 < utilization <= 1), and prevent one employee from being counted in two stations during the same interval. A missing station route produces partial/unavailable workload, not an inferred route.
