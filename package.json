@@ -10,7 +10,8 @@
     "validate:package": "node scripts/validate-package.js",
     "scan:secrets": "node scripts/scan-package-secrets.js",
     "package:source": "node scripts/create-source-archive.js",
-    "build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js"
+    "build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js",
+    "validate:proofs": "node src/evidence/proof-cli.js"
   },
   "engines": {
     "node": ">=18"
