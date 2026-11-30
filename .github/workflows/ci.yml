@@ -20,6 +20,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Validate evidence registry
         run: npm run validate:evidence
+      - name: Validate formal proof graph
+        run: npm run validate:proofs
       - name: Verify package and manifest integrity
         run: npm run validate:package
       - name: Scan tracked package files for high-confidence secrets
