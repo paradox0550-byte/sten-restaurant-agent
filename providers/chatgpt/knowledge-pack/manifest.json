@@ -78,8 +78,8 @@
     },
     {
       "path": "knowledge-pack/EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv",
-      "size_bytes": 12713,
-      "sha256": "ddb583202742ad8963f50717a3a04b21df86cb04b03f917a748e78ac96eeacdd"
+      "size_bytes": 12831,
+      "sha256": "1b11a2181348e7cc6b9decc81897a97294f0fe05e7c8b17153ac8eb06b24c8f4"
     },
     {
       "path": "knowledge-pack/EVIDENCE_BASE_1.0_DOMAIN_MAP.md",
