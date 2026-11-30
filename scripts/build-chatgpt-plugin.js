@@ -71,6 +71,11 @@ const extraReferences = [
   ["providers/chatgpt/knowledge-pack/EVIDENCE_REGISTER.csv", "evidence-register.csv"],
   ["providers/chatgpt/knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv", "knowledge-maturity-register.csv"],
   ["providers/chatgpt/knowledge-pack/manifest.json", "knowledge-pack-manifest.json"],
+  ["providers/chatgpt/knowledge-pack/EVIDENCE_BASE_1.0_README.md", "evidence-base-1.0-readme.md"],
+  ["providers/chatgpt/knowledge-pack/EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv", "evidence-base-1.0-source-catalog.csv"],
+  ["providers/chatgpt/knowledge-pack/EVIDENCE_BASE_1.0_DOMAIN_MAP.md", "evidence-base-1.0-domain-map.md"],
+  ["providers/chatgpt/knowledge-pack/EVIDENCE_BASE_1.0_REVIEW_PROTOCOL.md", "evidence-base-1.0-review-protocol.md"],
+  ["providers/chatgpt/knowledge-pack/EVIDENCE_CLAIM_REGISTER.csv", "evidence-claim-register.csv"],
   ["providers/chatgpt/project-instructions-ru.md", "project-instructions-ru.md"],
   ["docs/STAGE_11/GITHUB_COVERAGE_MAP.md", "github-coverage-map.md"]
 ];
