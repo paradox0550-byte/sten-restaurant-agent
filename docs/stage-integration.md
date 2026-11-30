@@ -100,3 +100,10 @@ Stage 14 is ready for owner-led private pilot testing after the current candidat
 ## Business Writing — management communication
 
 The provider-neutral `src/writing/` module prepares briefs for operational documents and correspondence, carries source references into factual claims, provides editorial checks, and structures manager-task drafts. The host model remains responsible for language generation. Drafts require human approval; task assignment and email delivery are not implemented. Email preflight is a configuration checklist, not a spam-filter bypass or deliverability guarantee. See `docs/business-writing.md`.
+
+
+## Stage 11 corrective knowledge edition 0.5.2
+
+The ChatGPT knowledge pack has a corrective document edition 0.5.2. The nine knowledge blocks now state separate provenance and maturity dimensions, local authority/RACI requirements, configured guest-service SLAs, site-specific HACCP prerequisites, an iiko configuration passport, calculation boundary rules, finance reconciliation controls, evidence-backed audit closure and answer-level AI evaluation requirements.
+
+The package also contains a master register for AUD-01–AUD-10, maturity and evidence registers, 20 calculation reference cases and a SHA-256 file manifest. These are document and specification corrections. They do not close Stage 11 substantive validation, prove executable calculator correctness, certify HACCP/legal applicability or approve any site SOP. Stage 11 remains open until the corresponding expert reviews, code-level test runs, site pilots and approvals are evidenced.
