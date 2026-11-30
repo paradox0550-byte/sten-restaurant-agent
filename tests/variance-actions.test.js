@@ -41,7 +41,6 @@ test("only material unfavorable variances become action drafts", () => {
 });
 
 test("missing approved action rule does not invent an owner or deadline", () => {
-  const { analyzePlanFactVariances } = await import("../src/finance/variances.js");
   const result = buildVarianceActionDrafts(analyzePlanFactVariances(rows, options), {});
   assert.equal(result.actions.length, 0);
   assert.equal(result.status, "rules_required");
@@ -62,21 +61,24 @@ test("expert engine turns configured material variance into a manager recommenda
   assert.match(result.recommendations[0].description, /План: 300000 RUB/);
 });
 
-test("management cycle keeps source references on the created task", () => {
+test("expert management cycle creates a task and keeps variance source references", () => {
   const cycle = createManagementCycle({
     tenantId: "tenant-a",
     establishmentId: "restaurant-1",
     actor: "owner",
-    analysisInput: {
-      evidence: [{ id: "e1", class: "CORE", source: "approved management rule", scope: "tenant", date: "2026-11-30" }],
-      actions: [{
-        title: "Investigate food cost",
-        ownerRole: "Шеф-повар",
-        dueOrTiming: "До пятницы",
-        verificationMetric: "Food cost",
-        sourceReferences: ["approved-budget", "iiko-pnl"]
-      }]
+    expertAnalysisInput: {
+      query: "food cost plan fact",
+      knowledge: [{ id: "k-food-cost", title: "Food cost control", text: "Food cost and COGS restaurant control", topics: ["finance"] }],
+      requiredInputs: ["period"],
+      providedInputs: {
+        period: "2026-10",
+        evidence: [{ id: "approved-budget", class: "CORE", source: "Approved budget", scope: "restaurant-1", date: "2026-10-01" }]
+      },
+      varianceInput: { rows, options },
+      varianceActionRules: rules
     }
   });
+  assert.equal(cycle.status, "ready_for_approval");
+  assert.equal(cycle.tasks.length, 1);
   assert.deepEqual(cycle.tasks[0].source_references, ["approved-budget", "iiko-pnl"]);
 });
