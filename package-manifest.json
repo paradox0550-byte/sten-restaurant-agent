@@ -1,6 +1,6 @@
 {
   "package": "DUMRAUF — Business Intelligence & Management Systems",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "status": "working-core",
   "stage_integration": [
     1,
@@ -504,7 +504,12 @@
     "tools/calculators/menu/engineering.js",
     "tools/calculators/service/recovery.js",
     "tools/excel-analysis/README.md",
-    "tools/spreadsheet-engine/README.md"
+    "tools/spreadsheet-engine/README.md",
+    "providers/chatgpt/knowledge-pack/CALCULATION_TEST_CASES.csv",
+    "providers/chatgpt/knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md",
+    "providers/chatgpt/knowledge-pack/EVIDENCE_REGISTER.csv",
+    "providers/chatgpt/knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv",
+    "providers/chatgpt/knowledge-pack/manifest.json"
   ],
   "tests": {
     "stage4_existing": 11,
@@ -542,7 +547,6 @@
   "tenant_distribution": {
     "description": "Curated tenant-facing ChatGPT knowledge pack only. This is not the complete source-code archive.",
     "files": [
-      "providers/chatgpt/project-instructions-ru.md",
       "providers/chatgpt/knowledge-pack/01-core-rules-and-evidence.md",
       "providers/chatgpt/knowledge-pack/02-restaurant-management-and-shift.md",
       "providers/chatgpt/knowledge-pack/03-guest-service-and-recovery.md",
@@ -552,7 +556,13 @@
       "providers/chatgpt/knowledge-pack/07-finance-payroll-and-labor.md",
       "providers/chatgpt/knowledge-pack/08-operational-audit-and-checklists.md",
       "providers/chatgpt/knowledge-pack/09-stage-11-scope-and-validation.md",
-      "providers/chatgpt/knowledge-pack/README.md"
+      "providers/chatgpt/knowledge-pack/CALCULATION_TEST_CASES.csv",
+      "providers/chatgpt/knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md",
+      "providers/chatgpt/knowledge-pack/EVIDENCE_REGISTER.csv",
+      "providers/chatgpt/knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv",
+      "providers/chatgpt/knowledge-pack/README.md",
+      "providers/chatgpt/knowledge-pack/manifest.json",
+      "providers/chatgpt/project-instructions-ru.md"
     ],
     "excluded_private_or_internal_paths": [
       "knowledge/evidence/registry.json",
