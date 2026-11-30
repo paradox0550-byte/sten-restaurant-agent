@@ -118,3 +118,8 @@ Prepare a frozen or reconciled cutoff, complete goods movements, identify counti
 
 ### Supplier-to-stock chain
 Forecast demand using menu, expected load and existing stock; approve purchase against authorization; evaluate supplier reliability and product specifications; check deliveries for identity, quantity, condition and traceability; register acceptance or discrepancy; route approved stock to correct storage; monitor recurring claims. The lowest purchase price is not automatically the lowest total cost. Keep physical quantity variance distinct from cost variance.
+
+
+## Stage 11 corrective addendum — iiko configuration passport
+
+Any rule about iiko documents, stock movements, write-offs, close periods or user permissions is configuration-dependent. Before diagnosing a discrepancy, capture a configuration passport: iiko product/version and deployment, outlet and legal entity, warehouse topology, stock accounting model, document types/statuses, recipe and modifier rules, write-off basis, inventory timing, period-close rules, role/permission matrix, integrations and effective date. Historical screenshots or prior-version behaviour are evidence of that historical configuration only. Without a current passport, label the conclusion as conditional and request a sample document/export; do not call it a universal system error.
