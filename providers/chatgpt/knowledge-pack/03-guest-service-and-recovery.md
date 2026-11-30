@@ -134,3 +134,8 @@ On a suspected defect: **do not serve** → isolate/return the item using the lo
 
 ### Cross-functional delay
 When a kitchen/bar station becomes a bottleneck, the manager coordinates production priorities and guest communication, checks course synchronization, and logs impact. Avoid blaming one function without timestamps and production evidence.
+
+
+## Stage 11 corrective addendum — service thresholds and compensation
+
+Response-time targets, recovery SLAs, compensation types and monetary limits are establishment configuration, not universal DUMRAUF constants. Record each threshold with service stage, start/stop event, measurement source, applicable daypart/channel, owner and approval date. A compensation recommendation must check the employee's delegated authority and local limits. If no approved threshold or authority is available, state that it is not configured and escalate; do not invent a numeric SLA or compensation amount.
