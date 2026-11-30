@@ -1,10 +1,10 @@
 {
   "package": "DUMRAUF ChatGPT Knowledge Pack",
   "version": "0.5.2",
-  "release_status": "corrective edition; document-level controls and reference cases added; executable validation remains pending",
+  "release_status": "corrective edition; source discovery catalog and claim-level review infrastructure added; claim substantiation and executable validation remain open",
   "build_date": "2026-11-30",
   "source_package_version": "0.5.1",
-  "scope": "nine knowledge blocks plus governance and validation artifacts",
+  "scope": "nine knowledge blocks plus governance, calculation tests and Evidence Base 1.0 source/review artifacts",
   "files": [
     {
       "path": "knowledge-pack/01-core-rules-and-evidence.md",
@@ -58,8 +58,8 @@
     },
     {
       "path": "knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md",
-      "size_bytes": 3387,
-      "sha256": "a2b505a555e2b2237504db321df8fea5a1f4014c90114bc4c10cefe0341a11f2"
+      "size_bytes": 3576,
+      "sha256": "031488ae952dfcc7b3147118b3856fe3f9ca14ab96c4cae35ed90b558be3b0ec"
     },
     {
       "path": "knowledge-pack/EVIDENCE_REGISTER.csv",
@@ -73,8 +73,34 @@
     },
     {
       "path": "knowledge-pack/README.md",
-      "size_bytes": 4629,
-      "sha256": "7a7ac3fbc6a993a641914760642c16a37aa26d04dd1d12d544e1891ef0cdb095"
+      "size_bytes": 5518,
+      "sha256": "97d76e5b57c61ae0f4cfa53bf1be41b0dcfd508d1afd72667d3c92173654f473"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv",
+      "size_bytes": 12713,
+      "sha256": "63fe670976b745601e4b7e8f050f29c7857bab563e81fad3bbeea5f1c16e4d21"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_DOMAIN_MAP.md",
+      "size_bytes": 4418,
+      "sha256": "864788b2e8c0327b2822bdec52a7ea9a7ea86048810a2c4b67b73c6cb1fef96a"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_REVIEW_PROTOCOL.md",
+      "size_bytes": 6449,
+      "sha256": "537a675c33517234a4661439de356952f794f0f6b34ecb667dc2a80c3c957ea7"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_CLAIM_REGISTER.csv",
+      "size_bytes": 210,
+      "sha256": "41b81d63445a3688fc7c533ad81c49b090616c1320217410a59846d93a3f58c5"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_README.md",
+      "size_bytes": 2047,
+      "sha256": "7810e2405fc2e8d0b8274578119702f3f2df0a1a943992dc72f7dd629469fba7"
     }
-  ]
+  ],
+  "evidence_base_version": "1.0.0"
 }
