@@ -20,6 +20,11 @@ knowledge_pack:
     - knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md
     - knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv
     - knowledge-pack/EVIDENCE_REGISTER.csv
+    - knowledge-pack/EVIDENCE_BASE_1.0_README.md
+    - knowledge-pack/EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv
+    - knowledge-pack/EVIDENCE_BASE_1.0_DOMAIN_MAP.md
+    - knowledge-pack/EVIDENCE_BASE_1.0_REVIEW_PROTOCOL.md
+    - knowledge-pack/EVIDENCE_CLAIM_REGISTER.csv
     - knowledge-pack/CALCULATION_TEST_CASES.csv
 project_instructions: project-instructions-ru.md
 evidence_registry: ../../knowledge/evidence/registry.json
