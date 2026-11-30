@@ -20,6 +20,7 @@ export function verifyProof(proof, registry) {
     if (node.kind === "source_fact") {
       if (!Array.isArray(node.evidence_ids) || !node.evidence_ids.length) { errors.push(`${node.id}: source_fact requires evidence_ids`); continue; }
       if (!node.exact_locator) errors.push(`${node.id}: source_fact requires exact_locator`);
+      if (!node.source_excerpt || typeof node.source_excerpt !== "string") errors.push(`${node.id}: source_fact requires source_excerpt`);
       for (const evidenceId of node.evidence_ids) {
         const record = registry?.records?.find(item => item.id === evidenceId);
         if (!record) errors.push(`${node.id}: evidence record not found: ${evidenceId}`);
