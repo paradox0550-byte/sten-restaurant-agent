@@ -117,13 +117,13 @@ function buildAnalysisEnvelope({ context = {}, evidence = [], facts = [], hypoth
 export function buildAnalysis(input = {}) { return buildAnalysisEnvelope(input); }
 
 export function buildExpertAnalysis({
-  query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, proofs = [], claims = [], requiredInputs = [], providedInputs = {},
+  query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, proofs = [], claims = null, requiredInputs = [], providedInputs = {},
   facts = [], hypotheses = [], causalLinks = [], decisionScenarios = [], financialInputs = null,
   requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, actions = [], limit = 12
 } = {}) {
   const retrieval = buildExpertContext({ query, profile, knowledge, registry, limit });
   const proofAssessment = verifyProofSet(proofs, registry);
-  const claimAssessment = validateClaimRegister(claims, registry, proofAssessment.results);
+  const claimAssessment = claims ? validateClaimRegister(claims, registry, proofAssessment.results) : { valid:true, errors:[], claimCount:0, blockCount:0, byStatus:{} };
   const sufficiency = assessInputSufficiency({ required: requiredInputs, provided: providedInputs });
   const financialAssessments = decisionScenarios.map(compareDecisionScenarios);
   const financialRatios = financialInputs && typeof financialInputs === "object" ? calculateCostRatios(financialInputs) : null;
