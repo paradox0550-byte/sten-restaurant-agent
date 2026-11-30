@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { buildVarianceActionDrafts } from "../src/workflow/variance-actions.js";
 import { createManagementCycle } from "../src/workflow/cycle.js";
 import { buildExpertAnalysis } from "../src/intelligence/engine.js";
+import { analyzePlanFactVariances } from "../src/finance/variances.js";
 
 const rows = [{
   id: "food-cost-oct",
@@ -32,7 +33,6 @@ const rules = {
 };
 
 test("only material unfavorable variances become action drafts", () => {
-  const { analyzePlanFactVariances } = await import("../src/finance/variances.js");
   const result = buildVarianceActionDrafts(analyzePlanFactVariances(rows, options), rules);
   assert.equal(result.actions.length, 1);
   assert.equal(result.actions[0].ownerRole, "Шеф-повар");
