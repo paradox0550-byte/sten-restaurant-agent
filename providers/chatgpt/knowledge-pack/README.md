@@ -58,3 +58,8 @@ ChatGPT Project использует инструкции и документы 
 Не обещайте автоматическое обновление документов после публикации новой версии. Для обновления заменяйте комплект целиком. Не смешивайте файлы разных выпусков.
 
 **Нет источника — нет факта. Отсутствует — не значит ноль.**
+
+
+## ChatGPT Project skills and workflows
+
+Для полноценной установки Project дополнительно загрузите девять прикладных файлов из `providers/chatgpt/project-skills/` и библиотеку `providers/chatgpt/CHATGPT_WORKFLOWS_RU.md`. Инструкции `providers/chatgpt/project-instructions-ru.md` копируются в отдельное поле Project instructions, а не загружаются как источник. Подробный порядок находится в `providers/chatgpt/CHATGPT_PROJECT_INSTALL_RU.md`.
