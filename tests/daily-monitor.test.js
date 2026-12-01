@@ -98,7 +98,7 @@ test("rules and observations from another tenant cannot create findings", () => 
     rules: [{ ...rules[0], tenantId: "tenant-other" }]
   }));
   assert.equal(result.findings.length, 0);
-  assert.equal(result.status, "not_configured");
+  assert.equal(result.status, "incomplete");
   assert.equal(result.invalidObservations.length, 1);
 });
 
