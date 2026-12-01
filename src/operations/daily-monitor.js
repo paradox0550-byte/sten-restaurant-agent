@@ -97,7 +97,12 @@ export function detectDailyOperationalIssues({
 
   const scopedRules = rules.filter(rule => withinScope(rule, tenantId, establishmentId));
   const ruleCheck = validateDailyMonitorRules(scopedRules);
-  const applicableRules = scopedRules.filter(rule => rule.status === "approved");
+  const seenRuleIds = new Set();
+  const applicableRules = scopedRules.filter(rule => {
+    if (rule.status !== "approved" || !validateDailyMonitorRules([rule]).valid || seenRuleIds.has(rule.id)) return false;
+    seenRuleIds.add(rule.id);
+    return true;
+  });
   const feedCheck = feedAssessment({ requiredFeeds, feeds, checkedAt });
   const observationMap = new Map();
   const invalidObservations = [];
