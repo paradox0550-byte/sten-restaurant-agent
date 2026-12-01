@@ -1,25 +1,51 @@
-name: Publish DUMRAUF release assets
+name: Publish DUMRAUF release
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: Published release tag to build and attach assets for (for example v0.5.2)
-        required: true
+        description: Optional existing tag to build and publish (for example v0.5.2)
+        required: false
         type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: dumrauf-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
-  build-and-upload:
-    name: Build, verify and attach release assets
+  build-and-publish:
+    name: Build, verify and publish release assets
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve release tag
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "A release tag is required" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
       - name: Check out the exact release tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
 
       - name: Set up Node.js
@@ -27,15 +53,31 @@ jobs:
         with:
           node-version: 22
 
-      - name: Verify that the target is an existing published release
+      - name: Validate release tag and version
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName
-          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" = "false"
-          test "$(gh release view "$RELEASE_TAG" --json isPrerelease --jq '.isPrerelease')" = "false"
+          VERSION="$(node -p "require('./package.json').version")"
+          test "$RELEASE_TAG" = "v$VERSION" || {
+            echo "Tag $RELEASE_TAG does not match package version $VERSION" >&2
+            exit 1
+          }
+
+      - name: Create a draft release if one does not exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --draft --title "DUMRAUF Intelligence $RELEASE_TAG" --generate-notes
+          fi
+          IS_PRERELEASE="$(gh release view "$RELEASE_TAG" --json isPrerelease --jq '.isPrerelease')"
+          test "$IS_PRERELEASE" = "false" || {
+            echo "Refusing to publish a prerelease tag" >&2
+            exit 1
+          }
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -62,10 +104,10 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum dist/dumrauf-intelligence-chatgpt-plugin.tar.gz >> dist/SHA256SUMS.txt
-          printf '%s\\n' 'dumrauf-intelligence-chatgpt-plugin.tar.gz' >> dist/CONTENTS.txt
+          printf '%s\n' 'dumrauf-intelligence-chatgpt-plugin.tar.gz' >> dist/CONTENTS.txt
           sort -o dist/SHA256SUMS.txt dist/SHA256SUMS.txt
 
-      - name: Verify release assets exist
+      - name: Verify release assets and both checksums
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
@@ -73,21 +115,26 @@ jobs:
           test -s dist/dumrauf-intelligence-chatgpt-plugin.tar.gz
           test -s dist/SHA256SUMS.txt
           test -s dist/CONTENTS.txt
+          sha256sum --check dist/SHA256SUMS.txt
 
-      - name: Attach verified assets to the existing GitHub Release
+      - name: Upload assets and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
           KNOWLEDGE_ZIP="$(find dist -maxdepth 1 -type f -name 'dumrauf-knowledge-pack-*.zip' -print -quit)"
           test -n "$KNOWLEDGE_ZIP"
           gh release upload "$RELEASE_TAG" "$KNOWLEDGE_ZIP" dist/dumrauf-intelligence-chatgpt-plugin.tar.gz dist/SHA256SUMS.txt dist/CONTENTS.txt --clobber
+          gh release edit "$RELEASE_TAG" --draft=false
 
-      - name: Verify uploaded assets
+      - name: Verify published release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" = "false"
+          EXPECTED="$(printf '%s\n' "dumrauf-knowledge-pack-$(node -p "require('./package.json').version").zip" dumrauf-intelligence-chatgpt-plugin.tar.gz SHA256SUMS.txt CONTENTS.txt | sort)"
+          ACTUAL="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort)"
+          diff -u <(echo "$EXPECTED") <(echo "$ACTUAL")
