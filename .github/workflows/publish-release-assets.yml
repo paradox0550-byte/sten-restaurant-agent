@@ -1,4 +1,5 @@
 name: Publish DUMRAUF release
+# Release branches create the version tag and publish verified assets without browser automation.
 
 on:
   push:
