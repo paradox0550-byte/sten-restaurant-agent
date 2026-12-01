@@ -59,4 +59,4 @@ distribution:
   instructions_in_separate_project_field: true
   total_source_files_in_repository_including_instruction_copy: 21
   within_target_attachment_limit: true
-note: Upload the 9 curated knowledge Markdown files, 10 ChatGPT Project skill files and CHATGPT_WORKFLOWS_RU.md as 20 Project Sources. Copy project-instructions-ru.md into the separate Project instructions field; do not upload it as a Source. The installation guide is for setup and is not part of the 19-source knowledge set. Governance files are maintained in GitHub and are not required Project attachments. The Project does not execute repository code or create external integrations.
+note: Upload the 9 curated knowledge Markdown files, 10 ChatGPT Project skill files and CHATGPT_WORKFLOWS_RU.md as 20 Project Sources. Copy project-instructions-ru.md into the separate Project instructions field; do not upload it as a Source. The installation guide is for setup and is not part of the 20-source knowledge set. Governance files are maintained in GitHub and are not required Project attachments. The Project does not execute repository code or create external integrations.
