@@ -62,4 +62,4 @@ ChatGPT Project использует инструкции и документы 
 
 ## ChatGPT Project skills and workflows
 
-Для полноценной установки Project дополнительно загрузите девять прикладных файлов из `providers/chatgpt/project-skills/` и библиотеку `providers/chatgpt/CHATGPT_WORKFLOWS_RU.md`. Инструкции `providers/chatgpt/project-instructions-ru.md` копируются в отдельное поле Project instructions, а не загружаются как источник. Подробный порядок находится в `providers/chatgpt/CHATGPT_PROJECT_INSTALL_RU.md`.
+Для полноценной установки Project дополнительно загрузите десять прикладных файлов из `providers/chatgpt/project-skills/` включая навык 10 «Маркетинговая стратегия и лояльность», и библиотеку `providers/chatgpt/CHATGPT_WORKFLOWS_RU.md`. Инструкции `providers/chatgpt/project-instructions-ru.md` копируются в отдельное поле Project instructions, а не загружаются как источник. Подробный порядок находится в `providers/chatgpt/CHATGPT_PROJECT_INSTALL_RU.md`.
