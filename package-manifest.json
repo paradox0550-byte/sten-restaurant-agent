@@ -449,6 +449,7 @@
     "providers/chatgpt/project-skills/08-service-and-guest-recovery.md",
     "providers/chatgpt/project-skills/09-menu-and-kitchen-workload.md",
     "providers/chatgpt/project-skills/10-marketing-strategy-and-customer-loyalty.md",
+    "providers/chatgpt/project-skills/11-loyalty-economics-and-guest-lifecycle.md",
     "providers/claude/mcp-config.json",
     "providers/claude/project-instructions.md",
     "providers/claude/skills/README.md",
@@ -586,7 +587,7 @@
     "14": "test_candidate_ready_in_progress_owner_release_approval_pending"
   },
   "tenant_distribution": {
-    "description": "ChatGPT Project-ready user-facing pack: nine knowledge blocks, ten Project skill files and one workflow library (20 Project Sources), with Project instructions supplied separately. Excludes internal evidence registries and developer-only files.",
+    "description": "ChatGPT Project-ready user-facing pack: nine knowledge blocks, eleven Project skill files and one workflow library (21 Project Sources), with Project instructions supplied separately. Excludes internal evidence registries and developer-only files.",
     "files": [
       "providers/chatgpt/knowledge-pack/01-core-rules-and-evidence.md",
       "providers/chatgpt/knowledge-pack/02-restaurant-management-and-shift.md",
@@ -607,6 +608,7 @@
       "providers/chatgpt/project-skills/08-service-and-guest-recovery.md",
       "providers/chatgpt/project-skills/09-menu-and-kitchen-workload.md",
       "providers/chatgpt/project-skills/10-marketing-strategy-and-customer-loyalty.md",
+      "providers/chatgpt/project-skills/11-loyalty-economics-and-guest-lifecycle.md",
       "providers/chatgpt/CHATGPT_WORKFLOWS_RU.md",
       "providers/chatgpt/project-instructions-ru.md"
     ],
