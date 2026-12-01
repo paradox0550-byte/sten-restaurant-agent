@@ -24,6 +24,8 @@ jobs:
         run: npm run validate:proofs
       - name: Verify package and manifest integrity
         run: npm run validate:package
+      - name: Validate ChatGPT Project pack
+        run: npm run validate:chatgpt-project
       - name: Scan tracked package files for high-confidence secrets
         run: npm run scan:secrets
       - name: Run test suite
