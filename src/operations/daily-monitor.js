@@ -121,6 +121,10 @@ export function detectDailyOperationalIssues({
     observationMap.set(key, list);
   }
 
+  const ruleObservationGaps = applicableRules.flatMap(rule => {
+    if (rule.required === false || observationMap.has(`${rule.domain}::${rule.metric}`)) return [];
+    return [{ domain: rule.domain, metric: rule.metric, reason: "required_rule_observation_missing", requiredBy: rule.id, status: "missing" }];
+  });
   const observationGaps = requiredObservations.flatMap(requirement => {
     const key = `${requirement.domain}::${requirement.metric}`;
     return observationMap.has(key) ? [] : [{
@@ -140,7 +144,8 @@ export function detectDailyOperationalIssues({
         event.establishmentId === establishmentId &&
         event.ruleId === rule.id &&
         Number.isFinite(Date.parse(event.occurredAt)) &&
-        Date.parse(event.occurredAt) >= Date.parse(checkedAt) - (rule.recurrenceWindowDays ?? 0) * 86400000
+        Date.parse(event.occurredAt) >= Date.parse(checkedAt) - (rule.recurrenceWindowDays ?? 0) * 86400000 &&
+        Date.parse(event.occurredAt) <= Date.parse(checkedAt)
       );
       const recurrenceCount = prior.length + 1;
       const repeated = rule.recurrenceThreshold !== undefined && recurrenceCount >= rule.recurrenceThreshold;
@@ -187,7 +192,7 @@ export function detectDailyOperationalIssues({
     }];
   });
 
-  const gaps = [...feedCheck.gaps, ...observationGaps.map(gap => ({ ...gap, status: "missing" }))];
+  const gaps = [...feedCheck.gaps, ...ruleObservationGaps, ...observationGaps.map(gap => ({ ...gap, status: "missing" }))];
   const status = gaps.length || invalidObservations.length || !ruleCheck.valid
     ? "incomplete"
     : applicableRules.length === 0
