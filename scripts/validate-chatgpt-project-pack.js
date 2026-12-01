@@ -32,14 +32,15 @@ const skills = [
   "07-food-safety-and-sanitation.md",
   "08-service-and-guest-recovery.md",
   "09-menu-and-kitchen-workload.md",
-  "10-marketing-strategy-and-customer-loyalty.md"
+  "10-marketing-strategy-and-customer-loyalty.md",
+  "11-loyalty-economics-and-guest-lifecycle.md"
 ].map((name) => "providers/chatgpt/project-skills/" + name);
 const workflow = "providers/chatgpt/CHATGPT_WORKFLOWS_RU.md";
 const instructions = "providers/chatgpt/project-instructions-ru.md";
 const projectSources = [...core, ...skills, workflow];
 const distribution = manifest.tenant_distribution?.files ?? [];
 
-if (projectSources.length !== 20) fail("expected exactly 20 Project Sources");
+if (projectSources.length !== 21) fail("expected exactly 21 Project Sources");
 for (const path of [...projectSources, instructions, "providers/chatgpt/CHATGPT_PROJECT_INSTALL_RU.md"]) {
   if (!fs.existsSync(path)) fail("required file missing: " + path);
 }
@@ -63,9 +64,9 @@ for (const path of skills) {
 }
 const workflowText = read(workflow);
 const scenarioCount = (workflowText.match(/^## \d+\./gm) ?? []).length;
-if (scenarioCount !== 13) fail("expected 13 workflow scenarios, found " + scenarioCount);
+if (scenarioCount !== 14) fail("expected 14 workflow scenarios, found " + scenarioCount);
 if (!workflowText.includes("Универсальная карточка проблемы")) fail("workflow library missing universal issue card");
 if (!manifest.files?.includes("scripts/validate-chatgpt-project-pack.js")) fail("validator is missing from package manifest");
 if (!process.exitCode) {
-  console.log("ChatGPT Project pack verified: 9 knowledge files + 10 skills + 1 workflow library = 20 Sources; separate instructions " + instructionText.length + " chars; 13 scenarios.");
+  console.log("ChatGPT Project pack verified: 9 knowledge files + 11 skills + 1 workflow library = 21 Sources; separate instructions " + instructionText.length + " chars; 14 scenarios.");
 }
