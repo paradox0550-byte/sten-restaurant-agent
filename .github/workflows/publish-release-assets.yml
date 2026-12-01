@@ -120,7 +120,7 @@ jobs:
           test -s dist/dumrauf-intelligence-chatgpt-plugin.tar.gz
           test -s dist/SHA256SUMS.txt
           test -s dist/CONTENTS.txt
-          sha256sum --check dist/SHA256SUMS.txt
+          (cd dist && sha256sum --check SHA256SUMS.txt)
 
       - name: Upload assets and publish the release
         env:
