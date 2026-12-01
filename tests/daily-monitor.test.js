@@ -92,6 +92,16 @@ test("stale feeds and absent required observations are surfaced separately", () 
   assert.ok(result.dataGaps.some(x => x.metric === "opening_ready" && x.status === "missing"));
 });
 
+test("an approved rule with no matching observation is reported as a data gap", () => {
+  const result = detectDailyOperationalIssues(input({
+    observations: [],
+    rules: [rules[0]]
+  }));
+  assert.equal(result.status, "incomplete");
+  assert.equal(result.findings.length, 0);
+  assert.ok(result.dataGaps.some(x => x.requiredBy === "r-opening" && x.reason === "required_rule_observation_missing"));
+});
+
 test("rules and observations from another tenant cannot create findings", () => {
   const result = detectDailyOperationalIssues(input({
     observations: [{ ...observations[0], tenantId: "tenant-other" }],
