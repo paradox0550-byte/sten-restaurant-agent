@@ -47,10 +47,10 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Check out the exact release tag
+      - name: Check out the triggering commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.release.outputs.tag }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Set up Node.js
@@ -83,6 +83,12 @@ jobs:
             echo "Refusing to publish a prerelease tag" >&2
             exit 1
           }
+
+      - name: Check out the created or existing release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          fetch-depth: 0
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
