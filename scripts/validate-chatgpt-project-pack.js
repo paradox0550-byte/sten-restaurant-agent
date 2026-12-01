@@ -67,5 +67,5 @@ if (scenarioCount !== 13) fail("expected 13 workflow scenarios, found " + scenar
 if (!workflowText.includes("Универсальная карточка проблемы")) fail("workflow library missing universal issue card");
 if (!manifest.files?.includes("scripts/validate-chatgpt-project-pack.js")) fail("validator is missing from package manifest");
 if (!process.exitCode) {
-  console.log("ChatGPT Project pack verified: 9 knowledge files + 10 skills + 1 workflow library = 20 Sources; separate instructions " + instructionText.length + " chars; 12 scenarios.");
+  console.log("ChatGPT Project pack verified: 9 knowledge files + 10 skills + 1 workflow library = 20 Sources; separate instructions " + instructionText.length + " chars; 13 scenarios.");
 }
