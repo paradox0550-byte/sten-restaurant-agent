@@ -95,8 +95,9 @@ export function detectDailyOperationalIssues({
   if (!text(tenantId) || !text(establishmentId)) throw new Error("DAILY_MONITOR_TENANT_AND_ESTABLISHMENT_REQUIRED");
   if (!Number.isFinite(Date.parse(checkedAt))) throw new Error("DAILY_MONITOR_CHECKED_AT_INVALID");
 
-  const ruleCheck = validateDailyMonitorRules(rules);
-  const applicableRules = rules.filter(rule => rule.status === "approved" && withinScope(rule, tenantId, establishmentId));
+  const scopedRules = rules.filter(rule => withinScope(rule, tenantId, establishmentId));
+  const ruleCheck = validateDailyMonitorRules(scopedRules);
+  const applicableRules = scopedRules.filter(rule => rule.status === "approved");
   const feedCheck = feedAssessment({ requiredFeeds, feeds, checkedAt });
   const observationMap = new Map();
   const invalidObservations = [];
@@ -182,8 +183,15 @@ export function detectDailyOperationalIssues({
   });
 
   const gaps = [...feedCheck.gaps, ...observationGaps.map(gap => ({ ...gap, status: "missing" }))];
+  const status = gaps.length || invalidObservations.length || !ruleCheck.valid
+    ? "incomplete"
+    : applicableRules.length === 0
+      ? "not_configured"
+      : findings.length
+        ? "attention_required"
+        : "no_deviations_detected";
   return {
-    status: gaps.length || invalidObservations.length || !ruleCheck.valid ? "incomplete" : findings.length ? "attention_required" : "no_configured_deviations",
+    status,
     scope: { tenantId, establishmentId, shiftId, checkedAt },
     domains: [...DOMAINS],
     ruleAssessment: ruleCheck,
