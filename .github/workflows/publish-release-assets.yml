@@ -2,6 +2,8 @@ name: Publish DUMRAUF release
 
 on:
   push:
+    branches:
+      - 'release/v*'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -33,6 +35,8 @@ jobs:
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG="$INPUT_TAG"
+          elif [[ "$REF_NAME" == release/v* ]]; then
+            TAG="${REF_NAME#release/}"
           else
             TAG="$REF_NAME"
           fi
@@ -71,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --draft --title "DUMRAUF Intelligence $RELEASE_TAG" --generate-notes
+            gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "DUMRAUF Intelligence $RELEASE_TAG" --generate-notes
           fi
           IS_PRERELEASE="$(gh release view "$RELEASE_TAG" --json isPrerelease --jq '.isPrerelease')"
           test "$IS_PRERELEASE" = "false" || {
