@@ -39,9 +39,10 @@ project_skills:
     - project-skills/07-food-safety-and-sanitation.md
     - project-skills/08-service-and-guest-recovery.md
     - project-skills/09-menu-and-kitchen-workload.md
+    - project-skills/10-marketing-strategy-and-customer-loyalty.md
 workflows:
   file: CHATGPT_WORKFLOWS_RU.md
-  scenarios: 12
+  scenarios: 13
 installation_guide: CHATGPT_PROJECT_INSTALL_RU.md
 evidence_registry: ../../knowledge/evidence/registry.json
 canonical_sources:
@@ -54,8 +55,8 @@ canonical_sources:
   - ../../skills/
   - ../../docs/
 distribution:
-  project_sources: 19
+  project_sources: 20
   instructions_in_separate_project_field: true
-  total_source_files_in_repository_including_instruction_copy: 20
+  total_source_files_in_repository_including_instruction_copy: 21
   within_target_attachment_limit: true
-note: Upload the 9 curated knowledge Markdown files, 9 ChatGPT Project skill files and CHATGPT_WORKFLOWS_RU.md as 19 Project Sources. Copy project-instructions-ru.md into the separate Project instructions field; do not upload it as a Source. The installation guide is for setup and is not part of the 19-source knowledge set. Governance files are maintained in GitHub and are not required Project attachments. The Project does not execute repository code or create external integrations.
+note: Upload the 9 curated knowledge Markdown files, 10 ChatGPT Project skill files and CHATGPT_WORKFLOWS_RU.md as 20 Project Sources. Copy project-instructions-ru.md into the separate Project instructions field; do not upload it as a Source. The installation guide is for setup and is not part of the 19-source knowledge set. Governance files are maintained in GitHub and are not required Project attachments. The Project does not execute repository code or create external integrations.
