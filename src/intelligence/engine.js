@@ -5,6 +5,7 @@ import { calculatePayroll } from "../finance/payroll.js";
 import { analyzePlanFactVariances } from "../finance/variances.js";
 import { verifyProofSet, validateClaimRegister } from "../evidence/proof-engine.js";
 import { buildVarianceActionDrafts } from "../workflow/variance-actions.js";
+import { detectDailyOperationalIssues } from "../operations/daily-monitor.js";
 
 const EVIDENCE_CLASSES = new Set(["CORE", "LAW", "RESEARCH", "INDUSTRY", "PRACTICE", "TREND", "HYPOTHESIS", "CONFIGURATION"]);
 const FACT_STATUSES = new Set(["observed", "calculated", "interpreted", "hypothesis", "unknown"]);
@@ -120,7 +121,7 @@ export function buildAnalysis(input = {}) { return buildAnalysisEnvelope(input);
 export function buildExpertAnalysis({
   query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, proofs = [], claims = null, requiredInputs = [], providedInputs = {},
   facts = [], hypotheses = [], causalLinks = [], decisionScenarios = [], financialInputs = null,
-  requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, varianceActionRules = {}, actions = [], limit = 12
+  requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, varianceActionRules = {}, dailyOperationsInput = null, actions = [], limit = 12
 } = {}) {
   const retrieval = buildExpertContext({ query, profile, knowledge, registry, limit });
   const proofAssessment = verifyProofSet(proofs, registry);
@@ -132,7 +133,14 @@ export function buildExpertAnalysis({
   const payroll = Array.isArray(payrollRows) ? calculatePayroll(payrollRows, payrollOptions) : null;
   const variances = varianceInput && Array.isArray(varianceInput.rows) ? analyzePlanFactVariances(varianceInput.rows, varianceInput.options ?? {}) : null;
   const varianceActionDrafts = variances ? buildVarianceActionDrafts(variances, varianceActionRules) : { status: "unavailable", actions: [], unassigned: [] };
-  const allActions = [...actions, ...varianceActionDrafts.actions];
+  const dailyMonitoring = dailyOperationsInput ? detectDailyOperationalIssues(dailyOperationsInput) : null;
+  const dailyOperationalActions = (dailyMonitoring?.actionDrafts ?? []).map(action => ({
+    id: action.id, title: action.title, description: action.description,
+    ownerRole: action.ownerRole, dueOrTiming: action.dueAt,
+    verificationMetric: action.verificationMetric, priority: action.priority,
+    sourceReferences: action.sourceReferences
+  }));
+  const allActions = [...actions, ...varianceActionDrafts.actions, ...dailyOperationalActions];
   const normalizedCausalLinks = causalLinks.map((link, index) => ({ ...link, id: link.id ?? `causal-hypothesis-${index + 1}`, label: "HYPOTHESIS", verificationRequired: true }));
   const retrievedEvidence = retrieval.status === "ok" ? retrieval.evidence.filter(item => item.adaptedEvidence).map(item => item.adaptedEvidence) : [];
   const suppliedEvidence = Array.isArray(providedInputs.evidence) ? providedInputs.evidence : [];
@@ -165,7 +173,7 @@ export function buildExpertAnalysis({
   return {
     stage: 12, engineVersion: analysis.engineVersion,
     status: ready ? "analysis_ready_for_review" : "analysis_needs_review",
-    retrieval, sufficiency, analysis, proofAssessment, claimAssessment, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances, varianceActionDrafts,
+    retrieval, sufficiency, analysis, proofAssessment, claimAssessment, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances, varianceActionDrafts, dailyMonitoring,
     recommendations: analysis.actions,
     integrity: {
       financialIssues: scenarioIssues, ratioIssues, readinessIssues,
