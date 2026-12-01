@@ -153,3 +153,8 @@ For each activity record objective, target guest segment, offer, restaurant/depa
 
 ### Spreadsheet integrity
 Reject divide-by-zero results, missing denominators and mixed periods. If baseline sales are zero, percentage growth may be undefined; if baseline is absent, report “нет данных”. Do not claim ROI, profit uplift or attribution without approved cost definitions and evidence. Inventory losses and purchases must be reconciled with actual stock movements before interpreting cost changes.
+
+
+## Stage 11 corrective addendum — financial calculation integrity
+
+Before comparing financial values, align metric definition, period, outlet/entity, currency, unit, tax basis, gross/net basis and source. Apply refunds, discounts, VAT and delivery commissions only under an identified accounting/reporting policy; do not mix VAT-inclusive revenue with VAT-exclusive costs. Preserve signed reversals and negative expenses with account/document classification; do not automatically label them favourable. Missing plan is not zero; a zero plan permits an absolute variance only where bases are comparable, while percentage variance is N/A. Reconcile advances and payroll cash payments against accruals to prevent double counting. Unmapped accounts remain separately visible and make affected subtotals partial. Record formula version and calculation lineage.

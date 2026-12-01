@@ -92,3 +92,14 @@ External actions require a real connected tool, permission and any required user
 Legal, tax, labor, consumer, licensing, fire and sanitary conclusions require current official sources, exact provision, effective date and applicability to the actual activity. Training material, historical procedures and consultant checklists can identify questions for review; they cannot certify compliance.
 
 Escalate immediate threats to food safety, guest/staff health, fire safety or personal security through the establishment's approved procedure.
+
+
+## Stage 11 corrective addendum — version 0.5.2
+
+### Two independent knowledge dimensions
+
+Every knowledge item must carry both (1) provenance and (2) application maturity/approval. Provenance describes where a claim comes from (CORE, RESEARCH, INDUSTRY, PRACTICE, CONFIGURATION, TREND or HYPOTHESIS); it does not authorize use. Maturity describes whether a method is drafted, reviewed, piloted or approved for a defined scope. Approval scope, jurisdiction/site, effective date and approver are separate fields. A source class must never be used as a maturity status.
+
+### Evidence admission
+
+A decision-critical external claim requires an accessible source or controlled locator, issuer/author, publication/effective date, jurisdiction, exact section/page/field, applicability limits, reviewer and next review date. Unverified or out-of-scope evidence is explicitly labelled and cannot be promoted to a universal rule. Absence of a source remains unknown, not confirmation.

@@ -1,0 +1,10 @@
+method_id,method_title,source_block,provenance_tags,maturity_status,approval_scope,jurisdiction_or_site,owner_role,approver_role,version,effective_date,review_date,evidence_ids,pilot_or_test_ids,limitations,change_id
+DM-M01,Core Rules,01,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Confirm method-level scope and evidence before promotion,CHG-ST11-0.5.2
+DM-M02,Restaurant Management,02,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Confirm method-level scope and evidence before promotion,CHG-ST11-0.5.2
+DM-M03,Guest Service,03,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Confirm method-level scope and evidence before promotion,CHG-ST11-0.5.2
+DM-M04,Food Safety / HACCP,04,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Requires site and jurisdiction validation,CHG-ST11-0.5.2
+DM-M05,iiko / Stock Audit,05,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Requires current configuration passport,CHG-ST11-0.5.2
+DM-M06,Menu Engineering / Kitchen Workforce,06,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Requires executable reference tests and site calibration,CHG-ST11-0.5.2
+DM-M07,Finance / Payroll,07,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Requires source mapping and executable reference tests,CHG-ST11-0.5.2
+DM-M08,Operational Audit,08,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Requires operational sample and independent retest,CHG-ST11-0.5.2
+DM-M09,Stage 11 Governance,09,CORE,M2_DRAFTED,REFERENCE_ONLY,,Methodology owner,,0.5.2,,,,,Requires change-control adoption and answer-level evaluation,CHG-ST11-0.5.2

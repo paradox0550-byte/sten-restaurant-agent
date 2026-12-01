@@ -32,6 +32,7 @@ export function createManagementCycle({
         sourceFactIds: action.sourceFactIds ?? action.source_fact_ids ?? [],
         evidenceIds: action.evidenceIds ?? action.evidence_ids ?? [],
         hypothesisIds: action.hypothesisIds ?? action.hypothesis_ids ?? [],
+        sourceReferences: action.sourceReferences ?? action.source_references ?? [],
         priority: action.priority ?? "normal", createdBy: actor, at
       }));
     }

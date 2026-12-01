@@ -40,3 +40,21 @@
 3. Extract selected deterministic calculations into supported ChatGPT tools only where a real host/MCP implementation exists; otherwise retain transparent model calculations with independent checks.
 4. Build and run provider-level test prompts for factual grounding, calculation integrity, restaurant context separation, legal applicability, missing-data handling and refusal to claim unavailable integrations.
 5. Keep release versions pinned and repeat the transfer/read-back audit whenever the canonical GitHub pack changes.
+
+
+## Corrective edition 0.5.2
+
+The canonical ChatGPT knowledge pack now carries versioned governance and validation artifacts alongside the nine domain blocks:
+
+- `DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md` tracks AUD-01–AUD-10 and explicitly distinguishes document fixes from verified closure.
+- `KNOWLEDGE_MATURITY_REGISTER.csv` separates provenance, maturity, approval scope and owner.
+- `EVIDENCE_REGISTER.csv` defines the source-level evidence record; empty rows are not evidence.
+- `CALCULATION_TEST_CASES.csv` defines 20 reference and boundary scenarios for menu, kitchen workload and finance calculations.
+- `manifest.json` records package version 0.5.2, file sizes and SHA-256 checksums.
+
+The nine knowledge blocks were supplemented with controls for RACI/delegation, configured guest-service SLAs, site-specific HACCP validation, current iiko configuration passports, calculation boundaries, audit closure evidence and answer-level AI evaluation. Stage 11 remains open: the reference cases still need to be executed against the actual calculation modules, and local approvals/site pilots remain outstanding.
+
+
+## DUMRAUF Evidence Base 1.0
+
+A source-discovery inventory of 59 owner-supplied labels is included in the ChatGPT pack, with a nine-domain map, claim-level review protocol and an initially empty claim register. Entries without unique bibliographic identifiers remain explicitly unresolved. Discovery indexes and journal homepages are not treated as evidence. Evidence Base 1.0 establishes governance and traceability infrastructure; it does not claim that every methodology statement has already been substantiated.

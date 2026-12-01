@@ -3,6 +3,9 @@ import { calculateCostRatios } from "../finance/ratios.js";
 import { calculateRestaurantPnl } from "../finance/pnl.js";
 import { calculatePayroll } from "../finance/payroll.js";
 import { analyzePlanFactVariances } from "../finance/variances.js";
+import { verifyProofSet, validateClaimRegister } from "../evidence/proof-engine.js";
+import { buildVarianceActionDrafts } from "../workflow/variance-actions.js";
+import { detectDailyOperationalIssues } from "../operations/daily-monitor.js";
 
 const EVIDENCE_CLASSES = new Set(["CORE", "LAW", "RESEARCH", "INDUSTRY", "PRACTICE", "TREND", "HYPOTHESIS", "CONFIGURATION"]);
 const FACT_STATUSES = new Set(["observed", "calculated", "interpreted", "hypothesis", "unknown"]);
@@ -116,24 +119,35 @@ function buildAnalysisEnvelope({ context = {}, evidence = [], facts = [], hypoth
 export function buildAnalysis(input = {}) { return buildAnalysisEnvelope(input); }
 
 export function buildExpertAnalysis({
-  query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, requiredInputs = [], providedInputs = {},
+  query, profile = {}, knowledge = [], registry = EMPTY_REGISTRY, proofs = [], claims = null, requiredInputs = [], providedInputs = {},
   facts = [], hypotheses = [], causalLinks = [], decisionScenarios = [], financialInputs = null,
-  requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, actions = [], limit = 12
+  requiredFinancialMetrics = [], pnlInput = null, payrollRows = null, payrollOptions = {}, varianceInput = null, varianceActionRules = {}, dailyOperationsInput = null, actions = [], limit = 12
 } = {}) {
   const retrieval = buildExpertContext({ query, profile, knowledge, registry, limit });
+  const proofAssessment = verifyProofSet(proofs, registry);
+  const claimAssessment = claims ? validateClaimRegister(claims, registry, proofAssessment.results) : { valid:true, errors:[], claimCount:0, blockCount:0, byStatus:{} };
   const sufficiency = assessInputSufficiency({ required: requiredInputs, provided: providedInputs });
   const financialAssessments = decisionScenarios.map(compareDecisionScenarios);
   const financialRatios = financialInputs && typeof financialInputs === "object" ? calculateCostRatios(financialInputs) : null;
   const pnl = pnlInput && typeof pnlInput === "object" ? calculateRestaurantPnl(pnlInput) : null;
   const payroll = Array.isArray(payrollRows) ? calculatePayroll(payrollRows, payrollOptions) : null;
   const variances = varianceInput && Array.isArray(varianceInput.rows) ? analyzePlanFactVariances(varianceInput.rows, varianceInput.options ?? {}) : null;
+  const varianceActionDrafts = variances ? buildVarianceActionDrafts(variances, varianceActionRules) : { status: "unavailable", actions: [], unassigned: [] };
+  const dailyMonitoring = dailyOperationsInput ? detectDailyOperationalIssues(dailyOperationsInput) : null;
+  const dailyOperationalActions = (dailyMonitoring?.actionDrafts ?? []).map(action => ({
+    id: action.id, title: action.title, description: action.description,
+    ownerRole: action.ownerRole, dueOrTiming: action.dueAt,
+    verificationMetric: action.verificationMetric, priority: action.priority,
+    sourceReferences: action.sourceReferences
+  }));
+  const allActions = [...actions, ...varianceActionDrafts.actions, ...dailyOperationalActions];
   const normalizedCausalLinks = causalLinks.map((link, index) => ({ ...link, id: link.id ?? `causal-hypothesis-${index + 1}`, label: "HYPOTHESIS", verificationRequired: true }));
   const retrievedEvidence = retrieval.status === "ok" ? retrieval.evidence.filter(item => item.adaptedEvidence).map(item => item.adaptedEvidence) : [];
   const suppliedEvidence = Array.isArray(providedInputs.evidence) ? providedInputs.evidence : [];
   const evidenceById = new Map([...retrievedEvidence, ...suppliedEvidence].map(item => [item.id, item]));
   const evidence = [...evidenceById.values()];
   const allHypotheses = [...hypotheses, ...normalizedCausalLinks];
-  const analysis = buildAnalysisEnvelope({ context: { query: query ?? null, profile, retrievalStatus: retrieval.status }, evidence, facts, hypotheses: allHypotheses, actions });
+  const analysis = buildAnalysisEnvelope({ context: { query: query ?? null, profile, retrievalStatus: retrieval.status }, evidence, facts, hypotheses: allHypotheses, actions: allActions });
   const scenarioIssues = financialAssessments.flatMap((item, index) => item.status === "calculated" ? [] : item.issues.map(issue => `decisionScenarios[${index}]: ${issue}`));
   const requiredMetricNames = [...new Set(requiredFinancialMetrics)];
   const ratioIssues = requiredMetricNames.flatMap(metric => {
@@ -151,13 +165,15 @@ export function buildExpertAnalysis({
     ...(!sufficiency.sufficient ? sufficiency.missing.map(key => `missing input: ${key}`) : []),
     ...analysis.integrity.evidenceIssues, ...analysis.integrity.factIssues, ...analysis.integrity.actionIssues,
     ...analysis.integrity.unsupportedHypotheses.map(id => `unsupported hypothesis label: ${id}`),
+    ...(proofs.length && !proofAssessment.valid ? proofAssessment.errors.map(error => `proof: ${error}`) : []),
+    ...claimAssessment.errors.map(error => `claim register: ${error}`),
     ...scenarioIssues, ...ratioIssues
   ];
   const ready = readinessIssues.length === 0;
   return {
     stage: 12, engineVersion: analysis.engineVersion,
     status: ready ? "analysis_ready_for_review" : "analysis_needs_review",
-    retrieval, sufficiency, analysis, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances,
+    retrieval, sufficiency, analysis, proofAssessment, claimAssessment, causalLinks: normalizedCausalLinks, financialAssessments, financialRatios, pnl, payroll, variances, varianceActionDrafts, dailyMonitoring,
     recommendations: analysis.actions,
     integrity: {
       financialIssues: scenarioIssues, ratioIssues, readinessIssues,
@@ -165,7 +181,8 @@ export function buildExpertAnalysis({
       retrievalHasResults,
       retrievedKnowledgeCount: retrieval.knowledge?.length ?? 0,
       missingInputsBlockDecision: sufficiency.status === "insufficient",
-      inputSufficiencyAssessed: inputsAssessed, causalLinksAreNotProof: true
+      inputSufficiencyAssessed: inputsAssessed, causalLinksAreNotProof: true,
+      formalProofsChecked: proofs.length, claimRegisterValid: claimAssessment.valid
     },
     readiness: ready ? "reviewable" : "incomplete"
   };

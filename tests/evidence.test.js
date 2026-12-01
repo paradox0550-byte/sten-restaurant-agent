@@ -18,7 +18,9 @@ import {validateEvidence} from "../src/intelligence/engine.js";
 
 test("reviewed Evidence Registry records adapt into the Stage 4 envelope",()=>{
  const adapted=adaptEvidenceRegistry(registry);
- assert.equal(adapted.evidence.length,3);
+ assert.equal(adapted.evidence.length,5);
+ assert.ok(adapted.evidence.some(x=>x.id==="law.ru.trts-021-2011"));
+ assert.ok(adapted.evidence.some(x=>x.id==="law.ru.sanpin-4282-26"));
  assert.ok(adapted.excluded.some(x=>x.id==="law.placeholder-intake-template"));
  assert.equal(validateEvidence(adapted.evidence).valid,true);
 });

@@ -1,0 +1,106 @@
+{
+  "package": "DUMRAUF ChatGPT Knowledge Pack",
+  "version": "0.5.2",
+  "release_status": "corrective edition; source discovery catalog and claim-level review infrastructure added; claim substantiation and executable validation remain open",
+  "build_date": "2026-11-30",
+  "source_package_version": "0.5.1",
+  "scope": "nine knowledge blocks plus governance, calculation tests and Evidence Base 1.0 source/review artifacts",
+  "files": [
+    {
+      "path": "knowledge-pack/01-core-rules-and-evidence.md",
+      "size_bytes": 6372,
+      "sha256": "7e1b60ac4e138b19d10103c1ece1984ffbdf4ca227c838f079ef7c170a7f17f6"
+    },
+    {
+      "path": "knowledge-pack/02-restaurant-management-and-shift.md",
+      "size_bytes": 11040,
+      "sha256": "6ad045116b51ede0dab98092fb6610cb8d1c0d80a9ba18c9f4b4687800378a1c"
+    },
+    {
+      "path": "knowledge-pack/03-guest-service-and-recovery.md",
+      "size_bytes": 8212,
+      "sha256": "9cc69b51a5e9180995aab6d0b91c613085ea7b2bd4218f26f6d804cdb285fdac"
+    },
+    {
+      "path": "knowledge-pack/04-food-safety-haccp-marking.md",
+      "size_bytes": 9227,
+      "sha256": "be4f4c9294fc09263a589c722dae913f9c3714d656a4102c7b5100802e42d5e1"
+    },
+    {
+      "path": "knowledge-pack/05-iiko-stock-and-calculator-audit.md",
+      "size_bytes": 7863,
+      "sha256": "dfb23ef2d1be9c03e30db8cdeea9e8cd2db0b21deeb4464ec40ff772a0e01fc7"
+    },
+    {
+      "path": "knowledge-pack/06-menu-engineering-and-kitchen-workforce.md",
+      "size_bytes": 8699,
+      "sha256": "21771064ab3d49f1b321249a6d9925c492b560a8a2de7abd5017852caef1fa3f"
+    },
+    {
+      "path": "knowledge-pack/07-finance-payroll-and-labor.md",
+      "size_bytes": 10088,
+      "sha256": "89de3d0ca8c6da18f17369df3de93c547fc7b3e376edc9fec55b26f34fd8b588"
+    },
+    {
+      "path": "knowledge-pack/08-operational-audit-and-checklists.md",
+      "size_bytes": 5706,
+      "sha256": "57b6018702e043751086ee702173a261af35ed6ec6b6cde7613102cc865e8bb7"
+    },
+    {
+      "path": "knowledge-pack/09-stage-11-scope-and-validation.md",
+      "size_bytes": 6574,
+      "sha256": "5c08690cae2680ea9adfb10843cbda2370e1d48ad6f3eafacd8accaea6ea2098"
+    },
+    {
+      "path": "knowledge-pack/CALCULATION_TEST_CASES.csv",
+      "size_bytes": 3301,
+      "sha256": "6a6aa7dbd7f2a2419db2d596e5f080098e44f05a95f32d98b9868a97e8faab82"
+    },
+    {
+      "path": "knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md",
+      "size_bytes": 3576,
+      "sha256": "c9fdb4884ab45a548a4133d7354893ee5da49ffe3bf88c4ce13c0b27e9082d79"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_REGISTER.csv",
+      "size_bytes": 282,
+      "sha256": "b89584aa659443ca375cb05d973f814445807e7a7a7e5db6c3baf62f332a7ca0"
+    },
+    {
+      "path": "knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv",
+      "size_bytes": 1647,
+      "sha256": "30bd3f7e6466df817a45c82331757daf2f2bccd3296a8ffde7fd0b692915afe6"
+    },
+    {
+      "path": "knowledge-pack/README.md",
+      "size_bytes": 5518,
+      "sha256": "e9bcc31b9e522eeb381242f2797e8bcbc5897da7b40cb2fbd23fbf5cc080d859"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv",
+      "size_bytes": 12831,
+      "sha256": "a075db55465170587c5bd90d719122cb3413a33f08423a5af9d39c24190e2440"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_DOMAIN_MAP.md",
+      "size_bytes": 4418,
+      "sha256": "137ff78b44770f494a45c21dfe032290af0c2d15e49c41e028dcf545a932a4e0"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_REVIEW_PROTOCOL.md",
+      "size_bytes": 6449,
+      "sha256": "922967faf79dd7bada3610e6df1c04cc5068d6e4f135db12d863dae9e1d95f10"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_CLAIM_REGISTER.csv",
+      "size_bytes": 210,
+      "sha256": "9a241aea864991f76433ea82b4557df93b0bfcea49b0f1a306f10b89f8f2b7e3"
+    },
+    {
+      "path": "knowledge-pack/EVIDENCE_BASE_1.0_README.md",
+      "size_bytes": 2047,
+      "sha256": "0bb0ed06a8cdfb802b71d28ccac5b7bb8523561d733ec4d9994b94ac4f687d4b"
+    }
+  ],
+  "evidence_base_version": "1.0.0"
+}

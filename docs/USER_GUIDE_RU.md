@@ -1,4 +1,4 @@
-# DUMRAUF Intelligence 0.5.1 — руководство пользователя
+# DUMRAUF Intelligence 0.5.2 — руководство пользователя
 
 ## 1. Что такое DUMRAUF Intelligence
 
@@ -91,3 +91,11 @@ DUMRAUF не заменяет POS, бухгалтерскую систему, ю
 
 Официальные исходники и выпуски: https://github.com/paradox0550-byte/sten-restaurant-agent
 Официальный выпуск 0.5.1: https://github.com/paradox0550-byte/sten-restaurant-agent/releases/tag/v0.5.1
+
+## 10. Полный комплект ChatGPT Project 0.5.2
+
+Подготовлен расширенный Project-комплект: 9 базовых файлов знаний, 9 прикладных Project-навыков и 1 библиотека из 12 рабочих сценариев. Всего 19 файлов Sources; инструкции проекта находятся отдельно в поле Project instructions. Список и порядок загрузки: `providers/chatgpt/CHATGPT_PROJECT_INSTALL_RU.md`; состав и пути: `providers/chatgpt/knowledge-manifest.yaml`.
+
+Девять Project-навыков — это адаптированные инструкции для ChatGPT Projects. Они дополняют 27 специализированных SKILL.md в plugin source, но не означают, что все 27 плагинных навыков автоматически активируются внутри любого Project. Для Project загружайте именно девять файлов из `providers/chatgpt/project-skills/`.
+
+Комплект проверяет и структурирует работу с загруженными файлами. Он не включает автоматический доступ к iiko, POS, банку, ОФД, Google Forms, почте или постоянному хранилищу. Эти интеграции должны быть отдельно доступны в ChatGPT и проверены фактическим чтением данных.

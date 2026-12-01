@@ -73,3 +73,10 @@ Before generating a user-facing pack:
 - verify tenant isolation and that no other customer's records are in the output;
 - run content, schema, calculation and answer-level tests;
 - require explicit release approval.
+
+
+## Stage 11 corrective addendum — maturity, change control and AI evaluation
+
+Use separate controlled fields for provenance, method maturity, task execution status and approval scope. Suggested maturity progression: M0 inventoried → M1 source-linked → M2 drafted → M3 expert-reviewed → M4 site-piloted → M5 approved for a named scope. Approval is not global: record site/format/jurisdiction, owner, approver, version, effective date, evidence and review date. Changes require a change ID, reason, impact analysis, reviewer/approver, effective date, communication and rollback path.
+
+AI answers must be evaluated at answer level with versioned cases for source fidelity, missing-data handling, arithmetic, tax-basis comparability, authority/approval boundaries, legal applicability, restaurant/tenant isolation, unsafe action refusal and claims about integrations. Record expected answer properties, critical-failure gates, observed output, evaluator and model/prompt/package versions. Passing document checks or retrieval tests does not certify professional answer quality. Stage 11 remains open until expert review, site pilots and calculation/evaluation runs are evidenced.

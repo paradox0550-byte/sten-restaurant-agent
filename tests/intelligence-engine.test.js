@@ -6,6 +6,10 @@ import {
 } from "../src/intelligence/engine.js";
 
 const law = { id: "law-1", class: "LAW", source: "Official legal publication", scope: "national", jurisdiction: "RU", date: "2026-01-01", effectiveStatus: "in_force" };
+import fs from "node:fs";
+const evidenceRegistry = JSON.parse(fs.readFileSync(new URL("../knowledge/evidence/registry.json", import.meta.url), "utf8"));
+const proofSet = JSON.parse(fs.readFileSync(new URL("../knowledge/evidence/proofs.json", import.meta.url), "utf8"));
+const claimRegister = JSON.parse(fs.readFileSync(new URL("../knowledge/evidence/claims.json", import.meta.url), "utf8"));
 
 test("evidence validation requires jurisdiction and effective status for law", () => {
   assert.equal(validateEvidence([law]).valid, true);
@@ -156,4 +160,33 @@ test("expert analysis blocks a declared required financial metric that is unavai
   });
   assert.equal(result.readiness, "incomplete");
   assert.ok(result.integrity.ratioIssues.some(issue => issue.includes("kitchenFoodCost")));
+});
+
+test("expert intelligence engine verifies formal proofs and nine-block claim register", () => {
+  const result = buildExpertAnalysis({
+    query: "HACCP food safety",
+    profile: { sector: "restaurant", format: "casual dining", jurisdiction: "RU" },
+    knowledge: [{ id: "k-haccp", title: "HACCP food safety", text: "HACCP manufacturer food safety procedures", topics: ["food safety"] }],
+    registry: evidenceRegistry, proofs: proofSet.proofs, claims: claimRegister,
+    requiredInputs: ["period"], providedInputs: { period: "2026-11" }
+  });
+  assert.equal(result.proofAssessment.valid, true, result.proofAssessment.errors.join("\\n"));
+  assert.equal(result.proofAssessment.results[0].status, "conditionally_valid");
+  assert.equal(result.claimAssessment.valid, true, result.claimAssessment.errors.join("\\n"));
+  assert.equal(result.claimAssessment.blockCount, 9);
+  assert.equal(result.claimAssessment.claimCount, 18);
+  assert.equal(result.integrity.formalProofsChecked, 1);
+});
+
+test("expert intelligence engine blocks malformed proof graphs", () => {
+  const invalidProofs = structuredClone(proofSet.proofs);
+  invalidProofs[0].nodes[2].proposition = { atom: "unrelated_conclusion" };
+  const result = buildExpertAnalysis({
+    query: "HACCP food safety",
+    knowledge: [{ id: "k-haccp", title: "HACCP", text: "HACCP food safety" }],
+    registry: evidenceRegistry, proofs: invalidProofs,
+    requiredInputs: ["period"], providedInputs: { period: "2026-11" }
+  });
+  assert.equal(result.proofAssessment.valid, false);
+  assert.ok(result.integrity.readinessIssues.some(issue => issue.startsWith("proof:")));
 });

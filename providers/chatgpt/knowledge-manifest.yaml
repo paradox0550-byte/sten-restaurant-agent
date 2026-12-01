@@ -1,7 +1,8 @@
-version: 2
-package: STEN
+version: 3
+package: DUMRAUF Intelligence
 provider: chatgpt_project
 attachment_limit_target: 25
+project_instructions: project-instructions-ru.md
 knowledge_pack:
   directory: knowledge-pack/
   files:
@@ -15,7 +16,35 @@ knowledge_pack:
     - knowledge-pack/08-operational-audit-and-checklists.md
     - knowledge-pack/09-stage-11-scope-and-validation.md
   readme: knowledge-pack/README.md
-project_instructions: project-instructions-ru.md
+  manifest: knowledge-pack/manifest.json
+  governance_files:
+    - knowledge-pack/DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md
+    - knowledge-pack/KNOWLEDGE_MATURITY_REGISTER.csv
+    - knowledge-pack/EVIDENCE_REGISTER.csv
+    - knowledge-pack/EVIDENCE_BASE_1.0_README.md
+    - knowledge-pack/EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv
+    - knowledge-pack/EVIDENCE_BASE_1.0_DOMAIN_MAP.md
+    - knowledge-pack/EVIDENCE_BASE_1.0_REVIEW_PROTOCOL.md
+    - knowledge-pack/EVIDENCE_CLAIM_REGISTER.csv
+    - knowledge-pack/CALCULATION_TEST_CASES.csv
+project_skills:
+  directory: project-skills/
+  files:
+    - project-skills/01-director-daily-control.md
+    - project-skills/02-opening-and-shift.md
+    - project-skills/03-cash-and-reconciliation.md
+    - project-skills/04-stock-and-writeoffs.md
+    - project-skills/05-finance-and-pnl.md
+    - project-skills/06-labor-and-discipline.md
+    - project-skills/07-food-safety-and-sanitation.md
+    - project-skills/08-service-and-guest-recovery.md
+    - project-skills/09-menu-and-kitchen-workload.md
+    - project-skills/10-marketing-strategy-and-customer-loyalty.md
+    - project-skills/11-loyalty-economics-and-guest-lifecycle.md
+workflows:
+  file: CHATGPT_WORKFLOWS_RU.md
+  scenarios: 14
+installation_guide: CHATGPT_PROJECT_INSTALL_RU.md
 evidence_registry: ../../knowledge/evidence/registry.json
 canonical_sources:
   - ../../knowledge/finance/
@@ -26,4 +55,9 @@ canonical_sources:
   - ../../knowledge/management/
   - ../../skills/
   - ../../docs/
-note: Upload the 9 curated knowledge-pack Markdown files to ChatGPT Project knowledge. Keep Project instructions in the separate instruction field. Canonical repository files remain separate for maintenance; this pack is a compact provider export, not a replacement for the evidence registry or code.
+distribution:
+  project_sources: 21
+  instructions_in_separate_project_field: true
+  total_source_files_in_repository_including_instruction_copy: 22
+  within_target_attachment_limit: true
+note: Upload the 9 curated knowledge Markdown files, 10 ChatGPT Project skill files and CHATGPT_WORKFLOWS_RU.md as 21 Project Sources. Copy project-instructions-ru.md into the separate Project instructions field; do not upload it as a Source. The installation guide is for setup and is not part of the 21-source knowledge set. Governance files are maintained in GitHub and are not required Project attachments. The Project does not execute repository code or create external integrations.

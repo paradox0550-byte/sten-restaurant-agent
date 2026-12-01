@@ -1,0 +1,68 @@
+{
+  "proof_set_version": "1.0.0",
+  "description": "Машинно проверяемые выводы из официальных источников. Условные предпосылки не выдаются за установленные факты.",
+  "proofs": [
+    {
+      "id": "theorem.ru.haccp-manufacturer-obligation.v1",
+      "title": "Обязанность изготовителя внедрить процедуры HACCP при определённых процессах производства",
+      "claim": "Если субъект является изготовителем и выполняет процессы производства пищевой продукции, связанные с требованиями её безопасности, то он обязан разработать, внедрить и поддерживать процедуры, основанные на принципах HACCP.",
+      "scope": {
+        "jurisdictions": [
+          "RU",
+          "EAEU"
+        ],
+        "subject": "manufacturer",
+        "process": "food production processes related to food safety"
+      },
+      "nodes": [
+        {
+          "id": "norm.trts021.article10.2",
+          "kind": "source_fact",
+          "proposition": {
+            "op": "implies",
+            "args": [
+              {
+                "atom": "manufacturer_processes_food_related_to_safety"
+              },
+              {
+                "atom": "haccp_procedures_must_be_developed_implemented_and_maintained"
+              }
+            ]
+          },
+          "evidence_ids": [
+            "law.ru.trts-021-2011"
+          ],
+          "exact_locator": "ТР ТС 021/2011, статья 10, пункт 2; Решение Комиссии Таможенного союза от 09.12.2011 № 880.",
+          "source_excerpt": "При осуществлении процессов производства (изготовления) пищевой продукции, связанных с требованиями безопасности такой продукции, изготовитель должен разработать, внедрить и поддерживать процедуры, основанные на принципах ХАССП."
+        },
+        {
+          "id": "profile.in_scope",
+          "kind": "assumption",
+          "proposition": {
+            "atom": "manufacturer_processes_food_related_to_safety"
+          },
+          "basis": "establishment_profile_and_process_map",
+          "note": "Для конкретного предприятия эта предпосылка должна быть подтверждена профилем объекта и фактической картой процессов."
+        },
+        {
+          "id": "conclusion.haccp_obligation",
+          "kind": "derived",
+          "rule": "MODUS_PONENS",
+          "premises": [
+            "norm.trts021.article10.2",
+            "profile.in_scope"
+          ],
+          "proposition": {
+            "atom": "haccp_procedures_must_be_developed_implemented_and_maintained"
+          }
+        }
+      ],
+      "conclusion_id": "conclusion.haccp_obligation",
+      "limitations": [
+        "Проверяется корректность логического вывода из официальной нормы при заданной предпосылке; движок не выносит юридическое заключение о конкретном предприятии.",
+        "Применимость к объекту зависит от статуса субъекта и характера конкретных процессов.",
+        "Данный proof подтверждает только условный вывод по статье 10(2), а не наличие или эффективность HACCP-системы на предприятии."
+      ]
+    }
+  ]
+}

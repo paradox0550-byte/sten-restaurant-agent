@@ -2190,14 +2190,14 @@
         "restaurant"
       ],
       "source": {
-        "publisher": "Главный государственный санитарный врач РФ",
-        "title": "Постановление от 02.06.2026 № 18",
-        "source_type": "official_act_or_official_guidance",
+        "publisher": "Главный государственный санитарный врач РФ; Официальный интернет-портал правовой информации",
+        "title": "Постановление от 02.06.2026 № 18 об утверждении СанПиН 2.3/2.4.4282-26",
+        "source_type": "official_act",
         "url": "https://publication.pravo.gov.ru/document/0001202606020084",
-        "citation": null,
+        "citation": "Пункт 3 постановления: вступление в силу 01.09.2026, действие до 01.09.2032; приложение — СанПиН 2.3/2.4.4282-26.",
         "published_at": "2026-06-02",
-        "accessed_at": "2026-11-20",
-        "source_version": "checked_2026-11-20"
+        "accessed_at": "2026-11-30",
+        "source_version": "official_publication_checked_2026-11-30"
       },
       "territory": {
         "scope": "country",
@@ -2206,12 +2206,12 @@
         ]
       },
       "validity": {
-        "status": "current_but_unverified",
+        "status": "in_force",
         "published_on": "2026-06-02",
         "effective_from": "2026-09-01",
         "effective_to": "2032-09-01",
-        "last_verified_at": "2026-11-20",
-        "review_due_at": "2027-02-20",
+        "last_verified_at": "2026-11-30",
+        "review_due_at": "2027-05-30",
         "supersedes": null,
         "superseded_by": null
       },
@@ -2242,14 +2242,14 @@
       ],
       "related_records": [],
       "conflicts_with": [],
-      "record_status": "draft",
+      "record_status": "reviewed",
       "review": {
-        "reviewer_role": "legal_research",
-        "reviewed_at": "2026-11-20",
-        "review_notes": "Источник найден и базовые реквизиты/период действия сверены; требуется независимая проверка юристом и проверка применимости к конкретному ресторану."
+        "reviewer_role": "source_verification",
+        "reviewed_at": "2026-11-30",
+        "review_notes": "Реквизиты, официальный номер публикации 0001202606020084 и период действия сверены с официальным порталом правовой информации; применимость к конкретному объекту остаётся conditional и требует проверки профиля объекта."
       },
       "created_at": "2026-11-20T00:00:00Z",
-      "updated_at": "2026-11-20T00:00:00Z"
+      "updated_at": "2026-11-30T10:00:00Z"
     },
     {
       "id": "law.ru.152-fz",
@@ -3288,14 +3288,14 @@
         "health_screening"
       ],
       "source": {
-        "publisher": "Росстандарт",
-        "title": "Карточка технического регламента ТР ТС 021/2011",
-        "source_type": "official_act_or_official_guidance",
-        "url": "https://protect.gost.ru/tr/details/8df9092f-9ca8-4776-ba2a-7b6c678ff5ca",
-        "citation": null,
-        "published_at": null,
-        "accessed_at": "2026-11-20",
-        "source_version": "checked_2026-11-20"
+        "publisher": "Комиссия Таможенного союза / Евразийская экономическая комиссия",
+        "title": "Решение от 09.12.2011 № 880 и ТР ТС 021/2011 «О безопасности пищевой продукции»",
+        "source_type": "official_act",
+        "url": "https://docs.eaeunion.org/upload/iblock/dff/47rewlh2pqmu9y7c4mymo7a4o3grr3cz/cuc_15122011_880_doc.html",
+        "citation": "ТР ТС 021/2011, статья 10, пункт 2; официальный статус «действует» дополнительно сверяется по карточке Росстандарта https://protect.gost.ru/tr/details/8df9092f-9ca8-4776-ba2a-7b6c678ff5ca.",
+        "published_at": "2011-12-15",
+        "accessed_at": "2026-11-30",
+        "source_version": "official_eaeu_text_and_rosstandart_status_checked_2026-11-30"
       },
       "territory": {
         "scope": "regional",
@@ -3305,12 +3305,12 @@
         ]
       },
       "validity": {
-        "status": "current_but_unverified",
-        "published_on": null,
-        "effective_from": null,
+        "status": "in_force",
+        "published_on": "2011-12-15",
+        "effective_from": "2013-07-01",
         "effective_to": null,
-        "last_verified_at": "2026-11-20",
-        "review_due_at": "2027-02-20",
+        "last_verified_at": "2026-11-30",
+        "review_due_at": "2027-05-30",
         "supersedes": null,
         "superseded_by": null
       },
@@ -3340,14 +3340,14 @@
       ],
       "related_records": [],
       "conflicts_with": [],
-      "record_status": "draft",
+      "record_status": "reviewed",
       "review": {
-        "reviewer_role": "legal_research",
-        "reviewed_at": "2026-11-20",
-        "review_notes": "Базовый текст/карточка источника найдены; нужна независимая юридическая и технологическая проверка применимости."
+        "reviewer_role": "source_verification",
+        "reviewed_at": "2026-11-30",
+        "review_notes": "Официальный текст Решения №880/ТР ТС 021/2011 найден на портале ЕЭК; карточка Росстандарта подтверждает статус технического регламента «действует». Объём применения конкретного пункта к объекту остаётся conditional."
       },
       "created_at": "2026-11-20T00:00:00Z",
-      "updated_at": "2026-11-20T00:00:00Z"
+      "updated_at": "2026-11-30T10:00:00Z"
     },
     {
       "id": "law.ru.trts-022-2011",

@@ -109,3 +109,8 @@ A manager can immediately contain a defective dish, blocked flow or missing labe
 
 ### Training from audit findings
 Convert repeated issues into targeted microtraining, demonstration and follow-up observation. Measure whether the behavior changed. For fire and food-safety issues, historical source documents are practical prompts only; qualified personnel must confirm current object-specific requirements.
+
+
+## Stage 11 corrective addendum — evidence-backed closure
+
+Every finding must have a stable Finding ID and a traceable chain: observation and scope → primary evidence (photo/document/export/measurement with timestamp and source) → risk/severity → assigned corrective action and owner → due date → retest evidence → independent verifier → closure decision and date. A task marked done is not proof that the underlying condition was corrected. Closure is blocked when the retest is absent, evidence is unreadable, the same condition recurs, or the verifier is not authorized. Preserve the original finding and append retest history; do not overwrite the audit trail.

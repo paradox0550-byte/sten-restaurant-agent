@@ -1,0 +1,369 @@
+{
+  "claim_register_version": "1.0.0",
+  "purpose": "Machine-readable claim inventory for all nine ChatGPT knowledge blocks. Statuses distinguish internal methodology, source candidates, calculation rules and formally checked conditional proofs. No unreviewed claim is promoted to a universal fact.",
+  "blocks": [
+    {
+      "id": "KB-01",
+      "path": "providers/chatgpt/knowledge-pack/01-core-rules-and-evidence.md",
+      "domain": "Evidence governance"
+    },
+    {
+      "id": "KB-02",
+      "path": "providers/chatgpt/knowledge-pack/02-restaurant-management-and-shift.md",
+      "domain": "Restaurant management and shift operations"
+    },
+    {
+      "id": "KB-03",
+      "path": "providers/chatgpt/knowledge-pack/03-guest-service-and-recovery.md",
+      "domain": "Guest service and recovery"
+    },
+    {
+      "id": "KB-04",
+      "path": "providers/chatgpt/knowledge-pack/04-food-safety-haccp-marking.md",
+      "domain": "Food safety and HACCP"
+    },
+    {
+      "id": "KB-05",
+      "path": "providers/chatgpt/knowledge-pack/05-iiko-stock-and-calculator-audit.md",
+      "domain": "iiko and stock accounting"
+    },
+    {
+      "id": "KB-06",
+      "path": "providers/chatgpt/knowledge-pack/06-menu-engineering-and-kitchen-workforce.md",
+      "domain": "Menu engineering and kitchen workforce"
+    },
+    {
+      "id": "KB-07",
+      "path": "providers/chatgpt/knowledge-pack/07-finance-payroll-and-labor.md",
+      "domain": "Finance and payroll"
+    },
+    {
+      "id": "KB-08",
+      "path": "providers/chatgpt/knowledge-pack/08-operational-audit-and-checklists.md",
+      "domain": "Operational audit"
+    },
+    {
+      "id": "KB-09",
+      "path": "providers/chatgpt/knowledge-pack/09-stage-11-scope-and-validation.md",
+      "domain": "Product scope and validation"
+    }
+  ],
+  "claims": [
+    {
+      "id": "KB01-C01",
+      "block_id": "KB-01",
+      "section": "Non-negotiable rules",
+      "statement": "Missing data must remain unknown and must not be silently converted to zero, false or proof of compliance.",
+      "kind": "internal_governance_rule",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.missing-not-zero"
+      ],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/intelligence-engine.test.js"
+      ],
+      "limitations": [
+        "DUMRAUF governance rule, not an external empirical or legal theorem."
+      ]
+    },
+    {
+      "id": "KB01-C02",
+      "block_id": "KB-01",
+      "section": "Evidence labels",
+      "statement": "Source facts, calculations, interpretations, hypotheses and unknowns must remain distinct.",
+      "kind": "epistemic_taxonomy",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.no-source-no-fact"
+      ],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/intelligence-engine.test.js"
+      ],
+      "limitations": [
+        "Product rule tested as software behaviour, not established by external law."
+      ]
+    },
+    {
+      "id": "KB02-C01",
+      "block_id": "KB-02",
+      "section": "Manager's recurring functions",
+      "statement": "The management model groups recurring management work into planning, organization, control, motivation and development/training.",
+      "kind": "management_method",
+      "status": "source_review_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "practice.operational-management-training",
+        "practice.restaurant-business-process-model"
+      ],
+      "test_refs": [],
+      "limitations": [
+        "Adaptable management framework, not an exclusive or universally mandated scientific taxonomy."
+      ]
+    },
+    {
+      "id": "KB02-C02",
+      "block_id": "KB-02",
+      "section": "Shift manager — adaptable role model",
+      "statement": "Shift responsibilities and authority must be adapted to the establishment's actual organization and approved role boundaries.",
+      "kind": "operating_control",
+      "status": "internal_method",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "practice.shift-manager-trattoria-procedure",
+        "practice.restaurant-operating-regulation"
+      ],
+      "test_refs": [
+        "tests/workflow.test.js"
+      ],
+      "limitations": [
+        "Supplied procedures are source-specific and draft until locally reviewed."
+      ]
+    },
+    {
+      "id": "KB03-C01",
+      "block_id": "KB-03",
+      "section": "Sales and guest-service sequence",
+      "statement": "A guest-service conversation can be organized as greeting, needs identification, menu presentation, objection handling, sale, additional offer and settlement.",
+      "kind": "service_method",
+      "status": "source_review_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "practice.guest-service-standard-2025",
+        "practice.casual-dining-service-book-outline"
+      ],
+      "test_refs": [],
+      "limitations": [
+        "Adaptable service sequence; not a proven causal guarantee of revenue or guest retention."
+      ]
+    },
+    {
+      "id": "KB03-C02",
+      "block_id": "KB-03",
+      "section": "Service recovery data",
+      "statement": "Service failures should be recorded with observable details and followed through to corrective action and outcome verification.",
+      "kind": "operating_control",
+      "status": "internal_method",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "practice.guest-service-standard-2025"
+      ],
+      "test_refs": [
+        "tests/workflow.test.js"
+      ],
+      "limitations": [
+        "Effectiveness requires local outcome data."
+      ]
+    },
+    {
+      "id": "KB04-C01",
+      "block_id": "KB-04",
+      "section": "HACCP readiness boundary",
+      "statement": "When a food manufacturer performs production processes related to food safety, it must develop, implement and maintain HACCP-based procedures under TR CU 021/2011 Article 10(2).",
+      "kind": "legal_requirement",
+      "status": "conditional_proof",
+      "evidence_ids": [
+        "law.ru.trts-021-2011"
+      ],
+      "source_candidate_ids": [],
+      "proof_id": "theorem.ru.haccp-manufacturer-obligation.v1",
+      "test_refs": [
+        "tests/proof-engine.test.js"
+      ],
+      "limitations": [
+        "Conditional on manufacturer status and in-scope production processes; does not prove a specific restaurant's status or HACCP effectiveness."
+      ]
+    },
+    {
+      "id": "KB04-C02",
+      "block_id": "KB-04",
+      "section": "Operating model and applicability",
+      "statement": "Sanitary controls for a food-service establishment must be assessed against applicable current Russian sanitary rules and the actual establishment/process scope.",
+      "kind": "legal_scope_rule",
+      "status": "source_review_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "law.ru.sanpin-4282-26"
+      ],
+      "test_refs": [],
+      "limitations": [
+        "Source-level status check is not clause-by-clause applicability assessment; exact locators and establishment profile remain required."
+      ]
+    },
+    {
+      "id": "KB05-C01",
+      "block_id": "KB-05",
+      "section": "iiko configuration passport",
+      "statement": "Conclusions about iiko document behaviour, stock movements, period close and permissions depend on the tenant's actual version and configuration.",
+      "kind": "vendor_configuration_rule",
+      "status": "configuration_dependent",
+      "evidence_ids": [],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/evidence.test.js"
+      ],
+      "limitations": [
+        "Current vendor documentation and tenant configuration export are required before asserting specific product behaviour."
+      ]
+    },
+    {
+      "id": "KB05-C02",
+      "block_id": "KB-05",
+      "section": "Month-end inventories",
+      "statement": "Inventory reconciliation must compare physical counts, system balances and movement documents on a compatible scope and cutoff.",
+      "kind": "accounting_control",
+      "status": "source_review_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "law.ru.fsbu-28-2023",
+        "practice.calculator-iiko-audit-checklist"
+      ],
+      "test_refs": [],
+      "limitations": [
+        "Exact accounting requirements and report mappings depend on jurisdiction, accounting policy and system configuration."
+      ]
+    },
+    {
+      "id": "KB06-C01",
+      "block_id": "KB-06",
+      "section": "Calculation sequence",
+      "statement": "Contribution per unit is calculated as comparable net realized price minus variable cost per unit.",
+      "kind": "deterministic_formula",
+      "status": "calculation_test_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/finance-calculators.test.js",
+        "tests/labor-menu-service.test.js"
+      ],
+      "limitations": [
+        "Requires matching item, channel, period, tax and unit definitions; contribution is not net profit."
+      ]
+    },
+    {
+      "id": "KB06-C02",
+      "block_id": "KB-06",
+      "section": "Kitchen workforce planning",
+      "statement": "Kitchen staffing demand requires workload/output, approved productivity standards and time/role assumptions; dish counts alone do not establish labor effort.",
+      "kind": "workforce_model",
+      "status": "source_review_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [
+        "practice.operational-management-training"
+      ],
+      "test_refs": [],
+      "limitations": [
+        "Coefficients and productivity standards must be locally calibrated and validated against safety and service outcomes."
+      ]
+    },
+    {
+      "id": "KB07-C01",
+      "block_id": "KB-07",
+      "section": "Prime Cost",
+      "statement": "Prime Cost percentage may be calculated as comparable COGS plus Labor Cost divided by comparable Revenue, multiplied by 100.",
+      "kind": "deterministic_formula",
+      "status": "calculation_test_required",
+      "evidence_ids": [],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/finance-calculators.test.js"
+      ],
+      "limitations": [
+        "COGS, Labor Cost and Revenue perimeters, periods and accounting bases must be aligned."
+      ]
+    },
+    {
+      "id": "KB07-C02",
+      "block_id": "KB-07",
+      "section": "P&L and EBITDA calculation rules",
+      "statement": "An EBITDA result must not be reported when required revenue and expense components or their comparable accounting basis are missing.",
+      "kind": "financial_control_rule",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.missing-not-zero"
+      ],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/finance-calculators.test.js"
+      ],
+      "limitations": [
+        "Engine can verify arithmetic and input completeness but cannot certify source accounting classifications."
+      ]
+    },
+    {
+      "id": "KB08-C01",
+      "block_id": "KB-08",
+      "section": "Audit workflow",
+      "statement": "An audit finding requires an observed condition, source/evidence reference, applicable standard, responsible role, corrective action and verification evidence.",
+      "kind": "audit_control",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.no-source-no-fact"
+      ],
+      "source_candidate_ids": [
+        "practice.daily-operational-walk"
+      ],
+      "test_refs": [
+        "tests/workflow.test.js"
+      ],
+      "limitations": [
+        "Severity and legal consequences require approved local criteria and competent review."
+      ]
+    },
+    {
+      "id": "KB08-C02",
+      "block_id": "KB-08",
+      "section": "Corrective-action lifecycle",
+      "statement": "A finding is not closed solely by recording that it was corrected; closure requires evidence that the corrective action was completed and verified.",
+      "kind": "audit_control",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.no-source-no-fact"
+      ],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/workflow.test.js"
+      ],
+      "limitations": [
+        "Verification method must fit the risk and finding."
+      ]
+    },
+    {
+      "id": "KB09-C01",
+      "block_id": "KB-09",
+      "section": "Method synthesis standard",
+      "statement": "DUMRAUF knowledge must distinguish original methods, external source facts, hypotheses and validated procedures, with applicability and limitations explicit.",
+      "kind": "product_governance",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.no-source-no-fact"
+      ],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/knowledge-quality.test.js"
+      ],
+      "limitations": [
+        "Product governance requirement, not proof that every existing statement has passed review."
+      ]
+    },
+    {
+      "id": "KB09-C02",
+      "block_id": "KB-09",
+      "section": "Method maturity gates",
+      "statement": "A method must not be promoted to an approved operating procedure until required evidence, applicability and review gates are satisfied.",
+      "kind": "product_governance",
+      "status": "internal_method",
+      "evidence_ids": [
+        "core.no-source-no-fact"
+      ],
+      "source_candidate_ids": [],
+      "test_refs": [
+        "tests/knowledge-quality.test.js"
+      ],
+      "limitations": [
+        "Maturity status must be maintained separately for each method."
+      ]
+    }
+  ]
+}

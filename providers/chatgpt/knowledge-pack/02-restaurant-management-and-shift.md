@@ -161,3 +161,8 @@ The order crosses functions: guest request → accurate POS entry and modifiers 
 
 ### Onboarding and short learning sessions
 Orientation should include role and reporting lines, workplace walkthrough, guest journey, safety and hygiene basics, POS/order handling, service recovery and practical demonstration of the employee's station. Verify skills by observed performance, not attendance alone. Short pre-shift sessions can use one topic, a demonstration, one practical exercise, a knowledge check and a follow-up observation. Historical session duration and calendars are examples, not universal norms.
+
+
+## Stage 11 corrective addendum — authority and RACI
+
+Before recommending or executing a management action, identify the accountable role, responsible role, consulted roles, informed roles and the actual delegated authority. The establishment must configure decision limits for write-offs, guest compensation, dish replacement, station shutdown, schedule changes, emergency escalation and spending. If the role, monetary limit or operational authority is not configured, report the decision as requiring approval; do not infer authority from job title. The local RACI and delegation matrix must have an approver, effective date and version.

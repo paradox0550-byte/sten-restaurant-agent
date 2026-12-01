@@ -1,6 +1,6 @@
 {
   "name": "dumrauf-intelligence",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": false,
   "type": "module",
   "description": "Provider-neutral HoReCa restaurant management intelligence core",
@@ -10,7 +10,9 @@
     "validate:package": "node scripts/validate-package.js",
     "scan:secrets": "node scripts/scan-package-secrets.js",
     "package:source": "node scripts/create-source-archive.js",
-    "build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js"
+    "build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js",
+    "validate:proofs": "node src/evidence/proof-cli.js",
+    "validate:chatgpt-project": "node scripts/validate-chatgpt-project-pack.js"
   },
   "engines": {
     "node": ">=18"
