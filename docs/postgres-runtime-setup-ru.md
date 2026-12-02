@@ -1,35 +1,52 @@
-# Подключение PostgreSQL к runtime DUMRAUF
+# Подключение Neon к DUMRAUF API и runtime
 
-## Что уже готово
-- Миграция `migrations/002_runtime_persistence.sql` создаёт таблицы памяти, аудита и одноразовых одобрений.
-- `PostgresTenantMemory`, `PostgresAuditSink` и `PostgresApprovalStore` реализуют адаптеры.
-- `createPostgresStenRuntime` связывает эти адаптеры с runtime.
+## Состав
 
-## Как host запускает runtime
-Production host должен:
-1. Получить `DATABASE_URL` из секретного хранилища окружения (не из Git).
-2. Создать PostgreSQL pool с TLS и connection pooling, используя поддерживаемый PostgreSQL-драйвер.
-3. Передать pool в `createPostgresStenRuntime({ providers, tools, pool })`.
-4. Закрывать pool при остановке процесса.
+- `functions/dumrauf-api.mjs` — Neon Function host; создаёт общий PostgreSQL pool и подключает его к API handler.
+- `src/api/handler.js` — HTTP-маршруты, bearer-аутентификация, вызов Intelligence Core и tenant-scoped память/аудит.
+- `src/intelligence/engine.js` — существующий DUMRAUF Core, вызываемый маршрутом `POST /v1/core/analyze`.
+- `src/runtime/postgres-*.js` — адаптеры постоянной памяти, аудита и одноразовых согласований для полного Runtime host.
 
-Пример интеграции хоста (драйвер и HTTP-сервер выбираются на уровне развёртывания):
+## Переменные окружения Neon Function
 
-```js
-import pg from "pg";
-import { createPostgresStenRuntime } from "./src/runtime/index.js";
+Neon автоматически предоставляет `DATABASE_URL` для подключённой ветки Postgres. Дополнительно до развёртывания задайте в окружении функций:
 
-const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: true },
-  max: 5
-});
+- `DUMRAUF_API_TOKEN` — длинный случайный секрет для HTTP Bearer-аутентификации.
+- `DUMRAUF_TENANT_ID` — серверный идентификатор организации, например `dumrauf-primary`.
 
-const runtime = createPostgresStenRuntime({ providers, tools, pool });
-```
+Оба значения обязательны. Не передавайте tenant ID из тела запроса: API всегда берёт его из серверной конфигурации. Текущая версия — single-tenant deployment: один API token соответствует одному tenant. Для нескольких организаций потребуется отдельный проверенный issuer/механизм идентификации и серверное сопоставление пользователя с tenant.
 
-Не добавляйте `DATABASE_URL` в исходники, публичные логи, коммиты или клиентский код.
+Не помещайте секреты в Git, OpenAPI-файл, Project instructions или клиентский код. Не отправляйте токен в переписку. Установите его через поддерживаемое Neon управление секретами/переменными окружения.
 
-## Важная граница
-Этот пакет остаётся библиотекой runtime. В репозитории пока нет production HTTP API/host, который создаёт providers/tools, аутентифицирует пользователей и вызывает runtime. Поэтому добавление factory не означает, что текущий ChatGPT Project или плагин уже пишет данные в Neon. Сначала нужно развернуть доверенный серверный host, настроить его секреты и проверить соединение в закрытом окружении.
+## Подключение PostgreSQL
 
-Перед запуском примените миграцию к нужной ветке Neon. Для локальных тестов используется fake pool; они не подключаются к реальной базе.
+Neon Functions — долгоживущий Node.js runtime. Host использует `pg` Pool на уровне модуля и `attachDatabasePool` из `@neon/functions`, повторно используя небольшой pool между запросами. Это соответствует рекомендациям Neon Functions. Миграции применяются отдельно к нужной ветке Neon; обычный API-трафик использует предоставленный Neon `DATABASE_URL`.
+
+## API
+
+Все маршруты требуют `Authorization: Bearer <DUMRAUF_API_TOKEN>`.
+
+- `GET /v1/health` — проверка API и соединения с базой.
+- `POST /v1/core/analyze` — вызывает `buildExpertAnalysis` из DUMRAUF Core; результат и технические метаданные аудируются.
+- `GET /v1/memory?namespace=...&key=...` — чтение памяти текущего tenant.
+- `POST /v1/memory` — запись памяти текущего tenant.
+- `GET /v1/audit?limit=...` — последние события аудита текущего tenant.
+
+API ограничивает тело JSON-запроса 1 МБ, проверяет входные структуры и не принимает tenant ID от клиента. Ошибки 5xx не возвращают внутренние сообщения/SQL.
+
+## Важная граница Runtime
+
+Текущий API host вызывает непосредственно существующий Intelligence Core и постоянные адаптеры памяти/аудита. Он ещё не создаёт provider adapter и ToolRegistry для `createPostgresStenRuntime`, поэтому это не полный автономный plan/tool/approval loop. Не заявляйте, что внешние инструменты или согласование действий уже доступны через API, пока соответствующий host, авторизация и интеграционные тесты не добавлены.
+
+## Проверки и ввод в эксплуатацию
+
+1. Установить секреты `DUMRAUF_API_TOKEN` и `DUMRAUF_TENANT_ID` в Neon Functions environment.
+2. Убедиться, что `DATABASE_URL` относится к целевой ветке Neon.
+3. Применить `migrations/002_runtime_persistence.sql` к этой ветке.
+4. Развернуть функцию командой Neon CLI из подготовленного окружения.
+5. Вызвать `GET /v1/health` с Bearer-токеном.
+6. Проверить чтение/запись тестового ключа, audit event и вызов `POST /v1/core/analyze`.
+7. Проверить, что запрос без токена возвращает 401, а tenant ID из клиентского payload игнорируется.
+8. Только после этого подставить реальный Function URL в `providers/chatgpt/actions.openapi.yaml` и подключить Actions в ChatGPT.
+
+CI unit tests используют fake pool и не доказывают, что миграция применена или что реальная Neon Function развёрнута.
