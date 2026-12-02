@@ -1,0 +1,79 @@
+name: YouGile read-only smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/yougile-readonly-test.yml"
+      - "src/integrations/yougile/**"
+      - "tests/yougile-connector.test.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readonly-smoke-test:
+    # Secrets are available only for same-repository PRs; never run against fork PRs.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that the secret is configured (without printing it)
+        env:
+          YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
+        run: |
+          if [ -z "$YOUGILE_API_KEY" ]; then
+            echo "::error::Repository secret YOUGILE_API_KEY is missing or unavailable to this workflow."
+            exit 1
+          fi
+          echo "YOUGILE_API_KEY is present."
+
+      - name: Read-only YouGile API smoke test
+        env:
+          YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
+          YOUGILE_BASE_URL: https://yougile.com/api-v2
+        run: |
+          node --input-type=module <<'NODE'
+          const token = process.env.YOUGILE_API_KEY;
+          const base = process.env.YOUGILE_BASE_URL;
+          if (!token) throw new Error("YOUGILE_API_KEY is missing");
+          async function getAll(resource, query = {}) {
+            const all = [];
+            for (let offset = 0, page = 0; page < 20; page++, offset += 100) {
+              const url = new URL(base + "/" + resource);
+              url.searchParams.set("limit", "100");
+              url.searchParams.set("offset", String(offset));
+              for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+              const response = await fetch(url, {
+                method: "GET",
+                headers: {
+                  Authorization: "Bearer " + token,
+                  Accept: "application/json",
+                  "Content-Type": "application/json"
+                }
+              });
+              const raw = await response.text();
+              let data;
+              try { data = raw ? JSON.parse(raw) : {}; }
+              catch { throw new Error(resource + ": response was not JSON (HTTP " + response.status + ")"); }
+              if (!response.ok) {
+                const message = data?.error || data?.message || ("HTTP " + response.status);
+                throw new Error(resource + ": " + message);
+              }
+              const rows = Array.isArray(data) ? data : (data?.content ?? data?.items ?? data?.data ?? []);
+              if (!Array.isArray(rows)) throw new Error(resource + ": unexpected response shape");
+              all.push(...rows);
+              const hasNext = typeof data?.paging?.next === "boolean" ? data.paging.next : rows.length === 100;
+              if (!hasNext || rows.length === 0) return all;
+            }
+            throw new Error(resource + ": pagination safety limit reached");
+          }
+          const projects = await getAll("projects");
+          const boards = await getAll("boards");
+          const columns = await getAll("columns");
+          console.log("YouGile read-only API check passed.");
+          console.log("Projects:", projects.length);
+          console.log("Boards:", boards.length);
+          console.log("Columns:", columns.length);
+          console.log("No data was created, modified, or deleted.");
+          NODE
