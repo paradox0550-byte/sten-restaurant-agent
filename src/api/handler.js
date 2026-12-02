@@ -16,7 +16,7 @@ function safeEqual(left, right) {
 
 function readBearer(request) {
   const value = request.headers.get("authorization") ?? "";
-  const match = /^Bearer ([^\\s]+)$/.exec(value);
+  const match = /^Bearer (\S+)$/.exec(value);
   return match?.[1] ?? "";
 }
 
@@ -30,7 +30,7 @@ async function readJson(request, maxBytes = 1_000_000) {
 }
 
 function validKey(value) {
-  return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\\u0000-\\u001f]/.test(value);
+  return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f]/.test(value);
 }
 
 function validateAnalysisInput(body) {
@@ -59,7 +59,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
     const tenantId = env.DUMRAUF_TENANT_ID;
     const url = new URL(request.url);
-    const path = url.pathname.replace(/\\/+$/, "") || "/";
+    const path = url.pathname.replace(/\/+$/, "") || "/";
 
     try {
       if (request.method === "GET" && path === "/v1/health") {
