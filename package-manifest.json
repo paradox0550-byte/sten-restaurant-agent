@@ -188,6 +188,7 @@
   ],
   "files": [
     ".github/workflows/ci.yml",
+    ".github/workflows/deploy-neon-production.yml",
     ".github/workflows/neon-preview-branches.yml",
     ".github/workflows/publish-release-assets.yml",
     ".github/workflows/yougile-readonly-test.yml",
