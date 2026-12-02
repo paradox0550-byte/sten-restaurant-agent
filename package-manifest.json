@@ -565,7 +565,14 @@
     "tools/calculators/menu/engineering.js",
     "tools/calculators/service/recovery.js",
     "tools/excel-analysis/README.md",
-    "tools/spreadsheet-engine/README.md"
+    "tools/spreadsheet-engine/README.md",
+    ".github/workflows/yougile-readonly-test.yml",
+    "docs/yougile-connector-setup-ru.md",
+    "docs/yougile-connector.md",
+    "src/integrations/yougile/client.js",
+    "src/integrations/yougile/index.js",
+    "src/integrations/yougile/task-router.js",
+    "tests/yougile-connector.test.js"
   ],
   "tests": {
     "stage4_existing": 11,
