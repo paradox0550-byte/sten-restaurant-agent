@@ -1,0 +1,125 @@
+openapi: 3.1.0
+info:
+  title: DUMRAUF Intelligence API
+  version: 1.0.0
+  description: >-
+    Secure API for DUMRAUF restaurant operations memory and audit.
+    All operations require the DUMRAUF_API_TOKEN as a Bearer token.
+servers:
+  - url: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+    description: Neon production function
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      operationId: checkDumraufHealth
+      summary: Check DUMRAUF API and PostgreSQL connectivity
+      responses:
+        "200":
+          description: API and database are available
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  service: { type: string }
+                  database: { type: string }
+                  checkedAt: { type: string, format: date-time }
+        "401":
+          description: Missing or invalid API token
+        "503":
+          description: Database is not configured
+  /memory:
+    get:
+      operationId: readDumraufMemory
+      summary: Read a value from tenant-scoped DUMRAUF memory
+      parameters:
+        - in: query
+          name: tenantId
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,127}$' }
+        - in: query
+          name: namespace
+          required: true
+          schema: { type: string }
+        - in: query
+          name: key
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Memory value or not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [found, not_found] }
+                  value: {}
+        "400":
+          description: Invalid memory query
+        "401":
+          description: Missing or invalid API token
+    post:
+      operationId: writeDumraufMemory
+      summary: Store a value in tenant-scoped DUMRAUF memory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, namespace, key, value]
+              properties:
+                tenantId:
+                  type: string
+                  pattern: '^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,127}$'
+                namespace: { type: string }
+                key: { type: string }
+                value: {}
+      responses:
+        "201":
+          description: Memory value stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [stored] }
+        "400":
+          description: Invalid memory payload
+        "401":
+          description: Missing or invalid API token
+  /audit:
+    get:
+      operationId: listDumraufAudit
+      summary: List recent audit events for a tenant
+      parameters:
+        - in: query
+          name: tenantId
+          required: true
+          schema: { type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,127}$' }
+      responses:
+        "200":
+          description: Recent audit events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+        "400":
+          description: Invalid tenant ID
+        "401":
+          description: Missing or invalid API token
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: API token
