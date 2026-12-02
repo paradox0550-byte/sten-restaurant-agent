@@ -25,3 +25,14 @@ Production secret storage, authenticated host identity, durable single-use appro
 
 ## Validation
 Run: node --test tests/yougile-connector.test.js
+
+## Durable approval ledger (production-host foundation)
+
+- `migrations/001_youGile_approval_ledger.sql` creates tenant-scoped approval and audit tables.
+- `createYouGilePostgresStore({ pool })` injects a PostgreSQL pool; the connector does not own database credentials.
+- `createApprovedYouGileTaskService()` prepares a task with a short-lived approval ID and SHA-256 fingerprint, then atomically consumes that exact approval for one execution.
+- Approval consumption is tenant-, actor-, fingerprint-, status- and expiry-bound. A consumed approval cannot be replayed.
+- External execution is recorded as `executing`, then `succeeded` or `failed`. If the external call outcome is uncertain, reconcile the YouGile task before any manual recovery; do not retry the same approval.
+- The trusted host must authenticate the user and obtain explicit confirmation outside model-generated arguments before it calls `executeApproved`. A model-supplied boolean such as `confirmed: true` is not an authorization boundary.
+
+This is a persistence/service foundation, not a deployed API or a live write test. The host still needs authenticated actor resolution, PostgreSQL deployment/migrations, secrets, transport-level confirmation and integration tests against a controlled YouGile test board.
