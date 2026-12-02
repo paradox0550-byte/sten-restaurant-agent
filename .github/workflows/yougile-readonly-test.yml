@@ -28,6 +28,9 @@ jobs:
           fi
           echo "YOUGILE_API_KEY is present."
 
+      - name: Run YouGile connector unit tests
+        run: node --test tests/yougile-connector.test.js
+
       - name: Read-only YouGile API smoke test
         env:
           YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
