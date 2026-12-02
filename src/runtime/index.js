@@ -7,3 +7,6 @@ export {InMemoryApprovalStore} from "./approval-store.js";
 export {createStenRuntime} from "./runtime.js";
 
 export {captureKnowledge,confirmKnowledge} from "./knowledge-capture.js";
+export {PostgresTenantMemory} from "./postgres-memory.js";
+export {PostgresAuditSink} from "./postgres-audit.js";
+export {PostgresApprovalStore} from "./postgres-approval-store.js";
