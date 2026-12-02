@@ -10,6 +10,10 @@ export default defineConfig({
           value: process.env.DUMRAUF_API_TOKEN,
           required: true,
         },
+        DUMRAUF_TENANT_ID: {
+          value: process.env.DUMRAUF_TENANT_ID,
+          required: true,
+        },
       },
     },
   },
