@@ -1,0 +1,112 @@
+import { timingSafeEqual } from "node:crypto";
+import { buildExpertAnalysis } from "../intelligence/engine.js";
+import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
+import { PostgresAuditSink } from "../runtime/postgres-audit.js";
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+
+function safeEqual(left, right) {
+  const a = Buffer.from(String(left));
+  const b = Buffer.from(String(right));
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function readBearer(request) {
+  const value = request.headers.get("authorization") ?? "";
+  const match = /^Bearer ([^\\s]+)$/.exec(value);
+  return match?.[1] ?? "";
+}
+
+async function readJson(request, maxBytes = 1_000_000) {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > maxBytes) throw Object.assign(new Error("Request body is too large"), { status: 413, code: "BODY_TOO_LARGE" });
+  const raw = await request.text();
+  if (Buffer.byteLength(raw, "utf8") > maxBytes) throw Object.assign(new Error("Request body is too large"), { status: 413, code: "BODY_TOO_LARGE" });
+  try { return JSON.parse(raw); }
+  catch { throw Object.assign(new Error("Request body must be valid JSON"), { status: 400, code: "INVALID_JSON" }); }
+}
+
+function validKey(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\\u0000-\\u001f]/.test(value);
+}
+
+function validateAnalysisInput(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "JSON object required";
+  if (typeof body.query !== "string" || !body.query.trim() || body.query.length > 4000) return "query must be a non-empty string of at most 4000 characters";
+  for (const key of ["profile", "registry", "providedInputs", "varianceActionRules", "payrollOptions"]) {
+    if (body[key] !== undefined && (!body[key] || typeof body[key] !== "object" || Array.isArray(body[key]))) return key + " must be an object";
+  }
+  for (const key of ["knowledge", "proofs", "requiredInputs", "facts", "hypotheses", "causalLinks", "decisionScenarios", "requiredFinancialMetrics", "payrollRows", "actions"]) {
+    if (body[key] !== undefined && !Array.isArray(body[key])) return key + " must be an array";
+  }
+  return null;
+}
+
+export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
+  const memory = pool ? new PostgresTenantMemory({ pool }) : null;
+  const audit = pool ? new PostgresAuditSink({ pool }) : null;
+
+  return async function handler(request) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS" } });
+    if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
+    if (!env.DUMRAUF_API_TOKEN || !env.DUMRAUF_TENANT_ID || !safeEqual(readBearer(request), env.DUMRAUF_API_TOKEN)) {
+      return json({ error: "unauthorized" }, 401);
+    }
+    if (!pool || !memory || !audit) return json({ error: "database_not_configured" }, 503);
+
+    const tenantId = env.DUMRAUF_TENANT_ID;
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\\/+$/, "") || "/";
+
+    try {
+      if (request.method === "GET" && path === "/v1/health") {
+        const result = await pool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
+        return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock() });
+      }
+
+      if (request.method === "GET" && path === "/v1/memory") {
+        const namespace = url.searchParams.get("namespace");
+        const key = url.searchParams.get("key");
+        if (!validKey(namespace) || !validKey(key)) return json({ error: "invalid_memory_query" }, 400);
+        return json(await memory.get({ tenantId, namespace, key }));
+      }
+
+      if (request.method === "POST" && path === "/v1/memory") {
+        const body = await readJson(request);
+        if (!validKey(body?.namespace) || !validKey(body?.key) || body.value === undefined) return json({ error: "invalid_memory_payload" }, 400);
+        const result = await memory.set({ tenantId, namespace: body.namespace, key: body.key, value: body.value });
+        await audit.write({ tenantId, type: "memory.write", at: clock(), actor: "api-token", outcome: "success", metadata: { namespace: body.namespace, key: body.key } });
+        return json(result, 201);
+      }
+
+      if (request.method === "GET" && path === "/v1/audit") {
+        const requested = Number(url.searchParams.get("limit") ?? 100);
+        if (!Number.isInteger(requested) || requested < 1 || requested > 100) return json({ error: "invalid_limit" }, 400);
+        return json({ events: await audit.list({ tenantId, limit: requested }) });
+      }
+
+      if (request.method === "POST" && path === "/v1/core/analyze") {
+        const body = await readJson(request);
+        const invalid = validateAnalysisInput(body);
+        if (invalid) return json({ error: "invalid_analysis_request", message: invalid }, 400);
+        const analysis = buildExpertAnalysis(body);
+        await audit.write({
+          tenantId, type: "core.analysis", at: clock(), actor: "api-token",
+          outcome: analysis.status, metadata: { queryLength: body.query.length, readiness: analysis.readiness, retrievedKnowledgeCount: analysis.integrity.retrievedKnowledgeCount }
+        });
+        return json({ status: analysis.status, analysis });
+      }
+
+      return json({ error: "not_found" }, 404);
+    } catch (error) {
+      const status = Number.isInteger(error?.status) ? error.status : 500;
+      if (status >= 500) {
+        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor: "api-token", outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
+      }
+      return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}) }, status);
+    }
+  };
+}
