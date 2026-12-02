@@ -35,6 +35,7 @@ export function createYouGilePostgresStore({ pool, clock = () => new Date() } = 
           SET status = 'executing', consumed_by = $2, consumed_at = $5
         WHERE tenant_id = $1
           AND approval_id = $3
+          AND requested_by = $2
           AND fingerprint = $4
           AND status = 'pending'
           AND expires_at > $5
