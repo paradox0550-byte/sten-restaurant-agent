@@ -10,7 +10,7 @@ function memoryStore() {
     async createApproval(row) { approvals.set(row.approvalId, { ...row, status: "pending" }); return row; },
     async consumeApproval({ tenantId, actorId, approvalId, fingerprint }) {
       const row = approvals.get(approvalId);
-      if (!row || row.tenantId !== tenantId || row.fingerprint !== fingerprint || row.status !== "pending" || row.expiresAt <= new Date("2026-12-02T00:00:00Z")) return null;
+      if (!row || row.tenantId !== tenantId || row.actorId !== actorId || row.fingerprint !== fingerprint || row.status !== "pending" || row.expiresAt <= new Date("2026-12-02T00:00:00Z")) return null;
       row.status = "executing"; row.consumedBy = actorId; return structuredClone(row);
     },
     async markSucceeded({ approvalId, externalTaskId }) { const row = approvals.get(approvalId); row.status = "succeeded"; row.externalTaskId = externalTaskId; return row; },
