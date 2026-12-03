@@ -14,6 +14,14 @@ export default defineConfig({
           value: process.env.DUMRAUF_TENANT_ID,
           required: true,
         },
+        YOUGILE_API_KEY: {
+          value: process.env.YOUGILE_API_KEY,
+          required: false,
+        },
+        DUMRAUF_YOUGILE_APPROVAL_TOKEN: {
+          value: process.env.DUMRAUF_YOUGILE_APPROVAL_TOKEN,
+          required: false,
+        },
       },
     },
   },
