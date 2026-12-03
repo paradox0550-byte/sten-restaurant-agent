@@ -4,6 +4,8 @@ This directory is the repository-controlled source package for the DUMRAUF Intel
 
 ## 27 skill files
 
+The optional YouGile integration guidance is in `skills/yougile/SKILL.md`; it is a connector guide, not one of the 27 core management skills.
+
 - general — Общие запросы и безопасный выбор режима
 - finance — Финансы ресторана
 - excel — Excel и табличные данные
