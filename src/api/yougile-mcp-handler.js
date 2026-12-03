@@ -77,7 +77,12 @@ export async function handleYouGileMcp({ request, tenantId, env, pool, clock, fe
     else if (name === "yougile_list_tasks") value = { tasks: await client.listTasks({ ...(args.columnId ? { columnId: args.columnId } : {}), ...(args.assigned ? { assigned: args.assigned } : {}) }, { pageSize: args.limit ?? 100, maxPages: 1 }) };
     else if (name === "yougile_get_task") value = { task: await client.getTask(args.taskId) };
     else if (name === "yougile_prepare_structure") {
-      const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });\n      const service = createApprovedYouGileStructureService({ client, store, clock: () => new Date(clock()) });\n      value = await service.prepare({ tenantId, actorId: "api-token", operations: args.operations });\n      value.nextStep = "Покажи полный план без изменений. После явного согласия пользователя запусти защищённый workflow approve-yougile-structure.yml. До этого ничего не создаётся и не меняется.";\n    }\n    else if (name === "yougile_prepare_task") {
+      const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });
+      const service = createApprovedYouGileStructureService({ client, store, clock: () => new Date(clock()) });
+      value = await service.prepare({ tenantId, actorId: "api-token", operations: args.operations });
+      value.nextStep = "Покажи полный план без изменений. После явного согласия пользователя запусти защищённый workflow approve-yougile-structure.yml. До этого ничего не создаётся и не меняется.";
+    }
+    else if (name === "yougile_prepare_task") {
       const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });
       const service = createApprovedYouGileTaskService({ client, store, clock: () => new Date(clock()) });
       value = { ...(await service.prepare({
