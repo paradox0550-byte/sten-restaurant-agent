@@ -187,6 +187,7 @@
     "validated_org_chart_for_all_horeca_formats"
   ],
   "files": [
+    ".github/workflows/approve-yougile-task.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/deploy-neon-production.yml",
     ".github/workflows/neon-preview-branches.yml",
@@ -307,6 +308,7 @@
     "docs/USER_GUIDE_RU.md",
     "docs/VPS_DEPLOYMENT_PLAN_RU.md",
     "docs/YOUGILE_SERVER_ADAPTER_RU.md",
+    "docs/YOUGILE_TRUSTED_APPROVAL_RU.md",
     "docs/architecture.md",
     "docs/business-writing.md",
     "docs/continuous-restaurant-memory.md",
