@@ -1,19 +1,131 @@
 openapi: 3.1.0
 info:
-  title: DUMRAUF API adapter template
-  version: 0.1.0
-  description: >
-    Unconfigured template. Replace the server URL and define only endpoints
-    implemented by a separately deployed authenticated DUMRAUF service.
+  title: DUMRAUF Intelligence API
+  version: 1.0.0
+  description: Authenticated single-tenant API for the DUMRAUF Core and durable tenant memory.
 servers:
   - url: https://YOUR_DEPLOYED_DUMRAUF_API_HOST
-    description: Replace before use; this placeholder is not a live endpoint.
-paths: {}
+    description: Replace with the deployed Neon Function URL before importing into ChatGPT.
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Check DUMRAUF API and database health
+      responses:
+        "200":
+          description: API and database are available
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  service: { type: string }
+                  core: { type: string }
+                  database: { type: string }
+                  checkedAt: { type: string, format: date-time }
+        "401": { description: Unauthorized }
+        "503": { description: Database is not configured }
+  /v1/core/analyze:
+    post:
+      operationId: analyzeRestaurant
+      summary: Run a structured analysis through the DUMRAUF Intelligence Core
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [query]
+              properties:
+                query: { type: string, minLength: 1, maxLength: 4000 }
+                profile: { type: object, additionalProperties: true }
+                knowledge: { type: array, items: { type: object } }
+                registry: { type: object, additionalProperties: true }
+                proofs: { type: array, items: { type: object } }
+                claims: { type: object }
+                requiredInputs: { type: array, items: { type: string } }
+                providedInputs: { type: object, additionalProperties: true }
+                facts: { type: array, items: { type: object } }
+                hypotheses: { type: array, items: { type: object } }
+                causalLinks: { type: array, items: { type: object } }
+                decisionScenarios: { type: array, items: { type: object } }
+                financialInputs: { type: object, additionalProperties: true }
+                requiredFinancialMetrics: { type: array, items: { type: string } }
+                pnlInput: { type: object, additionalProperties: true }
+                payrollRows: { type: array, items: { type: object } }
+                payrollOptions: { type: object, additionalProperties: true }
+                varianceInput: { type: object, additionalProperties: true }
+                varianceActionRules: { type: object, additionalProperties: true }
+                dailyOperationsInput: { type: object, additionalProperties: true }
+                actions: { type: array, items: { type: object } }
+                limit: { type: integer, minimum: 1, maximum: 50 }
+      responses:
+        "200":
+          description: DUMRAUF Core analysis result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  analysis: { type: object }
+        "400": { description: Invalid analysis request }
+        "401": { description: Unauthorized }
+  /v1/memory:
+    get:
+      operationId: readMemory
+      summary: Read a tenant-scoped DUMRAUF memory item
+      parameters:
+        - in: query
+          name: namespace
+          required: true
+          schema: { type: string, maxLength: 160 }
+        - in: query
+          name: key
+          required: true
+          schema: { type: string, maxLength: 160 }
+      responses:
+        "200": { description: Memory item or not_found }
+        "400": { description: Invalid memory key }
+        "401": { description: Unauthorized }
+    post:
+      operationId: writeMemory
+      summary: Store a tenant-scoped DUMRAUF memory item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [namespace, key, value]
+              properties:
+                namespace: { type: string, maxLength: 160 }
+                key: { type: string, maxLength: 160 }
+                value: {}
+      responses:
+        "201": { description: Memory stored }
+        "400": { description: Invalid memory payload }
+        "401": { description: Unauthorized }
+  /v1/audit:
+    get:
+      operationId: listAuditEvents
+      summary: List recent DUMRAUF audit events for the authenticated tenant
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+      responses:
+        "200": { description: Audit events }
+        "400": { description: Invalid limit }
+        "401": { description: Unauthorized }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
-security:
-  - bearerAuth: []
+      bearerFormat: API token
