@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createYouGileClient } from "../integrations/yougile/client.js";
 import { createYouGilePostgresStore } from "../integrations/yougile/postgres-store.js";
 import { createApprovedYouGileTaskService } from "../integrations/yougile/approved-task-service.js";
+import { createApprovedYouGileStructureService } from "../integrations/yougile/approved-structure-service.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
@@ -60,6 +61,21 @@ export async function handleYouGileRequest({ request, path, url, tenantId, env, 
         deadline: body.deadline
       });
       return json({ ...prepared, confirmationRequired: true, instruction: "Show this exact task and destination to the user. Do not execute until a trusted host confirms it." }, 201);
+    }
+
+    if (path === "/v1/yougile/structure/execute") {
+      if (!env.DUMRAUF_YOUGILE_APPROVAL_TOKEN ||
+          !same(request.headers.get("x-dumrauf-approval-token"), env.DUMRAUF_YOUGILE_APPROVAL_TOKEN)) {
+        return json({ error: "explicit_host_approval_required" }, 403);
+      }
+      const body = await bodyOf(request);
+      const structureService = createApprovedYouGileStructureService({ client, store, clock: () => new Date(clock()) });
+      const applied = await structureService.executeApproved({
+        tenantId, actorId: "api-token",
+        approvalId: required(body.approvalId, "approvalId"),
+        fingerprint: required(body.fingerprint, "fingerprint")
+      });
+      return json(applied, 201);
     }
 
     if (path === "/v1/yougile/tasks/execute") {
