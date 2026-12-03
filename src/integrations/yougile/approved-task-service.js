@@ -58,7 +58,7 @@ export function createApprovedYouGileTaskService({ client, store, clock = () => 
       throw new Error("Approval is missing, expired, already used, or does not match this actor and exact task");
     }
     try {
-      const result = await client.createTask(approval.payload.task);
+      const result = await client.createTask({ ...approval.payload.task, idempotencyKey: id });
       const externalTaskId = result?.id ?? result?.taskId ?? null;
       await store.markSucceeded({ tenantId: tenant, approvalId: id, externalTaskId });
       await store.appendAudit({ tenantId: tenant, actorId: actor, eventType: "yougile.task.created", outcome: "success", metadata: { approvalId: id, externalTaskId } });
