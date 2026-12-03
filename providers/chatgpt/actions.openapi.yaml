@@ -1,11 +1,14 @@
 openapi: 3.1.0
 info:
   title: DUMRAUF Intelligence API
-  version: 1.0.0
-  description: Authenticated single-tenant API for the DUMRAUF Core and durable tenant memory.
+  version: 1.1.0
+  description: >-
+    Authenticated DUMRAUF Core, tenant memory, audit and YouGile preparation API.
+    Task creation is deliberately excluded from model-facing actions; final execution
+    must be performed by a trusted approval host that holds the separate approval secret.
 servers:
-  - url: https://YOUR_DEPLOYED_DUMRAUF_API_HOST
-    description: Replace with the deployed Neon Function URL before importing into ChatGPT.
+  - url: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+    description: Deployed Neon production function
 security:
   - bearerAuth: []
 paths:
@@ -64,15 +67,7 @@ paths:
                 actions: { type: array, items: { type: object } }
                 limit: { type: integer, minimum: 1, maximum: 50 }
       responses:
-        "200":
-          description: DUMRAUF Core analysis result
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status: { type: string }
-                  analysis: { type: object }
+        "200": { description: DUMRAUF Core analysis result }
         "400": { description: Invalid analysis request }
         "401": { description: Unauthorized }
   /v1/memory:
@@ -123,9 +118,115 @@ paths:
         "200": { description: Audit events }
         "400": { description: Invalid limit }
         "401": { description: Unauthorized }
+  /v1/yougile/projects:
+    get:
+      operationId: listYouGileProjects
+      summary: List projects available to the connected YouGile account
+      responses:
+        "200":
+          description: YouGile projects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects: { type: array, items: { type: object, additionalProperties: true } }
+        "401": { description: Unauthorized }
+        "503": { description: YouGile integration is not configured }
+  /v1/yougile/boards:
+    get:
+      operationId: listYouGileBoards
+      summary: List boards available to the connected YouGile account
+      responses:
+        "200":
+          description: YouGile boards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  boards: { type: array, items: { type: object, additionalProperties: true } }
+        "401": { description: Unauthorized }
+        "503": { description: YouGile integration is not configured }
+  /v1/yougile/columns:
+    get:
+      operationId: listYouGileColumns
+      summary: List columns for a YouGile board
+      parameters:
+        - in: query
+          name: boardId
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: Board columns
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  columns: { type: array, items: { type: object, additionalProperties: true } }
+        "400": { description: boardId is required }
+        "401": { description: Unauthorized }
+  /v1/yougile/users:
+    get:
+      operationId: listYouGileUsers
+      summary: List YouGile users for task assignment
+      responses:
+        "200":
+          description: YouGile users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users: { type: array, items: { type: object, additionalProperties: true } }
+        "401": { description: Unauthorized }
+  /v1/yougile/tasks/prepare:
+    post:
+      operationId: prepareYouGileTask
+      summary: Prepare and persist a YouGile task draft for explicit human approval; does not create the task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [projectId, boardId, columnId, title]
+              properties:
+                projectId: { type: string, minLength: 1 }
+                boardId: { type: string, minLength: 1 }
+                columnId: { type: string, minLength: 1 }
+                title: { type: string, minLength: 1, maxLength: 500 }
+                description: { type: string, maxLength: 10000 }
+                assigned: { type: array, items: { type: string } }
+                deadline:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "201":
+          description: Persisted task draft awaiting human confirmation; no YouGile task has been created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approvalId, status, destination, task, fingerprint, expiresAt, confirmationRequired]
+                properties:
+                  approvalId: { type: string }
+                  status: { type: string, enum: [awaiting_human_confirmation] }
+                  destination: { type: object, additionalProperties: true }
+                  task: { type: object, additionalProperties: true }
+                  fingerprint: { type: string }
+                  expiresAt: { type: string, format: date-time }
+                  confirmationRequired: { type: boolean, const: true }
+                  instruction: { type: string }
+        "400": { description: Invalid task draft }
+        "401": { description: Unauthorized }
+        "503": { description: YouGile integration or database is not configured }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: API token
+      bearerFormat: DUMRAUF API token
