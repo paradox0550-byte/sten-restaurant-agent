@@ -36,6 +36,13 @@ export function createYouGileClient({ apiKey, baseUrl = DEFAULT_BASE_URL, fetchI
     listUsers: (o = {}) => listAll("users", {}, o),
     listTasks: (query = {}, o = {}) => listAll("task-list", query, o),
     getTask: (id, o = {}) => request("tasks/" + encodeURIComponent(required(id, "taskId")), o),
+
     createTask: (payload, o = {}) => request("tasks", { ...o, method: "POST", body: payload }),
+    createProject: (payload, o = {}) => request("projects", { ...o, method: "POST", body: payload }),
+    updateProject: (id, payload, o = {}) => request("projects/" + encodeURIComponent(required(id, "projectId")), { ...o, method: "PUT", body: payload }),
+    createBoard: (payload, o = {}) => request("boards", { ...o, method: "POST", body: payload }),
+    updateBoard: (id, payload, o = {}) => request("boards/" + encodeURIComponent(required(id, "boardId")), { ...o, method: "PUT", body: payload }),
+    createColumn: (payload, o = {}) => request("columns", { ...o, method: "POST", body: payload }),
+    updateColumn: (id, payload, o = {}) => request("columns/" + encodeURIComponent(required(id, "columnId")), { ...o, method: "PUT", body: payload }),
   });
 }
