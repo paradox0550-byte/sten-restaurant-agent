@@ -91,5 +91,42 @@ export function createYouGilePostgresStore({ pool, clock = () => new Date() } = 
     return result.rows[0];
   }
 
-  return Object.freeze({ createApproval, consumeApproval, markSucceeded, markFailed, appendAudit });
+
+  async function createStructureApproval({ tenantId, actorId, approvalId, fingerprint, payload, expiresAt }) {
+    const result = await pool.query(
+      `INSERT INTO yougile_structure_approvals
+        (tenant_id, requested_by, approval_id, fingerprint, payload, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, 'pending', $6)
+       RETURNING approval_id, tenant_id, requested_by, fingerprint, payload, status, expires_at`,
+      [required(tenantId, "tenantId"), required(actorId, "actorId"), required(approvalId, "approvalId"), required(fingerprint, "fingerprint"), JSON.stringify(payload), expiresAt]
+    );
+    return result.rows[0];
+  }
+
+  async function consumeStructureApproval({ tenantId, actorId, approvalId, fingerprint }) {
+    const result = await pool.query(
+      `UPDATE yougile_structure_approvals
+          SET status = 'executing', consumed_at = $5
+        WHERE tenant_id = $1 AND requested_by = $2 AND approval_id = $3
+          AND fingerprint = $4 AND status = 'pending' AND expires_at > $5
+        RETURNING approval_id, payload, fingerprint, status`,
+      [required(tenantId, "tenantId"), required(actorId, "actorId"), required(approvalId, "approvalId"), required(fingerprint, "fingerprint"), clock()]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async function finishStructureApproval({ tenantId, approvalId, status, result: outcome }) {
+    if (!["succeeded", "failed"].includes(status)) throw new TypeError("Invalid structure approval status");
+    const result = await pool.query(
+      `UPDATE yougile_structure_approvals SET status = $3, result = $4::jsonb, finished_at = $5
+        WHERE tenant_id = $1 AND approval_id = $2 AND status = 'executing'
+        RETURNING approval_id, status`,
+      [required(tenantId, "tenantId"), required(approvalId, "approvalId"), status, JSON.stringify(outcome ?? {}), clock()]
+    );
+    if (!result.rows[0]) throw new Error("Structure approval execution state was not found");
+    return result.rows[0];
+  }
+
+  return Object.freeze({ createApproval, consumeApproval, markSucceeded, markFailed, appendAudit,
+    createStructureApproval, consumeStructureApproval, finishStructureApproval });
 }
