@@ -38,3 +38,12 @@ test("MCP rejects unknown tools", async () => {
   const body = await r.json();
   assert.equal(body.error.code, -32602);
 });
+
+test("MCP advertises structure preparation but no direct structure write tools", async () => {
+  const r = await handleYouGileMcp({ ...base, request: req({ jsonrpc: "2.0", id: 5, method: "tools/list" }) });
+  const names = (await r.json()).result.tools.map(x => x.name);
+  assert.ok(names.includes("yougile_prepare_structure"));
+  assert.ok(!names.includes("yougile_create_project"));
+  assert.ok(!names.includes("yougile_create_board"));
+  assert.ok(!names.includes("yougile_create_column"));
+});
