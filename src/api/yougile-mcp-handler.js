@@ -34,7 +34,7 @@ async function readBody(request) {
   if (Buffer.byteLength(raw, "utf8") > 100_000) throw Object.assign(new Error("Request too large"), { status: 413 });
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON-RPC body"), { status: 400 }); }
 }
-export async function handleYouGileMcp({ request, tenantId, env, pool, clock }) {
+export async function handleYouGileMcp({ request, tenantId, env, pool, clock, fetchImpl = globalThis.fetch }) {
   if (request.method === "GET") return json({ error: "method_not_allowed", message: "Use Streamable HTTP POST for MCP requests." }, 405);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!env.YOUGILE_API_KEY) return json({ error: "yougile_not_configured" }, 503);
@@ -60,7 +60,7 @@ export async function handleYouGileMcp({ request, tenantId, env, pool, clock }) 
   const args = message.params?.arguments ?? {};
   const known = tools.some(item => item.name === name);
   if (!known) return rpcError(id, -32602, "Unknown tool");
-  const client = createYouGileClient({ apiKey: env.YOUGILE_API_KEY, baseUrl: env.YOUGILE_BASE_URL || "https://yougile.com/api-v2" });
+  const client = createYouGileClient({ apiKey: env.YOUGILE_API_KEY, baseUrl: env.YOUGILE_BASE_URL || "https://yougile.com/api-v2", fetchImpl });
   try {
     let value;
     if (name === "yougile_list_projects") value = { projects: await client.listProjects({ pageSize: args.limit ?? 100, maxPages: 1 }) };
