@@ -1,0 +1,86 @@
+import { createYouGileClient } from "../integrations/yougile/client.js";
+import { createYouGilePostgresStore } from "../integrations/yougile/postgres-store.js";
+import { createApprovedYouGileTaskService } from "../integrations/yougile/approved-task-service.js";
+
+const VERSION = "2025-03-26";
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+const tool = (name, description, properties = {}, required = []) => ({
+  name, description,
+  inputSchema: { type: "object", properties, required, additionalProperties: false }
+});
+const tools = [
+  tool("yougile_list_projects", "Получить проекты подключённой компании YouGile.", { limit: { type: "integer", minimum: 1, maximum: 100 } }),
+  tool("yougile_list_boards", "Получить доски подключённой компании YouGile.", { limit: { type: "integer", minimum: 1, maximum: 100 } }),
+  tool("yougile_list_columns", "Получить колонки конкретной доски YouGile.", { boardId: { type: "string", minLength: 1 } }, ["boardId"]),
+  tool("yougile_list_users", "Получить пользователей YouGile для назначения задач.", { limit: { type: "integer", minimum: 1, maximum: 100 } }),
+  tool("yougile_list_tasks", "Найти задачи в YouGile. Передавай фильтры только если они известны.", { columnId: { type: "string" }, assigned: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 100 } }),
+  tool("yougile_get_task", "Получить задачу YouGile по её ID.", { taskId: { type: "string", minLength: 1 } }, ["taskId"]),
+  tool("yougile_prepare_task", "Подготовить черновик задачи и сохранить одноразовое согласование. НЕ создаёт задачу. Покажи пользователю точное место и содержимое, затем жди его явного подтверждения в защищённом GitHub Environment.", {
+    projectId: { type: "string", minLength: 1 }, boardId: { type: "string", minLength: 1 },
+    columnId: { type: "string", minLength: 1 }, title: { type: "string", minLength: 1, maxLength: 500 },
+    description: { type: "string", maxLength: 10000 }, assigned: { type: "array", items: { type: "string" } },
+    deadline: { type: "object", additionalProperties: true }
+  }, ["projectId", "boardId", "columnId", "title"])
+];
+function rpcError(id, code, message) { return json({ jsonrpc: "2.0", id, error: { code, message } }); }
+function result(id, value) { return json({ jsonrpc: "2.0", id, result: value }); }
+function textResult(value) {
+  return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: false };
+}
+async function readBody(request) {
+  const raw = await request.text();
+  if (Buffer.byteLength(raw, "utf8") > 100_000) throw Object.assign(new Error("Request too large"), { status: 413 });
+  try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON-RPC body"), { status: 400 }); }
+}
+export async function handleYouGileMcp({ request, tenantId, env, pool, clock }) {
+  if (request.method === "GET") return json({ error: "method_not_allowed", message: "Use Streamable HTTP POST for MCP requests." }, 405);
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!env.YOUGILE_API_KEY) return json({ error: "yougile_not_configured" }, 503);
+  if (!pool) return json({ error: "database_not_configured" }, 503);
+  let message;
+  try { message = await readBody(request); } catch (error) { return json({ error: error.message }, error.status ?? 400); }
+  if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") return rpcError(message?.id ?? null, -32600, "Invalid Request");
+  const id = message.id ?? null;
+  if (message.method.startsWith("notifications/")) return new Response(null, { status: 202 });
+  if (message.method === "initialize") {
+    const requested = message.params?.protocolVersion;
+    return result(id, {
+      protocolVersion: requested === VERSION ? requested : VERSION,
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "dumrauf-yougile", version: "1.0.0" },
+      instructions: "DUMRAUF YouGile tools. Task preparation never creates a task. After showing the exact draft, wait for the user to approve through the protected GitHub yougile-production environment. No execute tool is exposed to the model."
+    });
+  }
+  if (message.method === "ping") return result(id, {});
+  if (message.method === "tools/list") return result(id, { tools });
+  if (message.method !== "tools/call") return rpcError(id, -32601, "Method not found");
+  const name = message.params?.name;
+  const args = message.params?.arguments ?? {};
+  const known = tools.some(item => item.name === name);
+  if (!known) return rpcError(id, -32602, "Unknown tool");
+  const client = createYouGileClient({ apiKey: env.YOUGILE_API_KEY, baseUrl: env.YOUGILE_BASE_URL || "https://yougile.com/api-v2" });
+  try {
+    let value;
+    if (name === "yougile_list_projects") value = { projects: await client.listProjects({ pageSize: args.limit ?? 100, maxPages: 1 }) };
+    else if (name === "yougile_list_boards") value = { boards: await client.listBoards({ pageSize: args.limit ?? 100, maxPages: 1 }) };
+    else if (name === "yougile_list_columns") value = { columns: await client.listColumns(args.boardId, { pageSize: 100, maxPages: 20 }) };
+    else if (name === "yougile_list_users") value = { users: await client.listUsers({ pageSize: args.limit ?? 100, maxPages: 1 }) };
+    else if (name === "yougile_list_tasks") value = { tasks: await client.listTasks({ ...(args.columnId ? { columnId: args.columnId } : {}), ...(args.assigned ? { assigned: args.assigned } : {}) }, { pageSize: args.limit ?? 100, maxPages: 1 }) };
+    else if (name === "yougile_get_task") value = { task: await client.getTask(args.taskId) };
+    else if (name === "yougile_prepare_task") {
+      const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });
+      const service = createApprovedYouGileTaskService({ client, store, clock: () => new Date(clock()) });
+      value = { ...(await service.prepare({
+        tenantId, actorId: "api-token",
+        title: args.title, description: args.description,
+        destination: { projectId: args.projectId, boardId: args.boardId, columnId: args.columnId },
+        assigned: args.assigned, deadline: args.deadline
+      })), confirmationRequired: true, execution: "not_created", nextStep: "Покажи пользователю эту карточку без изменений. После его явного согласия запускается защищённый GitHub workflow; не заявляй, что задача создана." };
+    }
+    return result(id, textResult(value));
+  } catch (error) {
+    return result(id, { ...textResult({ error: error?.name === "YouGileApiError" ? "yougile_api_error" : "operation_failed", message: error?.status && error.status < 500 ? error.message : "YouGile request failed", upstreamStatus: error?.status ?? null }), isError: true });
+  }
+}
