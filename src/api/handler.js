@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
+import { handleYouGileRequest } from "./yougile-handler.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -62,6 +63,10 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     try {
+      if (path.startsWith("/v1/yougile/")) {
+        return await handleYouGileRequest({ request, path, url, tenantId, env, pool, clock });
+      }
+
       if (request.method === "GET" && path === "/v1/health") {
         const result = await pool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
         return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock() });
