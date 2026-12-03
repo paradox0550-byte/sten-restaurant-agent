@@ -27,7 +27,7 @@ const tools = [
 function rpcError(id, code, message) { return json({ jsonrpc: "2.0", id, error: { code, message } }); }
 function result(id, value) { return json({ jsonrpc: "2.0", id, result: value }); }
 function textResult(value) {
-  return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError: false };
+  return { content: [{ type: "text", text: JSON.stringify(value) }], isError: false };
 }
 async function readBody(request) {
   const raw = await request.text();
