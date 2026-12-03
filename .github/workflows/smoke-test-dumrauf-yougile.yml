@@ -1,0 +1,93 @@
+name: Smoke Test DUMRAUF API and YouGile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dumrauf-yougile-smoke-test
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required secrets
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
+        run: |
+          test -n "$DUMRAUF_API_TOKEN" || (echo "::error::Missing DUMRAUF_API_TOKEN" && exit 1)
+          test -n "$YOUGILE_API_KEY" || (echo "::error::Missing YOUGILE_API_KEY" && exit 1)
+
+      - name: Test authenticated REST, MCP and safe task preparation
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_API_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.DUMRAUF_API_URL;
+          const headers = {
+            authorization: `Bearer ${process.env.DUMRAUF_API_TOKEN}`,
+            accept: "application/json",
+            "content-type": "application/json"
+          };
+          async function call(path, { method = "GET", body } = {}) {
+            const response = await fetch(new URL(path, base), {
+              method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) })
+            });
+            const raw = await response.text();
+            let data;
+            try { data = raw ? JSON.parse(raw) : null; }
+            catch { throw new Error(`${path}: non-JSON response (HTTP ${response.status})`); }
+            if (!response.ok) {
+              const safeCode = data?.error || data?.message || "request_failed";
+              throw new Error(`${path}: HTTP ${response.status} (${String(safeCode).slice(0,120)})`);
+            }
+            return data;
+          }
+          const count = value => Array.isArray(value) ? value.length : -1;
+          const projects = await call("/v1/yougile/projects");
+          const boards = await call("/v1/yougile/boards");
+          const users = await call("/v1/yougile/users");
+          if (count(projects?.projects) < 0 || count(boards?.boards) < 0 || count(users?.users) < 0) {
+            throw new Error("REST list response shape mismatch");
+          }
+          console.log(`REST OK: projects=${count(projects.projects)}, boards=${count(boards.boards)}, users=${count(users.users)}`);
+
+          const init = await call("/mcp", { method: "POST", body: {
+            jsonrpc: "2.0", id: 1, method: "initialize",
+            params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "dumrauf-smoke-test", version: "1.0.0" } }
+          }});
+          if (init?.result?.serverInfo?.name !== "dumrauf-yougile") throw new Error("MCP initialize response mismatch");
+          const listed = await call("/mcp", { method: "POST", body: {
+            jsonrpc: "2.0", id: 2, method: "tools/list", params: {}
+          }});
+          const toolNames = listed?.result?.tools?.map(t => t.name) ?? [];
+          for (const required of ["yougile_list_projects","yougile_list_boards","yougile_list_columns","yougile_prepare_task"]) {
+            if (!toolNames.includes(required)) throw new Error(`MCP missing tool: ${required}`);
+          }
+          console.log(`MCP OK: initialize; tools/list=${toolNames.length} tools`);
+
+          // Prepare only: this writes an expiring pending-approval/audit record in DUMRAUF.
+          // It never calls YouGile task creation. No execute endpoint/tool is invoked.
+          const project = projects.projects[0];
+          const board = boards.boards[0];
+          if (!project?.id || !board?.id) throw new Error("Cannot safely prepare test: no project or board returned");
+          const columnsData = await call(`/v1/yougile/columns?boardId=${encodeURIComponent(board.id)}`);
+          const columns = columnsData?.columns;
+          if (!Array.isArray(columns) || !columns[0]?.id) throw new Error("Cannot safely prepare test: no board column returned");
+          const prepared = await call("/v1/yougile/tasks/prepare", { method: "POST", body: {
+            title: "DUMRAUF SMOKE TEST — НЕ СОЗДАВАТЬ",
+            description: "Автоматическая проверка интеграции. Не выполнять и не переносить в рабочие задачи.",
+            projectId: project.id, boardId: board.id, columnId: columns[0].id
+          }});
+          if (!prepared?.confirmationRequired || prepared?.status !== "awaiting_human_confirmation" || !prepared?.approvalId) {
+            throw new Error("Task prepare did not return the expected pending-approval state");
+          }
+          console.log("PREPARE OK: pending approval created; no YouGile task was created.");
+          console.log("NOTE: one expiring pending-approval row and audit event were written to DUMRAUF.");
+          NODE
