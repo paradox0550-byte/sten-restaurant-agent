@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleYouGileMcp } from "../src/api/yougile-mcp-handler.js";
+
+const response = (status, data) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(data) });
+const req = (body) => new Request("https://example.test/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const base = { tenantId: "tenant-1", env: { YOUGILE_API_KEY: "test-key" }, pool: {}, clock: () => new Date() };
+
+test("MCP initialize negotiates protocol and advertises tools", async () => {
+  const r = await handleYouGileMcp({ ...base, request: req({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) });
+  const body = await r.json();
+  assert.equal(body.result.protocolVersion, "2025-03-26");
+  assert.equal(body.result.serverInfo.name, "dumrauf-yougile");
+});
+test("MCP tools/list exposes read and prepare tools but no execute tool", async () => {
+  const r = await handleYouGileMcp({ ...base, request: req({ jsonrpc: "2.0", id: 2, method: "tools/list" }) });
+  const body = await r.json();
+  const names = body.result.tools.map(x => x.name);
+  assert.ok(names.includes("yougile_list_projects"));
+  assert.ok(names.includes("yougile_prepare_task"));
+  assert.ok(!names.some(x => /execute|create_task/i.test(x)));
+});
+test("MCP tool call reads projects using server-side YouGile key", async () => {
+  let auth;
+  const r = await handleYouGileMcp({
+    ...base,
+    request: req({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "yougile_list_projects", arguments: { limit: 10 } } }),
+    env: { ...base.env, YOUGILE_BASE_URL: "https://yougile.test/api-v2" },
+    fetchImpl: async (url, init) => { auth = init.headers.Authorization; return response(200, { content: [{ id: "p1", title: "Test" }], paging: { next: false } }); }
+  });
+  const body = await r.json();
+  assert.equal(body.result.isError, false);
+  assert.match(body.result.content[0].text, /"id":"p1"/);
+  assert.equal(auth, "Bearer test-key");
+});
+test("MCP rejects unknown tools", async () => {
+  const r = await handleYouGileMcp({ ...base, request: req({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "yougile_execute_task", arguments: {} } }) });
+  const body = await r.json();
+  assert.equal(body.error.code, -32602);
+});
