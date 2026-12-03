@@ -1,0 +1,53 @@
+name: Approve and apply YouGile structure
+on:
+  workflow_dispatch:
+    inputs:
+      approval_id:
+        description: Approval ID returned by yougile_prepare_structure
+        required: true
+        type: string
+      fingerprint:
+        description: Exact fingerprint returned with the prepared structure
+        required: true
+        type: string
+      confirmation_summary:
+        description: Human-readable project/board/column changes reviewed before approval
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: yougile-production
+    steps:
+      - name: Validate confirmation input
+        env:
+          APPROVAL_ID: ${{ inputs.approval_id }}
+          FINGERPRINT: ${{ inputs.fingerprint }}
+          SUMMARY: ${{ inputs.confirmation_summary }}
+        run: |
+          test -n "$APPROVAL_ID"
+          test -n "$FINGERPRINT"
+          test -n "$SUMMARY"
+          test "${#APPROVAL_ID}" -le 200
+          test "${#FINGERPRINT}" -eq 64
+          case "$FINGERPRINT" in *[!0-9a-f]*) exit 1 ;; esac
+      - name: Apply exact approved structure plan
+        env:
+          APPROVAL_ID: ${{ inputs.approval_id }}
+          FINGERPRINT: ${{ inputs.fingerprint }}
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$DUMRAUF_API_TOKEN"
+          test -n "$DUMRAUF_YOUGILE_APPROVAL_TOKEN"
+          curl --fail-with-body --silent --show-error \
+            -X POST \
+            "https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/v1/yougile/structure/execute" \
+            -H "Authorization: Bearer $DUMRAUF_API_TOKEN" \
+            -H "x-dumrauf-approval-token: $DUMRAUF_YOUGILE_APPROVAL_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$(jq -n --arg approvalId "$APPROVAL_ID" --arg fingerprint "$FINGERPRINT" '{approvalId:$approvalId,fingerprint:$fingerprint}')"
