@@ -14,8 +14,9 @@ Endpoint: `https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aw
 - `yougile_list_tasks`
 - `yougile_get_task`
 - `yougile_prepare_task`
+- `yougile_prepare_structure` — подготовка плана создания/изменения проектов, досок и колонок без немедленного исполнения.
 
-Создание/исполнение задачи намеренно отсутствует среди MCP tools. Модель может только подготовить одноразовый черновик. Исполнение выполняется отдельным GitHub Actions workflow с защитой `yougile-production` и секретом `DUMRAUF_YOUGILE_APPROVAL_TOKEN`.
+MCP-инструменты не выполняют запись напрямую. `yougile_prepare_structure` готовит точный список операций и сохраняет одноразовое согласование. После просмотра плана человеком его применение выполняется отдельным GitHub Actions workflow `.github/workflows/approve-yougile-structure.yml` с защитой `yougile-production`. Задачи по-прежнему готовятся отдельно и исполняются через `approve-yougile-task.yml`.
 
 ## Настройка в ChatGPT
 1. Открой ChatGPT → Settings → Apps (или Connectors, в зависимости от версии интерфейса).
@@ -30,10 +31,11 @@ Endpoint: `https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aw
 ## Сценарий работы
 1. DUMRAUF читает проекты/доски/колонки/пользователей.
 2. Пользователь выбирает существующее место.
-3. `yougile_prepare_task` сохраняет черновик, fingerprint и срок действия. Задача в YouGile ещё не существует.
-4. DUMRAUF показывает пользователю точный текст карточки, назначение и срок.
-5. После согласия пользователя доверенный оператор запускает workflow `.github/workflows/approve-yougile-task.yml` с approvalId и fingerprint. GitHub Environment запрашивает reviewer approval.
-6. Сервер исполняет только исходный payload, совпадающий с fingerprint; approval одноразовый и ограничен по времени.
+3. `yougile_prepare_structure` сохраняет план операций, fingerprint и срок действия. Проекты, доски и колонки в YouGile ещё не меняются.
+4. Пользователь проверяет каждую операцию, включая названия, связи и ID объектов.
+5. DUMRAUF показывает пользователю точный план изменений.
+6. После явного согласия доверенный оператор запускает соответствующий workflow с approvalId и fingerprint. GitHub Environment запрашивает reviewer approval.
+7. Сервер исполняет только исходный payload, совпадающий с fingerprint; approval одноразовый и ограничен по времени.
 
 ## Безопасность
 - Не публикуйте API-токены в чате, репозитории, workflow inputs или логах.
