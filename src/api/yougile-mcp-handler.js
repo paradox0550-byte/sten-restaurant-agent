@@ -1,6 +1,7 @@
 import { createYouGileClient } from "../integrations/yougile/client.js";
 import { createYouGilePostgresStore } from "../integrations/yougile/postgres-store.js";
 import { createApprovedYouGileTaskService } from "../integrations/yougile/approved-task-service.js";
+import { createApprovedYouGileStructureService } from "../integrations/yougile/approved-structure-service.js";
 
 const VERSION = "2025-03-26";
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -17,6 +18,12 @@ const tools = [
   tool("yougile_list_users", "Получить пользователей YouGile для назначения задач.", { limit: { type: "integer", minimum: 1, maximum: 100 } }),
   tool("yougile_list_tasks", "Найти задачи в YouGile. Передавай фильтры только если они известны.", { columnId: { type: "string" }, assigned: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 100 } }),
   tool("yougile_get_task", "Получить задачу YouGile по её ID.", { taskId: { type: "string", minLength: 1 } }, ["taskId"]),
+  tool("yougile_prepare_structure", "Подготовить план создания или настройки проектов, досок и колонок. Ничего не меняет в YouGile. Покажи все операции пользователю и жди подтверждения через защищённый GitHub Environment.", {
+    operations: { type: "array", minItems: 1, maxItems: 30, items: { type: "object", properties: {
+      type: { type: "string", enum: ["project.create", "project.update", "board.create", "board.update", "column.create", "column.update"] },
+      id: { type: "string" }, data: { type: "object", additionalProperties: true }
+    }, required: ["type", "data"], additionalProperties: false } }
+  }, ["operations"]),
   tool("yougile_prepare_task", "Подготовить черновик задачи и сохранить одноразовое согласование. НЕ создаёт задачу. Покажи пользователю точное место и содержимое, затем жди его явного подтверждения в защищённом GitHub Environment.", {
     projectId: { type: "string", minLength: 1 }, boardId: { type: "string", minLength: 1 },
     columnId: { type: "string", minLength: 1 }, title: { type: "string", minLength: 1, maxLength: 500 },
@@ -69,7 +76,7 @@ export async function handleYouGileMcp({ request, tenantId, env, pool, clock, fe
     else if (name === "yougile_list_users") value = { users: await client.listUsers({ pageSize: args.limit ?? 100, maxPages: 1 }) };
     else if (name === "yougile_list_tasks") value = { tasks: await client.listTasks({ ...(args.columnId ? { columnId: args.columnId } : {}), ...(args.assigned ? { assigned: args.assigned } : {}) }, { pageSize: args.limit ?? 100, maxPages: 1 }) };
     else if (name === "yougile_get_task") value = { task: await client.getTask(args.taskId) };
-    else if (name === "yougile_prepare_task") {
+    else if (name === "yougile_prepare_structure") {\n      const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });\n      const service = createApprovedYouGileStructureService({ client, store, clock: () => new Date(clock()) });\n      value = await service.prepare({ tenantId, actorId: "api-token", operations: args.operations });\n      value.nextStep = "Покажи полный план без изменений. После явного согласия пользователя запусти защищённый workflow approve-yougile-structure.yml. До этого ничего не создаётся и не меняется.";\n    }\n    else if (name === "yougile_prepare_task") {
       const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });
       const service = createApprovedYouGileTaskService({ client, store, clock: () => new Date(clock()) });
       value = { ...(await service.prepare({
