@@ -3,6 +3,7 @@ import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
+import { handleYouGileMcp } from "./yougile-mcp-handler.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -63,6 +64,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     try {
+      if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool, clock });
       if (path.startsWith("/v1/yougile/")) {
         return await handleYouGileRequest({ request, path, url, tenantId, env, pool, clock });
       }
