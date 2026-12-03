@@ -40,4 +40,4 @@ jobs:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
           DUMRAUF_TENANT_ID: ${{ secrets.DUMRAUF_TENANT_ID }}
-        run: npx --yes neon@latest deploy --project-id rough-cherry-52252655 --branch production --yes --no-env-pull
+        run: npx --yes neon@latest deploy --project-id rough-cherry-52252655 --branch Agent --yes --no-env-pull
