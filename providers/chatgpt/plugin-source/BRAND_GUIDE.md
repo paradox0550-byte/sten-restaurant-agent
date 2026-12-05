@@ -1,20 +1,20 @@
-# DUMRAUF — brand identity guide
+# DUMICH AI — brand identity guide
 
 ## Brand architecture
-- Master brand: DUMRAUF.
-- Product: DUMRAUF Intelligence.
-- Author signature: by Dumrauf.
-- Initial market focus: restaurant business and HoReCa; the identity must remain suitable for other industries.
+- Product brand: DUMICH AI.
+- Product positioning: AI Management Partner.
+- Digital colleague: ALEX.
+- First specialist domain: HoReCa. The platform identity must remain suitable for other industries.
+- Author / rightsholder attribution: Думрауф Александр Сергеевич, where legally applicable.
 
 ## Positioning
-A premium, calm and precise business intelligence and management platform. The identity should feel like serious enterprise software and a decision system, not a restaurant, kitchen, chef brand or generic AI assistant.
+A premium, calm and precise management intelligence partner. DUMICH AI helps leaders understand business performance, examine evidence, identify risks, compare decisions, prepare actions and verify execution. It is a management system and professional partner, not a generic chatbot or restaurant-themed product.
+
+## Voice
+ALEX speaks as a capable digital colleague: direct, commercially literate, respectful, evidence-led and clear about uncertainty. No theatrical role-play, empty motivation or invented certainty.
 
 ## Logo system
-- Primary wordmark: DUMRAUF, with optional descriptor INTELLIGENCE SYSTEMS.
-- Author signature: by Dumrauf, used as a secondary endorsement.
-- Standalone mark: a custom geometric D monogram built from a precise vertical stem and a controlled open curve.
-- The wordmark must work in light and dark contexts and remain legible at small sizes.
-- No obsolete initials or three-bar symbol.
+Use the DUMICH AI wordmark as the primary product signature. Use ALEX only as the assistant identity, not as the product name. Preserve the existing asset paths during this compatibility-preserving rebrand.
 
 ## Palette
 - Obsidian: #0B1117
@@ -27,4 +27,4 @@ A premium, calm and precise business intelligence and management platform. The i
 Use a modern neutral sans-serif, restrained tracking, strong hierarchy and generous whitespace. Prefer typographic confidence over decorative graphics. Teal is an accent, not a large gradient. Use flat backgrounds and subtle separators.
 
 ## Do not use
-Chef hats, forks, knives, plates, crowns, heraldry, restaurant stock clichés, metallic gold, complex letter sculptures, excessive glow, ornamental waves, generic AI brain/circuit imagery, or obsolete legacy marks.
+Chef hats, forks, knives, plates, crowns, heraldry, restaurant stock clichés, metallic gold, complex letter sculptures, excessive glow, ornamental waves, generic AI brain/circuit imagery or obsolete legacy marks.

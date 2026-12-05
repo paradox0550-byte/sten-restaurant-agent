@@ -1,5 +1,5 @@
 version: 3
-package: DUMRAUF Intelligence
+package: DUMICH AI
 provider: chatgpt_project
 attachment_limit_target: 25
 project_instructions: project-instructions-ru.md
