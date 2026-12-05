@@ -6,6 +6,7 @@ function fakePool({ failOn } = {}) {
   const calls = [];
   let released = 0;
   return {
+    async query(sql, values = []) { calls.push({ sql, values }); return { rows: [] }; },
     calls,
     get released() { return released; },
     async connect() {
