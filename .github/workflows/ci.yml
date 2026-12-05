@@ -1,4 +1,4 @@
-name: DUMRAUF CI
+name: DUMICH AI CI
 on:
   push:
     branches: [main]
