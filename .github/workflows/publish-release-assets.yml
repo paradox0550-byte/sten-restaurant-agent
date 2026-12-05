@@ -78,14 +78,29 @@ jobs:
           test "$PACKAGE_VERSION" = "$VERSION"
           test "$METHODOLOGY_VERSION" = "$VERSION"
 
-      - name: Create a draft release if one does not exist
+      - name: Create or align the draft release to this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "DUMICH AI $RELEASE_TAG" --generate-notes
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            test "$IS_DRAFT" = "true" || {
+              echo "Refusing to move or overwrite an already published release" >&2
+              exit 1
+            }
+            TAG_COMMIT="$(git rev-parse "$RELEASE_TAG^{commit}" 2>/dev/null || true)"
+            if [ "$TAG_COMMIT" != "$GITHUB_SHA" ]; then
+              git push --force origin "$GITHUB_SHA:refs/tags/$RELEASE_TAG"
+            fi
+          else
+            if git rev-parse "$RELEASE_TAG^{commit}" >/dev/null 2>&1; then
+              git push --force origin "$GITHUB_SHA:refs/tags/$RELEASE_TAG"
+              gh release create "$RELEASE_TAG" --draft --title "DUMICH AI $RELEASE_TAG" --generate-notes
+            else
+              gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "DUMICH AI $RELEASE_TAG" --generate-notes
+            fi
           fi
           IS_PRERELEASE="$(gh release view "$RELEASE_TAG" --json isPrerelease --jq '.isPrerelease')"
           test "$IS_PRERELEASE" = "false" || {
@@ -125,7 +140,7 @@ jobs:
           set -euo pipefail
           PLUGIN_ARCHIVE="dist/dumich-ai-chatgpt-plugin.tar.gz"
           test -s "$PLUGIN_ARCHIVE"
-          sha256sum "$PLUGIN_ARCHIVE" >> dist/SHA256SUMS.txt
+          (cd dist && sha256sum dumich-ai-chatgpt-plugin.tar.gz >> SHA256SUMS.txt)
           printf '%s\n' "$(basename "$PLUGIN_ARCHIVE")" >> dist/CONTENTS.txt
           sort -o dist/SHA256SUMS.txt dist/SHA256SUMS.txt
 
@@ -137,7 +152,7 @@ jobs:
           test -s dist/dumich-ai-chatgpt-plugin.tar.gz
           test -s dist/SHA256SUMS.txt
           test -s dist/CONTENTS.txt
-          sha256sum --check dist/SHA256SUMS.txt
+          (cd dist && sha256sum --check SHA256SUMS.txt)
 
       - name: Upload assets and publish the release
         env:
