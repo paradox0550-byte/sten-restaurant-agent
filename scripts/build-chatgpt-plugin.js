@@ -43,7 +43,7 @@ for (const file of skillFiles) {
 fs.rmSync(packageDir, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 fs.cpSync(source, packageDir, { recursive: true });
-// Remove the legacy internal skill folder from the assembled package; its active replacement is DUMRAUF.
+// Remove the legacy internal skill folder from the assembled package; its active replacement is DUMICH AI.
 fs.rmSync(path.join(packageDir, "skills/sten-core-knowledge"), { recursive: true, force: true });
 // Assemble the plugin's reference bundle from the canonical provider knowledge sources.
 const referenceOutput = path.join(packageDir, "skills/dumrauf-core-knowledge/references");
