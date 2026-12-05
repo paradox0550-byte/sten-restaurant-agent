@@ -1,4 +1,4 @@
-# DUMRAUF — Conversation starters
+# DUMICH AI — Conversation starters
 
 Use these prompts to start a focused management workflow. Provide the establishment, period and source data where relevant.
 
