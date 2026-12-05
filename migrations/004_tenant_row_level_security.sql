@@ -28,14 +28,14 @@ BEGIN
       RAISE EXCEPTION 'Required tenant_id column missing from public.%', v_table_name;
     END IF;
 
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
-    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', table_name);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', v_table_name);
+    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', v_table_name);
     EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON public.%I', v_table_name);
     EXECUTE format(
       'CREATE POLICY tenant_isolation ON public.%I
        USING (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), ''''))
        WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), ''''))',
-      table_name
+      v_table_name
     );
   END LOOP;
 END
