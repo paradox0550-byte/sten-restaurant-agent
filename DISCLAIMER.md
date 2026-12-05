@@ -21,4 +21,4 @@ DUMICH AI предоставляется «как есть» и «по мере 
 
 **Правообладатель оригинальных компонентов:** Думрауф Александр Сергеевич.  
 **Контакт:** pocketshift.support@gmail.com  
-**Репозиторий:** https://github.com/paradox0550-byte/DUMICH AI-restaurant-agent
+**Репозиторий:** https://github.com/paradox0550-byte/sten-restaurant-agent
