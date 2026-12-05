@@ -1,8 +1,8 @@
 {
   "interface": {
     "displayName": "DUMICH AI",
-    "shortDescription": "Управленческий интеллект для бизнеса",
-    "longDescription": "DUMICH AI — система управленческого анализа и принятия решений для бизнеса с начальной специализацией в ресторанном бизнесе и HoReCa. Показывает источники, расчёты, ограничения и неизвестные данные; не выдумывает цифры и не заявляет о неподтверждённых подключениях. Включает 27 специализированных навыков.",
+    "shortDescription": "AI Management Partner для бизнеса",
+    "longDescription": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX помогает руководителю анализировать бизнес, проверять доказательства, выявлять риски, принимать решения и контролировать исполнение. Первая специализация — HoReCa. 27 специализированных навыков; факты, расчёты, гипотезы и ограничения разделяются.",
     "developerName": "Dumrauf Aleksander",
     "category": "Business & Operations",
     "capabilities": [],
@@ -16,8 +16,8 @@
     ]
   },
   "name": "sten-ai",
-  "version": "1.0.4",
-  "description": "DUMICH AI — управленческий интеллект для бизнеса",
+  "version": "1.0.5",
+  "description": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX для управленческого анализа, принятия решений и контроля исполнения. Первая специализация — HoReCa.",
   "author": {
     "name": "Dumrauf Aleksander",
     "email": "paradox0550@gmail.com"
