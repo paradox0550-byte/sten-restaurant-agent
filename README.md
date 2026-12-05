@@ -1,6 +1,6 @@
 # DUMICH AI — Business Intelligence & Management Systems
 
-**DUMICH AI Intelligence** is a provider-neutral professional AI platform for business management, with its initial expertise rooted in the HoReCa sector. It combines restaurant management methodology, finance, people/labor, menu economics, guest experience, operations and evidence-governed reasoning.
+**DUMICH AI** is a provider-neutral professional AI platform for business management, with its initial expertise rooted in the HoReCa sector. It combines restaurant management methodology, finance, people/labor, menu economics, guest experience, operations and evidence-governed reasoning.
 
 ## Brand platform
 
