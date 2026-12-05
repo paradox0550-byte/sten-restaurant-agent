@@ -1,0 +1,68 @@
+name: Deploy DUMICH API to Neon Dev
+
+on:
+  push:
+    branches:
+      - dev-dumich-1-0-5
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dumich-neon-dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  validate-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev branch
+        uses: actions/checkout@v4
+        with:
+          ref: dev-dumich-1-0-5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run tests
+        run: npm test
+
+      - name: Validate evidence and proof registries
+        run: |
+          npm run validate:evidence
+          npm run validate:proofs
+
+      - name: Validate package and ChatGPT project pack
+        run: |
+          npm run validate:package
+          npm run validate:chatgpt-project
+
+      - name: Scan tracked source for secrets
+        run: npm run scan:secrets
+
+      - name: Deploy only to Neon dev branch
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_TENANT_ID: ${{ secrets.DUMRAUF_TENANT_ID }}
+          YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
+          DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
+        run: |
+          test -n "$NEON_API_KEY" || (echo "Missing NEON_API_KEY repository secret" && exit 1)
+          test -n "$DUMRAUF_API_TOKEN" || (echo "Missing DUMRAUF_API_TOKEN repository secret" && exit 1)
+          test -n "$DUMRAUF_TENANT_ID" || (echo "Missing DUMRAUF_TENANT_ID repository secret" && exit 1)
+          npx --yes neon@latest deploy --project-id rough-cherry-52252655 --branch dev-dumich-1-0-5 --yes --no-env-pull
+
+      - name: Smoke test deployed dev API and database
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_API_URL: https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+        run: |
+          response=$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$DUMRAUF_API_URL/v1/health")
+          echo "$response" | jq -e '.status == "ok" and .database == "neondb"'
