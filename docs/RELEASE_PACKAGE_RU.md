@@ -41,6 +41,13 @@
 9. Убедиться, что GitHub Release содержит четыре ожидаемых Assets.
 10. Только после проверки артефакта обновить существующий пользовательский плагин через Plugin Creator.
 
+## Опубликованный релиз
+- GitHub Release: https://github.com/paradox0550-byte/sten-restaurant-agent/releases/tag/v1.0.5
+- Release workflow run: https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/47526996166
+- Release tag commit: `ac3e0af8822831bd29e819723242b09e880c48f6`.
+- 225/225 автоматических тестов пройдены; Evidence Registry, formal proof graph, package validation, Project pack validation, secret scan, обе сборки и контрольные суммы успешны.
+- Assets: `dumich-ai-chatgpt-plugin.tar.gz`, `dumich-ai-knowledge-pack-1.0.5.zip`, `SHA256SUMS.txt`, `CONTENTS.txt`.
+
 ## Состояние установленного пользовательского плагина
 - Plugin ID: `sten-ai` (сохранён для совместимости).
 - Version: `1.0.5`.
