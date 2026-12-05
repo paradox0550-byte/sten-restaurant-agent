@@ -1,9 +1,9 @@
 {
   "name": "dumich-ai",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": false,
   "type": "module",
-  "description": "Provider-neutral HoReCa restaurant management intelligence core",
+  "description": "DUMICH AI — AI Management Partner. HoReCa is the first specialist domain.",
   "scripts": {
     "test": "node --test tests/*.test.js",
     "validate:evidence": "node src/evidence/cli.js",
