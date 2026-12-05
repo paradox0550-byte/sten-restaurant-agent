@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sten-ai",
-  "version": "1.0.4",
-  "description": "DUMICH AI — система управленческого анализа и принятия решений для бизнеса с начальной специализацией в HoReCa: 27 специализированных навыков, проверяемый анализ документов и финансов, Excel-отчёты и управленческие решения.",
+  "version": "1.0.5",
+  "description": "DUMICH AI — AI Management Partner. ALEX is the digital management colleague. HoReCa is the first specialist domain, supported by 27 specialized skills, evidence-led document and financial analysis, verified calculations and management workflows.",
   "author": {
     "name": "Dumrauf Aleksander",
     "email": "paradox0550@gmail.com"
@@ -30,8 +30,8 @@
     "com.openai": {
       "interface": {
         "displayName": "DUMICH AI",
-        "shortDescription": "Управленческий интеллект для бизнеса",
-        "longDescription": "DUMICH AI помогает владельцам, управляющим и директорам анализировать документы и таблицы, выполнять расчёты, готовить отдельные Excel-отчёты при наличии инструмента создания файлов, сверять банк/POS/ОФД и оценивать процессы, команду, меню, склад и риски. Начальная специализация — ресторанный бизнес и HoReCa. Система показывает источники, формулы, ограничения и неизвестные данные, не выдумывает цифры и не заявляет о подключениях, которых фактически нет. Включает 27 специализированных навыков. Поддерживает подключаемый DUMICH AI YouGile MCP-коннектор для чтения досок и подготовки задач с обязательным внешним подтверждением.",
+        "shortDescription": "AI Management Partner для бизнеса",
+        "longDescription": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX помогает владельцам, управляющим и директорам анализировать бизнес, проверять документы и таблицы, выполнять расчёты, выявлять риски, готовить управленческие решения и контролировать исполнение. Первая специализация — HoReCa; архитектура продукта не ограничена ресторанным бизнесом. Система разделяет факты, расчёты, интерпретации и гипотезы, показывает источники и ограничения, не выдумывает цифры и не заявляет о неподтверждённых подключениях. Включает 27 специализированных навыков. Поддерживает подключаемый DUMICH AI YouGile MCP-коннектор для чтения досок и подготовки задач с обязательным внешним подтверждением.",
         "developerName": "Dumrauf Aleksander",
         "category": "Business & Operations",
         "capabilities": [],
