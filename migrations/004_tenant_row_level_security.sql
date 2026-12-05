@@ -7,7 +7,7 @@ BEGIN;
 
 DO $migration$
 DECLARE
-  table_name text;
+  v_table_name text;
   app_tables text[] := ARRAY[
     'dumrauf_runtime_approvals',
     'dumrauf_runtime_audit',
@@ -17,20 +17,20 @@ DECLARE
     'yougile_task_approvals'
   ];
 BEGIN
-  FOREACH table_name IN ARRAY app_tables LOOP
+  FOREACH v_table_name IN ARRAY app_tables LOOP
     IF NOT EXISTS (
       SELECT 1
       FROM information_schema.columns
       WHERE table_schema = 'public'
-        AND information_schema.columns.table_name = table_name
+        AND information_schema.columns.table_name = v_table_name
         AND column_name = 'tenant_id'
     ) THEN
-      RAISE EXCEPTION 'Required tenant_id column missing from public.%', table_name;
+      RAISE EXCEPTION 'Required tenant_id column missing from public.%', v_table_name;
     END IF;
 
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', table_name);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON public.%I', table_name);
+    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON public.%I', v_table_name);
     EXECUTE format(
       'CREATE POLICY tenant_isolation ON public.%I
        USING (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), ''''))
