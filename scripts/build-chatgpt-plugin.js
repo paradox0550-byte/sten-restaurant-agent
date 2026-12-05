@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = path.join(root, "providers/chatgpt/plugin-source");
 const dist = path.join(root, "dist");
 const packageDir = path.join(dist, "chatgpt-plugin");
-const archive = path.join(dist, "dumrauf-intelligence-chatgpt-plugin.tar.gz");
+const archive = path.join(dist, "dumich-ai-chatgpt-plugin.tar.gz");
 
 function fail(message) {
   console.error("ChatGPT plugin build failed: " + message);
