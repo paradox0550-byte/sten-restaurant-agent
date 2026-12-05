@@ -1,8 +1,8 @@
-# DUMRAUF Intelligence 0.5.1 — пакет поставки
+# DUMICH AI 0.5.1 — пакет поставки
 
 ## Назначение
 
-Этот документ описывает три разных артефакта DUMRAUF Intelligence. Их нельзя смешивать: каждый предназначен для своего сценария.
+Этот документ описывает три разных артефакта DUMICH AI. Их нельзя смешивать: каждый предназначен для своего сценария.
 
 ## Состав поставки
 
@@ -22,7 +22,7 @@
 
 Сборка: npm run build:chatgpt-plugin.
 
-Ожидаемый файл: dist/dumrauf-intelligence-chatgpt-plugin.tar.gz. Внутри пакета создаётся SOURCE_REVISION.txt, указывающий исходную ревизию Git. Сборка проверяет обязательные файлы и 27 файлов SKILL.md, а также включает канонические reference-файлы из knowledge pack.
+Ожидаемый файл: dist/dumich-ai-chatgpt-plugin.tar.gz. Внутри пакета создаётся SOURCE_REVISION.txt, указывающий исходную ревизию Git. Сборка проверяет обязательные файлы и 27 файлов SKILL.md, а также включает канонические reference-файлы из knowledge pack.
 
 Этот архив предназначен для поддерживаемого процесса установки/обновления ChatGPT plugin. Не загружайте его вместо девяти файлов знаний в ChatGPT Project.
 
@@ -48,8 +48,8 @@ CI подтверждает только те проверки, которые �
 
 Workflow .github/workflows/publish-release-assets.yml можно запустить вручную через GitHub Actions. Укажите тег выпуска (для текущего выпуска — v0.5.1). Workflow проверяет существование опубликованного релиза, устанавливает зависимости, выполняет тесты и проверки, собирает оба архива и прикрепляет к релизу:
 
-- dumrauf-knowledge-pack-0.5.1.zip;
-- dumrauf-intelligence-chatgpt-plugin.tar.gz;
+- dumich-ai-knowledge-pack-0.5.1.zip;
+- dumich-ai-chatgpt-plugin.tar.gz;
 - SHA256SUMS.txt;
 - CONTENTS.txt.
 
@@ -67,7 +67,7 @@ Workflow .github/workflows/publish-release-assets.yml можно запусти�
 ## Выпуск 0.5.1
 
 - Tag: v0.5.1.
-- Product: DUMRAUF Intelligence.
+- Product: DUMICH AI.
 - Main merge commit: 7757000df45212158e334b8ec4d9e32721f1b7cd.
 - GitHub Actions CI #648 прошёл на PR head commit cff3f93beb569be819b65659debabea4acdc8cd6.
 - Официальная страница: https://github.com/paradox0550-byte/sten-restaurant-agent/releases/tag/v0.5.1
