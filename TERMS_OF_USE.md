@@ -3,7 +3,7 @@
 **Продукт:** DUMICH AI — Business Intelligence & Management Systems
 **Предыдущее рабочее название:** STEN  
 **Правообладатель:** Думрауф Александр Сергеевич (далее — «Правообладатель»)  
-**Репозиторий:** https://github.com/paradox0550-byte/DUMICH AI-restaurant-agent  
+**Репозиторий:** https://github.com/paradox0550-byte/sten-restaurant-agent  
 **Редакция:** 1.0  
 **Дата редакции:** 17 ноября 2026 года  
 **Применимое право:** Российская Федерация
@@ -132,7 +132,7 @@
 
 **Правообладатель:** Думрауф Александр Сергеевич  
 **Контакт для юридически значимых обращений:** pocketshift.support@gmail.com  
-**Репозиторий:** https://github.com/paradox0550-byte/DUMICH AI-restaurant-agent
+**Репозиторий:** https://github.com/paradox0550-byte/sten-restaurant-agent
 
 ---
 
