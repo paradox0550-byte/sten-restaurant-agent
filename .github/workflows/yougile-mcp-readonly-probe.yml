@@ -1,0 +1,110 @@
+name: YouGile MCP strictly read-only probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yougile-mcp-readonly-probe
+  cancel-in-progress: false
+
+jobs:
+  mcp-readonly-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send exactly initialize and tools/list
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_MCP_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp
+        run: |
+          node --input-type=module <<'NODE'
+          const token = process.env.DUMRAUF_API_TOKEN;
+          const endpoint = process.env.DUMRAUF_MCP_URL;
+          if (!token) throw new Error("Repository secret DUMRAUF_API_TOKEN is missing or unavailable.");
+          if (!endpoint) throw new Error("DUMRAUF_MCP_URL is missing.");
+
+          let requestCount = 0;
+          async function mcpRequest(payload) {
+            requestCount += 1;
+            if (requestCount > 2) throw new Error("Safety stop: more than two MCP requests were attempted.");
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + token,
+                accept: "application/json, text/event-stream",
+                "content-type": "application/json"
+              },
+              body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(20000)
+            });
+            const raw = await response.text();
+            let data;
+            try {
+              data = raw ? JSON.parse(raw) : null;
+            } catch {
+              throw new Error(payload.method + ": response was not JSON (HTTP " + response.status + ").");
+            }
+            if (!response.ok) {
+              throw new Error(payload.method + ": HTTP " + response.status + ".");
+            }
+            if (data?.jsonrpc !== "2.0" || data?.id !== payload.id || data?.error) {
+              throw new Error(payload.method + ": invalid JSON-RPC response.");
+            }
+            return data.result;
+          }
+
+          const initialized = await mcpRequest({
+            jsonrpc: "2.0",
+            id: "readonly-probe-initialize",
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-03-26",
+              capabilities: {},
+              clientInfo: { name: "dumich-readonly-probe", version: "1.0.0" }
+            }
+          });
+
+          if (initialized?.serverInfo?.name !== "dumrauf-yougile") {
+            throw new Error("initialize: unexpected MCP server identity.");
+          }
+          if (initialized?.protocolVersion !== "2025-03-26") {
+            throw new Error("initialize: unexpected protocol version.");
+          }
+
+          const listed = await mcpRequest({
+            jsonrpc: "2.0",
+            id: "readonly-probe-tools-list",
+            method: "tools/list",
+            params: {}
+          });
+
+          const actual = (listed?.tools ?? []).map(tool => tool.name).sort();
+          const expected = [
+            "yougile_get_task",
+            "yougile_list_boards",
+            "yougile_list_columns",
+            "yougile_list_projects",
+            "yougile_list_tasks",
+            "yougile_list_users",
+            "yougile_prepare_structure",
+            "yougile_prepare_task"
+          ].sort();
+
+          if (actual.length !== expected.length || actual.some((name, index) => name !== expected[index])) {
+            throw new Error("tools/list: tool catalogue does not match the expected eight tools. Actual: " + actual.join(", "));
+          }
+          if (requestCount !== 2) {
+            throw new Error("Safety check failed: expected exactly two MCP requests.");
+          }
+
+          console.log("PASS: MCP initialize succeeded.");
+          console.log("Server:", initialized.serverInfo.name, initialized.serverInfo.version);
+          console.log("Protocol:", initialized.protocolVersion);
+          console.log("PASS: tools/list returned the expected eight tools:");
+          for (const name of actual) console.log(" - " + name);
+          console.log("Total MCP requests: 2 (initialize, tools/list).");
+          console.log("No tools/call, YouGile REST requests, database writes, or deployment steps were performed.");
+          NODE
