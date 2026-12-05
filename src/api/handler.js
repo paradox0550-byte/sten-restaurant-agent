@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
+import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
 
@@ -48,8 +49,9 @@ function validateAnalysisInput(body) {
 }
 
 export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
-  const memory = pool ? new PostgresTenantMemory({ pool }) : null;
-  const audit = pool ? new PostgresAuditSink({ pool }) : null;
+  const tenantPool = pool ? createTenantScopedPool({ pool, getTenantId: () => env.DUMRAUF_TENANT_ID }) : null;
+  const memory = tenantPool ? new PostgresTenantMemory({ pool: tenantPool }) : null;
+  const audit = tenantPool ? new PostgresAuditSink({ pool: tenantPool }) : null;
 
   return async function handler(request) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS" } });
@@ -64,13 +66,13 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     try {
-      if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool, clock });
+      if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
-        return await handleYouGileRequest({ request, path, url, tenantId, env, pool, clock });
+        return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
       }
 
       if (request.method === "GET" && path === "/v1/health") {
-        const result = await pool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
+        const result = await tenantPool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
         return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock() });
       }
 
