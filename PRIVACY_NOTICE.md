@@ -45,7 +45,7 @@
 По вопросам настоящего уведомления: **pocketshift.support@gmail.com**.
 
 **Правообладатель:** Думрауф Александр Сергеевич.  
-**Репозиторий:** https://github.com/paradox0550-byte/DUMICH AI-restaurant-agent
+**Репозиторий:** https://github.com/paradox0550-byte/sten-restaurant-agent
 
 ---
 
