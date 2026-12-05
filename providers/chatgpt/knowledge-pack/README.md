@@ -1,14 +1,14 @@
-# DUMRAUF — пользовательский комплект знаний
+# DUMICH AI — пользовательский комплект знаний
 
 **Версия:** 0.5.2  
-**Назначение:** материалы для подключения DUMRAUF к ChatGPT Project.
+**Назначение:** материалы для подключения DUMICH AI к ChatGPT Project.
 
 **Статус выпуска:** исправленная редакция Stage 11. Девять методических блоков дополнены правилами доказательности, полномочий, локальной применимости, расчётной целостности и проверки результатов. Это не означает, что методики утверждены как SOP или прошли site pilot.
 
 ## Что входит
 
 - Девять Markdown-файлов базы знаний в этой папке.
-- Реестр замечаний AUD-01–AUD-10: `DUMRAUF_STAGE11_MASTER_AUDIT_REGISTER.md`.
+- Реестр замечаний AUD-01–AUD-10: `DUMICH AI_STAGE11_MASTER_AUDIT_REGISTER.md`.
 - Реестр зрелости методик: `KNOWLEDGE_MATURITY_REGISTER.csv`.
 - Реестр доказательств: `EVIDENCE_REGISTER.csv`.
 - Эталонные расчётные сценарии: `CALCULATION_TEST_CASES.csv`.
@@ -25,7 +25,7 @@
 
 ## Девять методических блоков
 
-1. `01-core-rules-and-evidence.md` — роль DUMRAUF, доказательность и границы выводов.
+1. `01-core-rules-and-evidence.md` — роль DUMICH AI, доказательность и границы выводов.
 2. `02-restaurant-management-and-shift.md` — управленческий цикл, полномочия и работа смены.
 3. `03-guest-service-and-recovery.md` — гостевой путь, SLA-конфигурация и восстановление сервиса.
 4. `04-food-safety-haccp-marking.md` — объектовая модель пищевой безопасности и HACCP.
@@ -35,7 +35,7 @@
 8. `08-operational-audit-and-checklists.md` — аудит, доказательства и корректирующие действия.
 9. `09-stage-11-scope-and-validation.md` — зрелость методик, управление изменениями и AI evaluation.
 
-## DUMRAUF Evidence Base 1.0
+## DUMICH AI Evidence Base 1.0
 
 - `EVIDENCE_BASE_1.0_README.md` — статус и порядок внедрения доказательной базы.
 - `EVIDENCE_BASE_1.0_SOURCE_CATALOG.csv` — 59 исходных ссылок и метки разрешённости библиографических записей.
