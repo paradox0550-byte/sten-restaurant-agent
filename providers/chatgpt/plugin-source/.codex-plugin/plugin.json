@@ -1,8 +1,8 @@
 {
   "interface": {
-    "displayName": "DUMRAUF Intelligence",
+    "displayName": "DUMICH AI",
     "shortDescription": "Управленческий интеллект для бизнеса",
-    "longDescription": "DUMRAUF Intelligence — система управленческого анализа и принятия решений для бизнеса с начальной специализацией в ресторанном бизнесе и HoReCa. Показывает источники, расчёты, ограничения и неизвестные данные; не выдумывает цифры и не заявляет о неподтверждённых подключениях. Включает 27 специализированных навыков.",
+    "longDescription": "DUMICH AI — система управленческого анализа и принятия решений для бизнеса с начальной специализацией в ресторанном бизнесе и HoReCa. Показывает источники, расчёты, ограничения и неизвестные данные; не выдумывает цифры и не заявляет о неподтверждённых подключениях. Включает 27 специализированных навыков.",
     "developerName": "Dumrauf Aleksander",
     "category": "Business & Operations",
     "capabilities": [],
@@ -17,7 +17,7 @@
   },
   "name": "sten-ai",
   "version": "1.0.4",
-  "description": "DUMRAUF Intelligence — управленческий интеллект для бизнеса",
+  "description": "DUMICH AI — управленческий интеллект для бизнеса",
   "author": {
     "name": "Dumrauf Aleksander",
     "email": "paradox0550@gmail.com"
