@@ -2,9 +2,9 @@
 
 This directory is the repository-controlled source package for the DUMICH AI ChatGPT plugin. The installed plugin is a deployment artifact; edit these files in GitHub and rebuild rather than editing Plugin Creator directly. The product is DUMICH AI; ALEX is the digital management colleague. The internal plugin identifier `sten-ai` is retained for compatibility.
 
-## 27 skill files
+## 27 core skills and optional integrations
 
-The optional YouGile integration is documented separately in `docs/chatgpt-mcp-connector-setup-ru.md`; it does not alter the 27 core management skills.
+The optional YouGile integration has its own `skills/yougile/SKILL.md` and setup guide in `docs/chatgpt-mcp-connector-setup-ru.md`. It is packaged separately from the 27 core management skills and preserves explicit human approval before task creation.
 
 - general — Общие запросы и безопасный выбор режима
 - finance — Финансы ресторана
