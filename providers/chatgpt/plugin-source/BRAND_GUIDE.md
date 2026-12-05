@@ -1,8 +1,8 @@
-# DUMRAUF — brand identity guide
+# DUMICH AI — brand identity guide
 
 ## Brand architecture
-- Master brand: DUMRAUF.
-- Product: DUMRAUF Intelligence.
+- Master brand: DUMICH AI.
+- Product: DUMICH AI.
 - Author signature: by Dumrauf.
 - Initial market focus: restaurant business and HoReCa; the identity must remain suitable for other industries.
 
@@ -10,7 +10,7 @@
 A premium, calm and precise business intelligence and management platform. The identity should feel like serious enterprise software and a decision system, not a restaurant, kitchen, chef brand or generic AI assistant.
 
 ## Logo system
-- Primary wordmark: DUMRAUF, with optional descriptor INTELLIGENCE SYSTEMS.
+- Primary wordmark: DUMICH AI, with optional descriptor INTELLIGENCE SYSTEMS.
 - Author signature: by Dumrauf, used as a secondary endorsement.
 - Standalone mark: a custom geometric D monogram built from a precise vertical stem and a controlled open curve.
 - The wordmark must work in light and dark contexts and remain legible at small sizes.
