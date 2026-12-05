@@ -214,6 +214,7 @@
     "deploy/.env.example",
     "deploy/README.md",
     "deploy/docker-compose.yml",
+    "docs/BRAND_IDENTITY_DUMICH_RU.md",
     "docs/BRAND_IDENTITY_DUMRAUF_RU.md",
     "docs/CHATGPT_FIRST_ARCHITECTURE_DECISION.md",
     "docs/CHATGPT_PLUGIN_SINGLE_SOURCE_RU.md",
