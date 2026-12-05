@@ -1,6 +1,6 @@
-# DUMRAUF Intelligence — ChatGPT plugin source
+# DUMICH AI — ChatGPT plugin source
 
-This directory is the repository-controlled source package for the DUMRAUF Intelligence ChatGPT plugin. The installed plugin is a deployment artifact; edit these files in GitHub and rebuild rather than editing Plugin Creator directly.
+This directory is the repository-controlled source package for the DUMICH AI ChatGPT plugin. The installed plugin is a deployment artifact; edit these files in GitHub and rebuild rather than editing Plugin Creator directly.
 
 ## 27 skill files
 
@@ -31,7 +31,7 @@ The optional YouGile integration is documented separately in `docs/chatgpt-mcp-c
 - financial-reconciliation — Сверка банка, POS и ОФД
 - management-decisions — Управленческие решения
 - restaurant-finance — Финансовый анализ ресторана
-- dumrauf-core-knowledge — Базовая база знаний DUMRAUF
+- dumrauf-core-knowledge — Базовая база знаний DUMICH AI
 - dumrauf-director — Основной управляющий агент
 
 ## Non-negotiable principles
@@ -49,4 +49,4 @@ The package contains 27 individual SKILL.md files. A skill file is not proof of 
 Do not include client documents, bank statements, payroll, personal data, secrets, tokens or infrastructure configuration in the package.
 
 ## Compatibility note
-The internal plugin identifier in plugin.json is retained for compatibility with the existing installed integration. The public product identity and display name are DUMRAUF Intelligence.
+The internal plugin identifier in plugin.json is retained for compatibility with the existing installed integration. The public product identity and display name are DUMICH AI.
