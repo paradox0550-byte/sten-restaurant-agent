@@ -164,3 +164,45 @@ jobs:
           test "$STATUS" = "200"
           jq -e '.result.tools | type == "array" and any(.[]; .name == "yougile_list_projects") and any(.[]; .name == "yougile_prepare_task")' "$TOOLS" >/dev/null
           echo "MCP tool registry passed; tools exposed: $(jq '.result.tools | length' "$TOOLS")"
+
+      - name: Check YouGile columns and task read operations
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+
+          BOARDS="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$BOARDS" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            "$BASE_URL/v1/yougile/boards")"
+          echo "Boards HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          BOARD_ID="$(jq -r '.boards[0].id // empty' "$BOARDS")"
+          test -n "$BOARD_ID"
+
+          COLUMNS="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$COLUMNS" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            "$BASE_URL/v1/yougile/columns?boardId=$BOARD_ID")"
+          echo "Columns HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.columns | type == "array"' "$COLUMNS" >/dev/null
+          echo "Columns returned: $(jq '.columns | length' "$COLUMNS")"
+
+          TASKS="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$TASKS" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"yougile_list_tasks","arguments":{"limit":10}}}' \
+            "$BASE_URL/mcp")"
+          echo "MCP list_tasks HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.result.content[0].text != null and .result.isError == false' "$TASKS" >/dev/null
+          echo "Task read tool executed successfully."
+          echo "Task response received; contents are not printed to avoid exposing task data in CI logs."
