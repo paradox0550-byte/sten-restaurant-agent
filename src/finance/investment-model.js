@@ -79,6 +79,26 @@ function paybackPeriod(periods) {
   return { status: "not_reached", periods: null, date: null };
 }
 
+function discountedPaybackPeriod(periods, discountRate, firstDate) {
+  let cumulative = 0;
+  let previous = 0;
+  for (const period of periods) {
+    const date = period.cashFlowDate ?? period.endDate;
+    const discountedFlow = period.investment.freeCashFlow / ((1 + discountRate) ** ((date - firstDate) / 31536000000));
+    previous = cumulative;
+    cumulative += discountedFlow;
+    if (cumulative >= 0 && previous < 0 && discountedFlow > 0) {
+      const fraction = -previous / discountedFlow;
+      return {
+        status: "calculated",
+        periods: period.index - 1 + fraction,
+        date: new Date(period.startDate.getTime() + fraction * (period.endDate - period.startDate)).toISOString()
+      };
+    }
+  }
+  return { status: "not_reached", periods: null, date: null };
+}
+
 /**
  * @param {object} input
  * @param {Array<object>} input.periods Ordered, non-overlapping model periods.
@@ -240,6 +260,10 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
   const totalFixedCosts = sum(modelPeriods.map(p => p.costs.fixed));
   const totalContribution = sum(modelPeriods.map(p => p.ratios.contributionMargin ?? 0));
   const payback = paybackPeriod(modelPeriods);
+  const discountedPayback = discountedPaybackPeriod(modelPeriods, discountRate, firstDate);
+  const signChanges = cashFlows.slice(1).reduce((count, flow, index) =>
+    count + (Math.sign(flow.amount) !== Math.sign(cashFlows[index].amount) ? 1 : 0), 0);
+  if (signChanges > 1) warnings.push({ code: "multiple_irr_roots_possible", signChanges });
   if (irr.status !== "calculated") warnings.push({ code: "irr_unavailable", reason: irr.reason });
   if (payback.status !== "calculated") warnings.push({ code: "payback_not_reached" });
 
@@ -264,6 +288,7 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
       npv,
       irr,
       payback,
+      discountedPayback,
       finalCumulativeCashFlow: running,
       finalDiscountedCashFlow: discounted
     },
