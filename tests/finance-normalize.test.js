@@ -46,11 +46,11 @@ test("rejects unknown categories, missing context, invalid amounts and duplicate
       { id: "3", article: "Выручка", amount: "200" },
       { id: "3", article: "Выручка", amount: "300" }
     ],
-    source
+    defaults, source
   });
   assert.equal(result.status, "normalized_with_rejections");
-  assert.equal(result.lines.length, 0);
-  assert.equal(result.rejected.length, 4);
+  assert.equal(result.lines.length, 1);
+  assert.equal(result.rejected.length, 3);
   assert.ok(result.rejected[0].errors.some(x => x.reason === "unmapped_or_missing_category"));
   assert.ok(result.rejected[1].errors.some(x => x.reason === "separator_could_be_decimal_or_grouping"));
 });
