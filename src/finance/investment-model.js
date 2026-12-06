@@ -156,19 +156,22 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     const interest = requiredNumber(override.interest ?? source.interest ?? 0, path + ".interest", errors, { min: 0 });
     const taxRate = requiredNumber(override.profitTaxRate ?? source.profitTaxRate ?? taxRateDefault ?? 0, path + ".profitTaxRate", errors, { min: 0, max: 1 });
     const ebit = ebitda !== null && depreciation !== null ? ebitda - depreciation : null;
-    const incomeTax = ebit === null || taxRate === null ? null : Math.max(0, ebit - interest) * taxRate;
+    // Unlevered project tax: financing interest must not reduce project FCFF tax.
+    // Loss carry-forwards are applied below across chronological model periods.
+    const incomeTax = ebit === null || taxRate === null ? null : Math.max(0, ebit) * taxRate;
     const capex = requiredNumber(override.capex ?? source.capex ?? 0, path + ".capex", errors, { min: 0 });
     const workingCapitalChange = requiredNumber(override.workingCapitalChange ?? source.workingCapitalChange ?? 0, path + ".workingCapitalChange", errors);
     const taxCash = requiredNumber(override.taxCash ?? source.taxCash ?? incomeTax ?? 0, path + ".taxCash", errors, { min: 0 });
-    const freeCashFlow = [ebitda, taxCash, capex, workingCapitalChange].every(finite)
-      ? ebitda - taxCash - capex - workingCapitalChange : null;
+    const freeCashFlow = [ebitda, depreciation, taxCash, capex, workingCapitalChange].every(finite)
+      ? (ebitda - taxCash - capex - workingCapitalChange)
+      : null;
 
     modelPeriods.push({
       id, index: index + 1, startDate, endDate, operatingDays: days,
       revenue: { bar: derivedBarRevenue, takeaway: derivedTakeawayRevenue, gross: grossRevenue, net: revenueNet },
       costs: { foodCost, payroll, undistributed, artEvents, otherOperatingCosts, fixed },
-      profit: { goi, gop, ebitda, depreciation, ebit, interest, incomeTax },
-      investment: { capex, workingCapitalChange, taxCash, freeCashFlow },
+      profit: { goi, gop, ebitda, depreciation, ebit, interest, incomeTax, taxRate },
+      investment: { capex, workingCapitalChange, taxCash, taxCashWasExplicit: override.taxCash !== undefined || source.taxCash !== undefined, freeCashFlow },
       ratios: {
         foodCostPercent: finite(foodCost) ? pct(foodCost, revenueNet) : null,
         payrollPercent: finite(payroll) ? pct(payroll, revenueNet) : null,
@@ -178,6 +181,24 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
   });
 
   if (errors.length) return { status: "invalid", errors, warnings, periods: modelPeriods, metrics: {} };
+  // Explicit loss carry-forward: tax losses reduce later taxable profit, never below zero.
+  let taxLossCarryForward = 0;
+  for (const period of modelPeriods) {
+    const taxableProfitBeforeLosses = period.profit.ebit;
+    const lossUsed = finite(taxableProfitBeforeLosses) ? Math.min(taxLossCarryForward, Math.max(0, taxableProfitBeforeLosses)) : 0;
+    const taxableProfit = finite(taxableProfitBeforeLosses) ? Math.max(0, taxableProfitBeforeLosses - lossUsed) : null;
+    if (finite(taxableProfitBeforeLosses) && taxableProfitBeforeLosses < 0) taxLossCarryForward += Math.abs(taxableProfitBeforeLosses);
+    else taxLossCarryForward -= lossUsed;
+    const rate = period.profit.taxRate;
+    const calculatedTax = taxableProfit === null || !finite(rate) ? null : taxableProfit * rate;
+    period.profit.taxableProfit = taxableProfit;
+    period.profit.taxLossUsed = lossUsed;
+    period.profit.taxLossCarryForward = taxLossCarryForward;
+    period.profit.incomeTax = calculatedTax;
+    period.investment.taxCash = period.investment.taxCashWasExplicit ? period.investment.taxCash : calculatedTax;
+    period.investment.freeCashFlow = [period.profit.ebitda, period.investment.taxCash, period.investment.capex, period.investment.workingCapitalChange].every(finite)
+      ? period.profit.ebitda - period.investment.taxCash - period.investment.capex - period.investment.workingCapitalChange : null;
+  }
   const cashFlows = modelPeriods.map(period => ({ date: period.startDate, amount: period.investment.freeCashFlow }));
   const firstDate = cashFlows[0].date;
   const npv = discountRate === null ? null : sum(cashFlows.map(flow =>
@@ -261,7 +282,6 @@ export function calculateHospitalityProjectModel({
     const year = start.getUTCFullYear();
     const seasonKey = period.seasonKey ?? String(quarter);
     const season = factorFor(seasonality, seasonKey, 1, `seasonality.${seasonKey}`);
-    const annualInflation = factorFor(macro.inflationByYear, String(year), 0, `macro.inflationByYear.${year}`);
     const inflationIndex = macro.inflationIndexByYear?.[String(year)];
     let macroFactor = 1;
     if (inflationIndex !== undefined) {
