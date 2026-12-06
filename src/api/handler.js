@@ -5,6 +5,7 @@ import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
+import { MARKETING_PROVIDERS } from "../integrations/marketing/connection-contract.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -48,7 +49,7 @@ function validateAnalysisInput(body) {
   return null;
 }
 
-export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
+export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString(), marketingService = null } = {}) {
   const tenantPool = pool ? createTenantScopedPool({ pool, getTenantId: () => env.DUMRAUF_TENANT_ID }) : null;
   const memory = tenantPool ? new PostgresTenantMemory({ pool: tenantPool }) : null;
   const audit = tenantPool ? new PostgresAuditSink({ pool: tenantPool }) : null;
@@ -69,6 +70,18 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
         return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
+      }
+
+      if (path.startsWith("/v1/marketing/")) {
+        if (request.method !== "GET") return json({ error: "marketing_read_only" }, 405);
+        if (!marketingService) return json({ error: "marketing_not_configured" }, 503);
+        if (path === "/v1/marketing/connections") return json({ connections: await marketingService.connections({ tenantId }) });
+        const match = /^\\/v1\\/marketing\\/(ga4|gsc|google-ads|metrika|webmaster|direct)\\/report$/.exec(path);
+        if (!match) return json({ error: "not_found" }, 404);
+        const providerMap = { ga4:"ga4", gsc:"google_search_console", "google-ads":"google_ads", metrika:"yandex_metrika", webmaster:"yandex_webmaster", direct:"yandex_direct" };
+        const list = key => (url.searchParams.get(key) ?? "").split(",").map(x => x.trim()).filter(Boolean);
+        const report = await marketingService.report({ tenantId, provider:providerMap[match[1]], accountId:url.searchParams.get("accountId"), from:url.searchParams.get("from"), to:url.searchParams.get("to"), dimensions:list("dimensions"), metrics:list("metrics") });
+        return json({ report });
       }
 
       if (request.method === "GET" && path === "/v1/health") {
