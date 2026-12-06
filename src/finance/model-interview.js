@@ -31,7 +31,11 @@ const FIELD_DEFS = [
   ["financing.debtAmount","Какую сумму кредита планируете привлечь?","nonNegativeNumber"],
   ["financing.annualInterestRate","Какая годовая процентная ставка по кредиту?","percent"],
   ["financing.repaymentType","Какой график погашения: аннуитет, равными долями, bullet или DSCR-sculpted?","repaymentType"],
-  ["financing.gracePeriods","Сколько периодов льготного периода по основному долгу?","nonNegativeInteger"]
+  ["financing.gracePeriods","Сколько периодов льготного периода по основному долгу?","nonNegativeInteger"],
+  ["scenario.upsideRevenueChange","На сколько процентов в оптимистичном сценарии выручка выше базового плана? Укажите обоснованный диапазон или 0.","percent"],
+  ["scenario.downsideRevenueChange","На сколько процентов в стрессовом сценарии выручка ниже базового плана? Укажите обоснованный диапазон или 0.","percent"],
+  ["scenario.upsideFoodCostChange","На сколько процентных пунктов меняется Food Cost в оптимистичном сценарии? Укажите значение или 0.","percent"],
+  ["scenario.downsideFoodCostChange","На сколько процентных пунктов увеличивается Food Cost в стрессовом сценарии? Укажите значение или 0.","percent"]
 ];
 
 const get = (obj, path) => path.split(".").reduce((v,k)=>v?.[k],obj);
@@ -119,15 +123,17 @@ function toPeriods(state) {
   return periods;
 }
 function createScenarioSet(state) {
-  const base={name:"base",label:"Базовый",scenario:{}};
-  const upside={name:"upside",label:"Оптимистичный",scenario:{revenueGrowth:0.1,costReduction:0.03}};
-  const downside={name:"downside",label:"Стрессовый",scenario:{revenueGrowth:-0.15,costIncrease:0.05}};
-  const build=(s)=>({...s,scenario:{
-    ...(s.scenario.revenueGrowth!==undefined?{revenueMultiplier:1+s.scenario.revenueGrowth}:{}),
-    ...(s.scenario.costReduction!==undefined?{rates:{foodCost:Math.max(0,state.costs.foodCostRate-s.scenario.costReduction)}}:{}),
-    ...(s.scenario.costIncrease!==undefined?{rates:{foodCost:state.costs.foodCostRate+s.scenario.costIncrease}}:{})
-  }});
-  return [build(base),build(upside),build(downside)];
+  return [
+    {name:"base",label:"Базовый",scenario:{}},
+    {name:"upside",label:"Оптимистичный",scenario:{
+      revenueMultiplier:1+state.scenario.upsideRevenueChange,
+      rates:{foodCost:Math.max(0,state.costs.foodCostRate+state.scenario.upsideFoodCostChange)}
+    }},
+    {name:"downside",label:"Стрессовый",scenario:{
+      revenueMultiplier:1-state.scenario.downsideRevenueChange,
+      rates:{foodCost:Math.min(1,state.costs.foodCostRate+state.scenario.downsideFoodCostChange)}
+    }}
+  ];
 }
 function summarizeScenario(result) {
   const m=result.metrics??{};
