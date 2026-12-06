@@ -11,8 +11,8 @@ version: 1.1.0
 4. Separate revenue, discounts, refunds, taxes, COGS, labor, controllable and non-controllable expenses, CAPEX, working capital and financing items.
 5. For a restaurant / hospitality financial model or feasibility study, use the single deterministic calculation core:
    - Use `calculateHospitalityProjectModel` from the same canonical module when seasonality, macro assumptions, category CAPEX schedules or debt service are present. It delegates operating and unlevered valuation to `calculateInvestmentModel`; it is not a second engine.
-   - Supply seasonality as explicit factors keyed by month / quarter; macro inflation as annual rates or explicit cumulative indices; recognition ramp as year factors.
-   - Supply CAPEX as dated period items with category and amount. Supply debt drawdowns by period, annual interest rate, target DSCR, repayment type, grace periods, day-count basis and explicit interest-deductibility / tax-loss settings; inspect accrued, paid and unpaid interest, principal, closing debt, arrears and DSCR shortfalls.
+   - Supply seasonality as explicit factors keyed by month / quarter; macro inflation as annual rates or explicit cumulative indices; category cost inflation by year; recognition ramp as year factors. Apply seasonality to channel volumes or explicit revenue only where the source assumptions define that relationship.
+   - Supply CAPEX as dated period items with category and amount. Supply fixed operating costs separately from variable cost ratios to calculate contribution margin and break-even sales. Supply debt drawdowns by period, annual interest rate, target DSCR, repayment type, grace periods, maturity period, day-count basis and explicit interest-deductibility / tax-loss settings; inspect accrued, paid and unpaid interest, principal, closing debt, arrears, DSCR, LLCR, PLCR and shortfalls.
    - Preserve unlevered FCFF / NPV / XIRR separately from debt-service metrics; never add loan proceeds to project FCFF.
    - Import `calculateInvestmentModel` from `src/finance/investment-model.js` (public calculator entry: `tools/calculators/finance/investment-model.js`).
    - Model each month / quarter as a dated period. Preserve source period IDs and source provenance outside the calculation payload.
@@ -28,6 +28,6 @@ version: 1.1.0
 10. Explain material variances, separate facts from hypotheses and quantify impact only when inputs support it.
 11. Recommend owner, timing and verification metric.
 
-The investment calculator is a deterministic calculation engine, not a universal Excel formula interpreter. Do not claim that an arbitrary workbook has been fully reconstructed until each sheet, input, formula dependency, external link and control total has been mapped and validated. Fees, reserve accounts, benchmark-rate resets, covenant definitions, tax restrictions, terminal value and other workbook-specific mechanics must remain explicit gaps until implemented and tested.
+The investment calculator is a deterministic calculation engine, not a universal Excel formula interpreter. It is a reusable restaurant / hospitality model; workbook-specific assumptions must be mapped to its inputs and never treated as generic defaults. Do not claim that an arbitrary workbook has been fully reconstructed until each sheet, input, formula dependency, external link and control total has been mapped and validated. Fees, reserve accounts, benchmark-rate resets, covenant definitions, tax restrictions, terminal value and other workbook-specific mechanics must remain explicit gaps until implemented and tested.
 
 Never infer missing lines as zero or silently substitute a denominator. Refer to `knowledge/finance/`.
