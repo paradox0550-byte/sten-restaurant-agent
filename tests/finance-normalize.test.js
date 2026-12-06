@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeFinanceCategory, normalizeFinanceDataset, parseFinanceAmount } from "../src/finance/normalize.js";
+import { calculateRestaurantPnl } from "../src/finance/pnl.js";
 
 const defaults = { currency: "RUB", scope: "restaurant-1", period: "2026-10", taxBasis: "accrual" };
 const source = { provider: "iiko_olap", fileName: "pnl-october.xlsx", sheetName: "Лист1", sourceId: "file-77", importedAt: "2026-11-01T10:00:00+03:00" };
@@ -72,4 +73,33 @@ test("allows explicit field mapping for OLAP and spreadsheet column headers", ()
   });
   assert.equal(result.lines[0].amount, 1500.25);
   assert.equal(result.lines[0].category, "revenue");
+});
+
+
+test("normalized rows feed the existing P&L calculator without field translation", () => {
+  const result = normalizeFinanceDataset({
+    rows: [
+      { id: "rev", article: "Выручка", amount: "1 000,00" },
+      { id: "disc", article: "Скидки", amount: "50,00" },
+      { id: "cogs", article: "Себестоимость", amount: "300,00" },
+      { id: "food-rev", article: "Выручка кухни", amount: "700,00" },
+      { id: "food-cogs", article: "Себестоимость кухни", amount: "210,00" },
+      { id: "labor", article: "ФОТ", amount: "200,00" },
+      { id: "ot", article: "Переработки", amount: "10,00" },
+      { id: "opex", article: "Операционные расходы", amount: "100,00" },
+      { id: "dep", article: "Амортизация", amount: "20,00" },
+      { id: "interest", article: "Проценты", amount: "5,00" },
+      { id: "tax", article: "Налоги", amount: "15,00" }
+    ],
+    defaults, source, signConvention: "revenue_positive_expenses_negative"
+  });
+  assert.equal(result.status, "normalized");
+  const pnl = calculateRestaurantPnl({
+    ...defaults, lines: result.lines
+  });
+  assert.equal(pnl.status, "calculated");
+  assert.equal(pnl.metrics.netRevenue.value, 950);
+  assert.equal(pnl.metrics.grossProfit.value, 650);
+  assert.equal(pnl.metrics.ebitda.value, 340);
+  assert.equal(pnl.metrics.netProfit.value, 300);
 });
