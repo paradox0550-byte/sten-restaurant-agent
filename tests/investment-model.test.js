@@ -211,3 +211,33 @@ test("rejects debt maturity period outside the model", async () => {
   assert.equal(result.status, "invalid");
   assert.ok(result.errors.some(x => x.code === "unknown_period_id"));
 });
+
+
+test("applies seasonality to explicit revenue and macro indices to category cost rates", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.1, profitTaxRate: 0.2, rates: { foodCost: 0.3, payroll: 0.2, undistributed: 0.1, fixed: 0 } },
+    seasonality: { "1": 0.5 },
+    macro: { baseYear: 2026, inflationByYear: { "2027": 0.1 }, costIndexByCategoryByYear: { "2027": { foodCost: 1.2, payroll: 1.1 } } },
+    periods: [
+      { id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100000 },
+      { id: "p2", startDate: "2027-01-01", endDate: "2027-03-31", revenue: 100000 }
+    ]
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.periods[0].revenue.gross, 50000);
+  assert.equal(result.periods[1].revenue.gross, 55000);
+  assert.equal(result.periods[1].costs.foodCost, 19800);
+  assert.equal(result.periods[1].costs.payroll, 12100);
+});
+
+test("rejects incomplete annual inflation curve instead of silently assuming zero inflation", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.1 },
+    macro: { baseYear: 2026, inflationByYear: { "2028": 0.05 } },
+    periods: [{ id: "p", startDate: "2027-01-01", endDate: "2027-03-31", revenue: 100 }]
+  });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(x => x.path === "macro.inflationByYear.2027"));
+});
