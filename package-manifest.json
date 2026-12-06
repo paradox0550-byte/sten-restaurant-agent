@@ -130,6 +130,7 @@
     "source_anchored_iiko_stock_accounting_audit_procedure",
     "source_anchored_shift_opening_control_and_closing_procedures",
     "source_anchored_storage_compatibility_procedure",
+    "source_aware_finance_data_normalization",
     "source_grounded_director_functional_role_and_activity_catalog",
     "source_grounded_operational_knowledge_graph",
     "source_grounded_operational_procedures",
@@ -150,7 +151,14 @@
     "yougile_mcp_streamable_http_tools",
     "yougile_read_only_task_verification_tools",
     "marketing_report_file_literacy_yandex_metrica_direct_ga4_google_ads_search_console",
-    "marketing_report_quality_validation_period_comparison_and_attribution_guards"
+    "marketing_report_quality_validation_period_comparison_and_attribution_guards",
+    "iiko_olap_finance_import_profiles",
+    "source_aware_iiko_olap_row_normalization",
+    "iiko_olap_import_profile_tests",
+    "deterministic_hospitality_investment_model",
+    "investment_model_calculator_entrypoint",
+    "financial_analysis_skill_uses_deterministic_investment_model",
+    "hospitality_project_seasonality_macro_capex_debt_model"
   ],
   "not_claimed": [
     "automated_compliance_certification",
@@ -329,6 +337,7 @@
     "docs/contributing-evidence.md",
     "docs/dev-tenant-isolation-rollout.md",
     "docs/finance-calculators.md",
+    "docs/finance-data-normalization.md",
     "docs/horeca-applicability-profile.md",
     "docs/hybrid-retrieval.md",
     "docs/knowledge-evidence-layer.md",
@@ -525,6 +534,7 @@
     "src/evidence/proof-cli.js",
     "src/evidence/proof-engine.js",
     "src/evidence/validate.js",
+    "src/finance/normalize.js",
     "src/finance/payroll.js",
     "src/finance/pnl.js",
     "src/finance/ratios.js",
@@ -591,6 +601,7 @@
     "tests/director-calendar.test.js",
     "tests/evidence.test.js",
     "tests/finance-calculators.test.js",
+    "tests/finance-normalize.test.js",
     "tests/finance.test.js",
     "tests/horeca-taxonomy.test.js",
     "tests/intelligence-engine.test.js",
@@ -627,12 +638,19 @@
     "tools/calculators/menu/engineering.js",
     "tools/calculators/service/recovery.js",
     "tools/excel-analysis/README.md",
-    "tools/spreadsheet-engine/README.md"
+    "tools/spreadsheet-engine/README.md",
+    "docs/iiko-olap-import-profiles.md",
+    "src/finance/iiko-olap-profiles.js",
+    "tests/iiko-olap-profiles.test.js",
+    "src/finance/investment-model.js",
+    "tests/investment-model.test.js",
+    "docs/financial-investment-model.md",
+    "tools/calculators/finance/investment-model.js"
   ],
   "tests": {
     "stage4_existing": 11,
     "knowledge_evidence_layer": 11,
-    "total_expected": 165,
+    "total_expected": 184,
     "command": "npm test",
     "runtime_layer": 24,
     "retrieval_layer": 16,
@@ -645,7 +663,10 @@
     "business_writing": 12,
     "management_methodologies": 1,
     "procedure_library_hierarchy": 1,
-    "yougile_production_store": 2
+    "yougile_production_store": 2,
+    "finance_normalization": 7,
+    "iiko_olap_profiles": 5,
+    "investment_model": 7
   },
   "stage_status": {
     "1": "integrated_assistant_identity_and_governance",

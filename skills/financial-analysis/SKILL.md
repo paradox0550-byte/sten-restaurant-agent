@@ -1,17 +1,34 @@
 ---
 id: skill.financial-analysis
 name: Restaurant financial analysis
-version: 1.0.0
+version: 1.1.0
 ---
 # Financial analysis workflow
 
 1. Confirm establishment, legal entity, department, currency, tax basis, period and source system.
-2. Identify actual/plan/forecast and reconcile source totals.
-3. Validate account mapping and formula definitions before calculating ratios.
-4. Separate revenue, discounts, refunds, taxes, COGS, labor, controllable and non-controllable expenses, capex and financing items.
-5. Calculate only with complete, compatible inputs. Preserve numerator, denominator, unit, period and source lineage.
-6. Compare against approved restaurant-specific targets only; historical values are not universal benchmarks.
-7. Explain material variances, separate facts from hypotheses and quantify impact only when inputs support it.
-8. Recommend owner, timing and verification metric.
+2. Identify actual / plan / forecast and reconcile source totals.
+3. Validate account mapping, units, VAT treatment, sign convention and formula definitions before calculating.
+4. Separate revenue, discounts, refunds, taxes, COGS, labor, controllable and non-controllable expenses, CAPEX, working capital and financing items.
+5. For a restaurant / hospitality financial model or feasibility study, use the single deterministic calculation core:
+   - Use `calculateHospitalityProjectModel` from the same canonical module when seasonality, macro assumptions, category CAPEX schedules or debt service are present. It delegates operating and unlevered valuation to `calculateInvestmentModel`; it is not a second engine.
+   - Supply seasonality as explicit factors keyed by month / quarter; macro inflation as annual rates or explicit cumulative indices; recognition ramp as year factors.
+   - Supply CAPEX as dated period items with category and amount. Supply debt drawdowns by period, annual interest rate and target DSCR; inspect interest, principal, closing debt and DSCR schedule.
+   - Preserve unlevered FCFF / NPV / XIRR separately from debt-service metrics; never add loan proceeds to project FCFF.
+   - For a restaurant / hospitality financial model or feasibility study, use the deterministic code calculator:
+   - Import `calculateInvestmentModel` from `src/finance/investment-model.js` (public calculator entry: `tools/calculators/finance/investment-model.js`).
+   - Model each month / quarter as a dated period. Preserve source period IDs and source provenance outside the calculation payload.
+   - Use explicit bar / restaurant checks × average check and takeaway checks × average check, or supply an explicit revenue amount.
+   - Supply food cost, payroll, undistributed and fixed-cost ratios as decimal fractions; keep costs and CAPEX positive because the calculator deducts them.
+   - Supply VAT inclusion, VAT rate, tax rate, discount rate, inflation / recognition indices and CAPEX by period explicitly.
+   - Run base, upside and downside cases using scenario overrides; never overwrite base assumptions.
+   - Read the returned period calculations, NPV, XIRR, EBITDA margin, cumulative cash flow and payback; preserve unavailable statuses.
+6. Reconcile source totals and key equations. Do not treat cached Excel values as authoritative when formulas contain `#REF!`, external links are unavailable or calculation mode is stale.
+7. Do not silently convert missing assumptions to zero. Optional cost / cash-flow fields default to zero only where the calculator contract explicitly defines them as optional; required drivers must be supplied.
+8. Preserve source lineage for each input and calculated result. Separate source facts, calculated outputs and analyst assumptions.
+9. Compare against approved restaurant-specific targets only; historical values are not universal benchmarks.
+10. Explain material variances, separate facts from hypotheses and quantify impact only when inputs support it.
+11. Recommend owner, timing and verification metric.
+
+The investment calculator is a deterministic calculation engine, not a universal Excel formula interpreter. Do not claim that an arbitrary workbook has been fully reconstructed until each sheet, input, formula dependency, external link and control total has been mapped and validated. Debt amortization, financing covenants, terminal value and other workbook-specific mechanics must remain explicit gaps until implemented and tested.
 
 Never infer missing lines as zero or silently substitute a denominator. Refer to `knowledge/finance/`.

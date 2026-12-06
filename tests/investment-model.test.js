@@ -1,0 +1,118 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { calculateInvestmentModel, xirr } from "../src/finance/investment-model.js";
+
+const periods = [
+  { id: "2026-Q1", startDate: "2026-01-01", endDate: "2026-03-31", bar: { checks: 1000, averageCheck: 1200 }, takeaway: { checks: 500, averageCheck: 400 }, rates: { foodCost: 0.25, payroll: 0.30, undistributed: 0.08, fixed: 0.02 }, capex: 100000 },
+  { id: "2026-Q2", startDate: "2026-04-01", endDate: "2026-06-30", bar: { checks: 1200, averageCheck: 1250 }, takeaway: { checks: 550, averageCheck: 420 }, rates: { foodCost: 0.25, payroll: 0.30, undistributed: 0.08, fixed: 0.02 }, capex: 0 }
+];
+
+test("calculates restaurant revenue drivers, operating profit and investment cash flow", () => {
+  const result = calculateInvestmentModel({ periods, assumptions: { discountRate: 0.12, vatRate: 0.2, profitTaxRate: 0.2 } });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.periods[0].revenue.net, 1400000);
+  assert.equal(result.periods[0].costs.foodCost, 350000);
+  assert.equal(result.periods[0].costs.payroll, 420000);
+  assert.equal(result.periods[0].profit.goi, 630000);
+  assert.equal(result.periods[0].investment.freeCashFlow, result.periods[0].profit.ebitda - result.periods[0].investment.taxCash - 100000);
+  assert.equal(result.metrics.capex, 100000);
+});
+
+test("supports scenario overrides without mutating base inputs", () => {
+  const result = calculateInvestmentModel({
+    periods, assumptions: { discountRate: 0.1 },
+    scenario: { name: "downside", rates: { foodCost: 0.3 }, periods: { "2026-Q1": { bar: { checks: 800 } } } }
+  });
+  assert.equal(result.scenario.name, "downside");
+  assert.equal(result.periods[0].revenue.bar, 960000);
+  assert.equal(result.periods[0].costs.foodCost, result.periods[0].revenue.net * 0.3);
+  assert.equal(periods[0].bar.checks, 1000);
+});
+
+test("calculates NPV, XIRR and interpolated payback", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.1 },
+    periods: [
+      { id: "investment", startDate: "2026-01-01", endDate: "2026-01-01", revenue: 0, capex: 1000 },
+      { id: "return-1", startDate: "2027-01-01", endDate: "2027-01-01", revenue: 700 },
+      { id: "return-2", startDate: "2028-01-01", endDate: "2028-01-01", revenue: 700 }
+    ]
+  });
+  assert.equal(result.status, "calculated");
+  assert.ok(result.metrics.npv > 0);
+  assert.equal(result.metrics.irr.status, "calculated");
+  assert.ok(result.metrics.payback.periods > 2 && result.metrics.payback.periods < 3);
+});
+
+test("xirr returns unavailable when cash flows do not change sign", () => {
+  assert.equal(xirr([{ date: new Date("2026-01-01"), amount: 100 }, { date: new Date("2027-01-01"), amount: 200 }]).status, "unavailable");
+});
+
+test("rejects missing discount rate and invalid cost ratios", () => {
+  const periodsWithoutOverrides = periods.map(({ rates, ...period }) => period);
+  const result = calculateInvestmentModel({ periods: periodsWithoutOverrides, assumptions: { rates: { foodCost: 1.2 } } });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(error => error.path === "assumptions.discountRate"));
+  assert.ok(result.errors.some(error => error.code === "above_maximum"));
+});
+
+test("rejects overlapping or unordered periods", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.1 },
+    periods: [
+      { id: "a", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100 },
+      { id: "b", startDate: "2026-03-01", endDate: "2026-04-30", revenue: 100 }
+    ]
+  });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(error => error.code === "periods_overlap_or_are_not_ordered"));
+});
+
+test("keeps unavailable metrics explicit when investment has no positive returns", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.1 },
+    periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 0, capex: 500 }]
+  });
+  assert.equal(result.metrics.irr.status, "unavailable");
+  assert.equal(result.metrics.payback.status, "not_reached");
+});
+
+
+test("ApresSki-style model applies quarterly seasonality, cumulative macro inflation and recognition ramp", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.12, vatRate: 0.2, profitTaxRate: 0.2, rates: { foodCost: 0.25, payroll: 0.32, undistributed: 0.073, fixed: 0 } },
+    seasonality: { "1": 0.5, "2": 1.2 },
+    macro: { baseYear: 2026, inflationByYear: { "2027": 0.1 }, recognitionByYear: { "2026": 1, "2027": 1.1 } },
+    periods: [
+      { id: "q1", startDate: "2026-01-01", endDate: "2026-03-31", bar: { checks: 100, averageCheck: 1000 }, takeaway: { checks: 0, averageCheck: 0 }, rates: { foodCost: 0.25, payroll: 0.32, undistributed: 0.073, fixed: 0 } },
+      { id: "q2", startDate: "2027-04-01", endDate: "2027-06-30", bar: { checks: 100, averageCheck: 1000 }, takeaway: { checks: 0, averageCheck: 0 }, rates: { foodCost: 0.25, payroll: 0.32, undistributed: 0.073, fixed: 0 } }
+    ],
+    capexItems: [{ periodId: "q1", category: "construction", amount: 500000 }, { periodId: "q2", category: "equipment", amount: 250000 }],
+    financing: { annualInterestRate: 0.11, targetDscr: 1.2, drawdowns: [{ periodId: "q1", amount: 300000 }] }
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.model, "hospitality_project_model");
+  assert.equal(result.periods[0].revenue.bar, 50000);
+  assert.equal(result.periods[1].revenue.bar, 120000);
+  assert.equal(result.periods[1].revenue.gross, 145200);
+  assert.equal(result.capex.total, 750000);
+  assert.equal(result.capex.byCategory.construction, 500000);
+  assert.equal(result.debt.totalDrawn, 300000);
+  assert.ok(result.debt.periods[0].interestAccrued > 0);
+  assert.ok(result.debt.periods[0].closingDebt >= 0);
+  assert.ok(result.periods[0].debt.dscr === null || result.periods[0].debt.dscr >= 0);
+});
+
+test("rejects CAPEX scheduled to an unknown period and invalid debt assumptions", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100 }],
+    assumptions: { discountRate: 0.1 },
+    capexItems: [{ periodId: "missing", category: "build", amount: 100 }],
+    financing: { annualInterestRate: -0.1, targetDscr: 0 }
+  });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(x => x.code === "unknown_period_id"));
+  assert.ok(result.errors.some(x => x.path === "financing.annualInterestRate"));
+});

@@ -143,7 +143,14 @@ function classifyRow(row, resolved, profile) {
   if (explicit && /итог|total|subtotal|промежуточ/i.test(String(explicit))) return "subtotal";
   if (explicit && /детал|detail|позици/i.test(String(explicit))) return "detail";
   const values = Object.values(row).filter(value => value != null).map(norm);
-  if (values.some(value => /(?:^|\\s)(?:итого|всего|total|subtotal)$/.test(value) || ["общий итог", "grand total"].includes(value))) return "total";
+  if (values.some(value => /(?:^|\s)(?:итого|всего|total|subtotal)$/.test(value) || ["общий итог", "grand total"].includes(value))) return "total";
+  if (profile.id === "incoming_invoices") {
+    const requiredFields = profile.dimensions.filter(spec => spec.required);
+    if (requiredFields.some(spec => {
+      const source = resolved[spec.key];
+      return !source || row[source] == null || String(row[source]).trim() === "";
+    })) return "summary_candidate";
+  }
   const hasDimension = profileHasDimensionValue(row, resolved, profile);
   return hasDimension ? "detail" : "summary_candidate";
 }
@@ -224,11 +231,20 @@ export function normalizeIikoOlapExport({ profileId, rows = [], headers, source 
     };
     const qty = measures.quantity?.value;
     const price = measures.unitPrice?.value;
-    const total = measures.lineTotal?.value;
-    if (profileId === "incoming_invoices" && [qty, price, total].every(Number.isFinite)) {
-      const expected = qty * price;
-      if (Math.abs(expected - total) > tolerance) {
-        warnings.push({ rowNumber: index + 1, reason: "invoice_line_total_mismatch", expected, actual: total, tolerance });
+    const lineTotal = measures.lineTotal?.value;
+    if (profileId === "cost_prices" && [qty, measures.purchasePrice?.value, lineTotal].every(Number.isFinite)) {
+      const expected = qty * measures.purchasePrice.value;
+      if (Math.abs(expected - lineTotal) > tolerance) {
+        warnings.push({ rowNumber: index + 1, reason: "purchase_line_total_mismatch", expected, actual: lineTotal, tolerance });
+      }
+    }
+    const documentTotal = measures.documentTotal?.value;
+    const vat = measures.vat?.value;
+    const netAmount = measures.netAmount?.value;
+    if (profileId === "incoming_invoices" && [documentTotal, vat, netAmount].every(Number.isFinite)) {
+      const expected = netAmount + vat;
+      if (Math.abs(expected - documentTotal) > tolerance) {
+        warnings.push({ rowNumber: index + 1, reason: "invoice_tax_total_mismatch", expected, actual: documentTotal, tolerance });
       }
     }
     output.push(record);
