@@ -4,6 +4,8 @@ The finance core uses one canonical calculation engine in `src/finance/investmen
 
 ## Operating model and P&L
 
+The model is designed for general restaurant / hospitality projects, not a single workbook template. It supports explicit revenue by channel or transaction drivers, monthly / quarterly periods, seasonal volume factors, ramp-up, revenue inflation and category-specific cost indices. Fixed costs can be modeled as a percentage and as an explicit absolute amount. Outputs include food cost, labor, prime cost, contribution margin, break-even revenue, GOI, GOP, EBITDA, EBIT and dated cash flows.
+
 - Revenue drivers: bar / restaurant checks × average check and takeaway checks × average check, or explicit period revenue.
 - Seasonal factors, recognition ramp and cumulative macro inflation indices.
 - Explicit VAT inclusion and VAT rate.
@@ -16,24 +18,24 @@ The separate `calculateRestaurantPnl` contract requires a consistent scope, peri
 
 ## Project valuation
 
-- NPV discounts dated unlevered FCFF at the supplied project discount rate.
+- NPV discounts dated unlevered FCFF at the supplied project discount rate; cash flow dates default to period end and can be overridden explicitly.
 - XIRR uses dated project cash flows and reports unavailable if a valid root cannot be bracketed.
 - Cumulative cash flow and interpolated payback are returned.
 - Debt drawdowns and repayments are kept outside project FCFF. Loan proceeds and debt service must not be added to unlevered project cash flow.
 
 ## Debt schedule
 
-The debt adapter supports explicit period drawdowns, annual interest rate, day-count basis (360 / 365 / 366), grace periods, target DSCR and repayment profiles:
+The debt adapter supports explicit period drawdowns, annual interest rate, day-count basis (360 / 365 / 366), grace periods, target DSCR, an explicit maturity period and repayment profiles:
 - `dscr_sculpted`
 - `straight_line`
 - `annuity`
 - `bullet`
 
-CFADS is calculated as EBITDA less cash tax, change in working capital and maintenance CAPEX. Interest deductibility is enabled only with `financing.interestTaxDeductible: true`; otherwise no interest tax shield is assumed. Tax-loss carry-forward follows the explicit `assumptions.taxLossCarryForward` flag. The schedule distinguishes interest accrued, interest due, interest paid, unpaid interest arrears, scheduled principal, principal paid, contractual debt service, actual debt service, closing debt and debt-service shortfall. Unpaid interest is carried as arrears unless the input explicitly enables capitalization. DSCR uses CFADS divided by contractual debt service, not merely amounts the borrower managed to pay.
+CFADS is calculated as EBITDA less cash tax, change in working capital and maintenance CAPEX. Interest deductibility is enabled only with `financing.interestTaxDeductible: true`; otherwise no interest tax shield is assumed. Tax-loss carry-forward follows the explicit `assumptions.taxLossCarryForward` flag. The schedule distinguishes interest accrued, interest due, interest paid, unpaid interest arrears, scheduled principal, principal paid, contractual debt service, actual debt service, closing debt and debt-service shortfall. Unpaid interest is carried as arrears unless the input explicitly enables capitalization. DSCR uses CFADS divided by contractual debt service, not merely amounts the borrower managed to pay. Minimum and average DSCR are reported. LLCR discounts CFADS through the debt maturity; PLCR discounts CFADS through the modeled project life, each relative to debt outstanding at the measurement date.
 
 This is a deterministic schedule under supplied assumptions, not a substitute for a signed loan agreement. Fees, commitment charges, reserve accounts, covenant definitions, payment calendars, variable benchmark rates, rate floors/caps, prepayment penalties, tax restrictions and bespoke waterfall provisions must be explicitly supplied and implemented before claiming agreement-level conformity. Do not silently assume them.
 
-## ApresSki workbook grounding and unresolved source defects
+## General model validation and source-workbook examples
 
 The supplied workbook has sheets for assumptions, operating base, macro, CAPEX, discount rate, quarterly CF and annual P&L. Its source assumptions include 50 seats, quarterly turnover / average checks, seasonal profiles, an 80m RUB CAPEX budget (including VAT), a 10.86% discount rate built from the stated risk-free rate and risk premiums, and annual CPI assumptions. These are source-workbook facts, not current market forecasts.
 
