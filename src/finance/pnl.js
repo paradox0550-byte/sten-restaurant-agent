@@ -32,6 +32,10 @@ export function calculateRestaurantPnl({ lines = [], scope, period, currency, ta
       return;
     }
     if (!line.category) errors.push({ path: `lines[${index}].category`, code: "category_required" });
+    const revenueCategories = new Set(["revenue"]);
+    const expenseCategories = new Set(["discounts_refunds", "cogs", "food_cogs", "labor", "overtime", "opex", "depreciation", "interest", "tax"]);
+    if (revenueCategories.has(line.category) && line.amount < 0) errors.push({ path: `lines[${index}].amount`, code: "revenue_must_be_non_negative", value: line.amount });
+    if (expenseCategories.has(line.category) && line.amount > 0) errors.push({ path: `lines[${index}].amount`, code: "expense_must_be_non_positive", value: line.amount });
     if (line.id != null) {
       if (seenIds.has(String(line.id))) errors.push({ path: `lines[${index}].id`, code: "duplicate_line_id", value: line.id });
       seenIds.add(String(line.id));
@@ -55,8 +59,12 @@ export function calculateRestaurantPnl({ lines = [], scope, period, currency, ta
   const grossProfit = revenue !== null && cogs !== null ? revenue + cogs : null;
   const laborTotal = labor !== null && overtime !== null ? labor + overtime : null;
   const ebitda = grossProfit !== null && laborTotal !== null && opex !== null ? grossProfit + laborTotal + opex : null;
-  const netProfit = [ebitda, value("depreciation"), value("interest"), value("tax")].every(finite)
-    ? ebitda + value("depreciation") + value("interest") + value("tax") : null;
+  const depreciation = value("depreciation");
+  const interest = value("interest");
+  const tax = value("tax");
+  const ebit = finite(ebitda) && finite(depreciation) ? ebitda + depreciation : null;
+  const profitBeforeTax = finite(ebit) && finite(interest) ? ebit + interest : null;
+  const netProfit = finite(profitBeforeTax) && finite(tax) ? profitBeforeTax + tax : null;
   const ratio = (numerator, denominator, formula, inputKeys) => {
     const absent = inputKeys.flatMap(missing);
     if (!finite(numerator)) absent.push("numerator");
@@ -84,7 +92,14 @@ export function calculateRestaurantPnl({ lines = [], scope, period, currency, ta
       primeCostPercent: ratio(cogs !== null && laborTotal !== null ? Math.abs(cogs + laborTotal) : null, revenue, "ABS(cogs + labor + overtime) / netRevenue * 100", ["cogs","labor","overtime","revenue","discounts_refunds"]),
       opex: amountMetric(opex, "opex", ["opex"]),
       ebitda: metric(ebitda, "grossProfit + labor + overtime + opex", ids("revenue","discounts_refunds","cogs","labor","overtime","opex"), ["revenue","discounts_refunds","cogs","labor","overtime","opex"].flatMap(missing)),
-      netProfit: metric(netProfit, "EBITDA + depreciation + interest + tax", ids("revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest","tax"), ["revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest","tax"].flatMap(missing))
+      ebitdaMargin: ratio(finite(ebitda) ? ebitda : null, revenue, "EBITDA / netRevenue * 100", ["revenue","discounts_refunds","cogs","labor","overtime","opex"]),
+      depreciation: amountMetric(depreciation, "depreciation", ["depreciation"]),
+      ebit: metric(ebit, "EBITDA + depreciation", ids("revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation"), ["revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation"].flatMap(missing)),
+      interest: amountMetric(interest, "interest", ["interest"]),
+      profitBeforeTax: metric(profitBeforeTax, "EBIT + interest", ids("revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest"), ["revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest"].flatMap(missing)),
+      tax: amountMetric(tax, "tax", ["tax"]),
+      netProfit: metric(netProfit, "EBIT + interest + tax", ids("revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest","tax"), ["revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest","tax"].flatMap(missing)),
+      netProfitMargin: ratio(finite(netProfit) ? netProfit : null, revenue, "netProfit / netRevenue * 100", ["revenue","discounts_refunds","cogs","labor","overtime","opex","depreciation","interest","tax"])
     },
     missingData: [...new Set([...missingContext, ...categories.filter(key => input[key].missing.length).map(key => key)])]
   };
