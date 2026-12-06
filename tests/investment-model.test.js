@@ -116,3 +116,41 @@ test("rejects CAPEX scheduled to an unknown period and invalid debt assumptions"
   assert.ok(result.errors.some(x => x.code === "unknown_period_id"));
   assert.ok(result.errors.some(x => x.path === "financing.annualInterestRate"));
 });
+
+
+test("calculates unlevered project tax without deducting financing interest and carries tax losses", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.1, profitTaxRate: 0.2 },
+    periods: [
+      { id: "loss", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100, rates: { foodCost: 0, payroll: 0, undistributed: 0, fixed: 0 }, depreciation: 200, interest: 90 },
+      { id: "profit", startDate: "2026-04-01", endDate: "2026-06-30", revenue: 300, rates: { foodCost: 0, payroll: 0, undistributed: 0, fixed: 0 }, depreciation: 0, interest: 90 }
+    ]
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.periods[0].profit.incomeTax, 0);
+  assert.equal(result.periods[0].profit.taxLossCarryForward, 100);
+  assert.equal(result.periods[1].profit.taxableProfit, 200);
+  assert.equal(result.periods[1].profit.incomeTax, 40);
+});
+
+test("debt schedule calculates CFADS after working capital and maintenance CAPEX and exposes service shortfall", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.1, profitTaxRate: 0.2, rates: { foodCost: 0, payroll: 0, undistributed: 0, fixed: 0 } },
+    periods: [
+      { id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 1000, depreciation: 0, maintenanceCapex: 100, workingCapitalChange: 100 },
+      { id: "p2", startDate: "2026-04-01", endDate: "2026-06-30", revenue: 1000, depreciation: 0, maintenanceCapex: 100, workingCapitalChange: 100 }
+    ],
+    financing: {
+      annualInterestRate: 0.5, targetDscr: 1.2,
+      repaymentType: "bullet",
+      drawdowns: [{ periodId: "p1", amount: 100000 }]
+    }
+  });
+  assert.equal(result.status, "calculated");
+  assert.ok(result.debt.periods[0].cfads < result.periods[0].profit.ebitda);
+  assert.ok(result.debt.periods[0].unpaidInterest > 0);
+  assert.ok(result.debt.periods[0].debtServiceShortfall > 0);
+  assert.equal(result.debt.periods[1].repaymentType, "bullet");
+  assert.ok(result.debt.totalDebtServiceShortfall > 0);
+});
