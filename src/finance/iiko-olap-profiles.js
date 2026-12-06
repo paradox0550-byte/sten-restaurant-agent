@@ -143,7 +143,7 @@ function classifyRow(row, resolved, profile) {
   if (explicit && /итог|total|subtotal|промежуточ/i.test(String(explicit))) return "subtotal";
   if (explicit && /детал|detail|позици/i.test(String(explicit))) return "detail";
   const values = Object.values(row).filter(value => value != null).map(norm);
-  if (values.some(value => /(?:^|\\s)(?:итого|всего|total|subtotal)$/.test(value) || ["общий итог", "grand total"].includes(value))) return "total";
+  if (values.some(value => /(?:^|\s)(?:итого|всего|total|subtotal)$/.test(value) || ["общий итог", "grand total"].includes(value))) return "total";
   if (profile.id === "incoming_invoices") {
     const requiredFields = profile.dimensions.filter(spec => spec.required);
     if (requiredFields.some(spec => {
