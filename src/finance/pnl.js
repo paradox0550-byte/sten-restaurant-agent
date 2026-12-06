@@ -24,6 +24,9 @@ export function calculateRestaurantPnl({ lines = [], scope, period, currency, ta
     return { status: "invalid", errors: [{ path: "lines", code: "array_required" }], missingContext };
   }
   const errors = [];
+  if (currency !== undefined && !/^[A-Z]{3}$/.test(String(currency))) errors.push({ path: "currency", code: "iso_4217_currency_required", value: currency });
+  if (period !== undefined && !/^(\\d{4}|\\d{4}-\\d{2}|\\d{4}-Q[1-4])$/.test(String(period))) errors.push({ path: "period", code: "supported_period_format_required", value: period });
+  const allowedCategories = new Set(["revenue", "discounts_refunds", "cogs", "food_revenue", "food_cogs", "labor", "overtime", "opex", "depreciation", "interest", "tax"]);
   const seenIds = new Set();
   const contextFields = ["scope", "period", "currency", "taxBasis"];
   lines.forEach((line, index) => {
@@ -32,7 +35,8 @@ export function calculateRestaurantPnl({ lines = [], scope, period, currency, ta
       return;
     }
     if (!line.category) errors.push({ path: `lines[${index}].category`, code: "category_required" });
-    const revenueCategories = new Set(["revenue"]);
+    else if (!allowedCategories.has(line.category)) errors.push({ path: `lines[${index}].category`, code: "unknown_pnl_category", value: line.category });
+    const revenueCategories = new Set(["revenue", "food_revenue"]);
     const expenseCategories = new Set(["discounts_refunds", "cogs", "food_cogs", "labor", "overtime", "opex", "depreciation", "interest", "tax"]);
     if (revenueCategories.has(line.category) && line.amount < 0) errors.push({ path: `lines[${index}].amount`, code: "revenue_must_be_non_negative", value: line.amount });
     if (expenseCategories.has(line.category) && line.amount > 0) errors.push({ path: `lines[${index}].amount`, code: "expense_must_be_non_positive", value: line.amount });
