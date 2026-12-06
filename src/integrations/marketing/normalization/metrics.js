@@ -6,7 +6,7 @@ export function normalizeMarketingReport(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new RuntimeError("INVALID_MARKETING_REPORT","Report must be an object.");
   if (!ALLOWED_SOURCES.has(input.source)) throw new RuntimeError("INVALID_MARKETING_SOURCE","Unsupported marketing source.");
   if (typeof input.tenantId !== "string" || !input.tenantId) throw new RuntimeError("TENANT_REQUIRED","Tenant is required.");
-  if (!input.period || !/^\\d{4}-\\d{2}-\\d{2}$/.test(input.period.from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(input.period.to) || input.period.from > input.period.to) throw new RuntimeError("INVALID_PERIOD","A valid inclusive date period is required.");
+  if (!input.period || !/^\d{4}-\d{2}-\d{2}$/.test(input.period.from) || !/^\d{4}-\d{2}-\d{2}$/.test(input.period.to) || input.period.from > input.period.to) throw new RuntimeError("INVALID_PERIOD","A valid inclusive date period is required.");
   if (!input.metrics || typeof input.metrics !== "object" || Array.isArray(input.metrics)) throw new RuntimeError("INVALID_METRICS","Metrics must be an object.");
   const metrics = {};
   for (const [key,value] of Object.entries(input.metrics)) {
