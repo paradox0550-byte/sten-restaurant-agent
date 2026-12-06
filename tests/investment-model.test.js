@@ -164,3 +164,50 @@ test("maintenance CAPEX is deducted from project FCFF", () => {
   assert.equal(result.status, "calculated");
   assert.equal(result.periods[0].investment.freeCashFlow, result.periods[0].profit.ebitda - 125);
 });
+
+
+test("calculates prime cost, contribution margin and sales break-even from restaurant drivers", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.1, profitTaxRate: 0.2, rates: { foodCost: 0.3, payroll: 0.25, undistributed: 0.1, otherVariableCosts: 0.05, fixed: 0 } },
+    periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-01-31", revenue: 100000, fixedCostsAmount: 20000 }]
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.periods[0].ratios.primeCostPercent, 55);
+  assert.equal(result.periods[0].ratios.contributionMargin, 30000);
+  assert.equal(result.periods[0].ratios.breakEvenRevenue, 66666.66666666666);
+});
+
+test("straight-line debt amortizes the actual outstanding balance and reports LLCR / PLCR", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.1, profitTaxRate: 0, rates: { foodCost: 0, payroll: 0, undistributed: 0, fixed: 0 } },
+    periods: [
+      { id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100000 },
+      { id: "p2", startDate: "2026-04-01", endDate: "2026-06-30", revenue: 100000 },
+      { id: "p3", startDate: "2026-07-01", endDate: "2026-09-30", revenue: 100000 }
+    ],
+    financing: {
+      annualInterestRate: 0.1, targetDscr: 1.2, repaymentType: "straight_line",
+      drawdowns: [{ periodId: "p1", amount: 30000 }],
+      maturityPeriodId: "p3"
+    }
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.debt.periods[0].principalScheduled, 10000);
+  assert.equal(result.debt.periods[1].principalScheduled, 10000);
+  assert.equal(result.debt.periods[2].principalScheduled, 10000);
+  assert.ok(result.debt.coverage[0].llcr > 0);
+  assert.ok(result.debt.coverage[0].plcr > 0);
+  assert.equal(result.debt.llcr, result.debt.coverage[0].llcr);
+});
+
+test("rejects debt maturity period outside the model", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.1 },
+    periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100 }],
+    financing: { maturityPeriodId: "missing" }
+  });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(x => x.code === "unknown_period_id"));
+});
