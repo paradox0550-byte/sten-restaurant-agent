@@ -111,13 +111,21 @@ function discountedPaybackPeriod(periods, discountRate, firstDate) {
 export function calculateInvestmentModel({ periods = [], assumptions = {}, scenario = {} } = {}) {
   const errors = [];
   const warnings = [];
+  const defaultedInputs = [];
+  const defaultZero = (value, path) => {
+    if (value === undefined || value === null) {
+      defaultedInputs.push(path);
+      return 0;
+    }
+    return value;
+  };
   if (!Array.isArray(periods) || periods.length === 0) {
     return { status: "invalid", errors: [{ path: "periods", code: "non_empty_periods_required" }], warnings, periods: [], metrics: {} };
   }
 
   const discountRate = requiredNumber(assumptions.discountRate, "assumptions.discountRate", errors, { min: -0.9999 });
   const vatRate = assumptions.vatRate === undefined ? 0 : requiredNumber(assumptions.vatRate, "assumptions.vatRate", errors, { min: 0, max: 1 });
-  const taxRateDefault = assumptions.profitTaxRate === undefined ? 0 : requiredNumber(assumptions.profitTaxRate, "assumptions.profitTaxRate", errors, { min: 0, max: 1 });
+  const taxRateDefault = assumptions.profitTaxRate === undefined ? (defaultedInputs.push("assumptions.profitTaxRate"), 0) : requiredNumber(assumptions.profitTaxRate, "assumptions.profitTaxRate", errors, { min: 0, max: 1 });
   const modelPeriods = [];
   const ids = new Set();
   let priorEnd = null;
@@ -157,35 +165,35 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     const grossRevenue = revenueBase === null ? null : revenueBase * recognition * inflation;
     const revenueNet = grossRevenue === null ? null : (source.revenueIncludesVat === true ? grossRevenue / (1 + vatRate) : grossRevenue);
 
-    const rate = (key, fallback = 0) => requiredNumber(rates[key] ?? fallback, path + ".rates." + key, errors, { min: 0, max: 10 });
+    const rate = key => requiredNumber(defaultZero(rates[key], path + ".rates." + key), path + ".rates." + key, errors, { min: 0, max: 10 });
     const foodCostRate = rate("foodCost");
     const payrollRate = rate("payroll");
     const undistributedRate = rate("undistributed");
     const fixedRate = rate("fixed");
     const otherVariableCostsRate = rate("otherVariableCosts");
     const otherVariableCosts = revenueNet === null || otherVariableCostsRate === null ? null : revenueNet * otherVariableCostsRate;
-    const artEvents = requiredNumber(override.artEvents ?? source.artEvents ?? 0, path + ".artEvents", errors, { min: 0 });
-    const otherOperatingCosts = requiredNumber(override.otherOperatingCosts ?? source.otherOperatingCosts ?? 0, path + ".otherOperatingCosts", errors, { min: 0 });
+    const artEvents = requiredNumber(defaultZero(override.artEvents ?? source.artEvents, path + ".artEvents"), path + ".artEvents", errors, { min: 0 });
+    const otherOperatingCosts = requiredNumber(defaultZero(override.otherOperatingCosts ?? source.otherOperatingCosts, path + ".otherOperatingCosts"), path + ".otherOperatingCosts", errors, { min: 0 });
     const foodCost = revenueNet === null || foodCostRate === null ? null : revenueNet * foodCostRate;
     const payroll = revenueNet === null || payrollRate === null ? null : revenueNet * payrollRate;
     const undistributed = revenueNet === null || undistributedRate === null ? null : revenueNet * undistributedRate;
     const fixedRateCost = revenueNet === null || fixedRate === null ? null : revenueNet * fixedRate;
-    const fixedCostsAmount = requiredNumber(override.fixedCostsAmount ?? source.fixedCostsAmount ?? 0, path + ".fixedCostsAmount", errors, { min: 0 });
+    const fixedCostsAmount = requiredNumber(defaultZero(override.fixedCostsAmount ?? source.fixedCostsAmount, path + ".fixedCostsAmount"), path + ".fixedCostsAmount", errors, { min: 0 });
     const fixed = fixedRateCost === null || fixedCostsAmount === null ? null : fixedRateCost + fixedCostsAmount;
     const goi = [revenueNet, foodCost, payroll].every(finite) ? revenueNet - foodCost - payroll : null;
     const gop = [goi, undistributed, artEvents, otherOperatingCosts, otherVariableCosts].every(finite)
       ? goi - undistributed - artEvents - otherOperatingCosts - otherVariableCosts : null;
     const ebitda = [gop, fixed].every(finite) ? gop - fixed : null;
-    const depreciation = requiredNumber(override.depreciation ?? source.depreciation ?? 0, path + ".depreciation", errors, { min: 0 });
-    const interest = requiredNumber(override.interest ?? source.interest ?? 0, path + ".interest", errors, { min: 0 });
-    const taxRate = requiredNumber(override.profitTaxRate ?? source.profitTaxRate ?? taxRateDefault ?? 0, path + ".profitTaxRate", errors, { min: 0, max: 1 });
+    const depreciation = requiredNumber(defaultZero(override.depreciation ?? source.depreciation, path + ".depreciation"), path + ".depreciation", errors, { min: 0 });
+    const interest = requiredNumber(defaultZero(override.interest ?? source.interest, path + ".interest"), path + ".interest", errors, { min: 0 });
+    const taxRate = requiredNumber(override.profitTaxRate ?? source.profitTaxRate ?? taxRateDefault, path + ".profitTaxRate", errors, { min: 0, max: 1 });
     const ebit = ebitda !== null && depreciation !== null ? ebitda - depreciation : null;
     // Unlevered project tax: financing interest must not reduce project FCFF tax.
     // Loss carry-forwards are applied below across chronological model periods.
     const incomeTax = ebit === null || taxRate === null ? null : Math.max(0, ebit) * taxRate;
-    const capex = requiredNumber(override.capex ?? source.capex ?? 0, path + ".capex", errors, { min: 0 });
-    const maintenanceCapex = requiredNumber(override.maintenanceCapex ?? source.maintenanceCapex ?? 0, path + ".maintenanceCapex", errors, { min: 0 });
-    const workingCapitalChange = requiredNumber(override.workingCapitalChange ?? source.workingCapitalChange ?? 0, path + ".workingCapitalChange", errors);
+    const capex = requiredNumber(defaultZero(override.capex ?? source.capex, path + ".capex"), path + ".capex", errors, { min: 0 });
+    const maintenanceCapex = requiredNumber(defaultZero(override.maintenanceCapex ?? source.maintenanceCapex, path + ".maintenanceCapex"), path + ".maintenanceCapex", errors, { min: 0 });
+    const workingCapitalChange = requiredNumber(defaultZero(override.workingCapitalChange ?? source.workingCapitalChange, path + ".workingCapitalChange"), path + ".workingCapitalChange", errors);
     const taxCash = requiredNumber(override.taxCash ?? source.taxCash ?? incomeTax ?? 0, path + ".taxCash", errors, { min: 0 });
     const freeCashFlow = [ebitda, depreciation, taxCash, capex, workingCapitalChange].every(finite)
       ? (ebitda - taxCash - capex - workingCapitalChange)
@@ -244,6 +252,7 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     flow.amount / ((1 + discountRate) ** ((flow.date - firstDate) / 31536000000))
   ));
   const irr = xirr(cashFlows);
+  if (defaultedInputs.length) warnings.push({ code: "implicit_zero_assumptions_applied", inputs: [...new Set(defaultedInputs)] });
   const cumulative = [];
   let running = 0;
   let discounted = 0;
@@ -268,8 +277,9 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
   if (payback.status !== "calculated") warnings.push({ code: "payback_not_reached" });
 
   return {
-    status: "calculated",
+    status: defaultedInputs.length ? "calculated_with_gaps" : "calculated",
     model: "restaurant_investment_model",
+    completeness: { status: defaultedInputs.length ? "incomplete" : "complete", defaultedInputs: [...new Set(defaultedInputs)] },
     scenario: { name: scenario.name ?? "base", overridesApplied: Object.keys(scenario).length > 0 },
     assumptions: { discountRate, vatRate, profitTaxRate: taxRateDefault, rates: assumptions.rates ?? {} },
     periods: modelPeriods,
@@ -295,7 +305,8 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     checks: [
       { id: "revenue_reconciliation", status: "passed", formula: "bar revenue + takeaway revenue = total revenue before recognition/inflation" },
       { id: "cash_flow_reconciliation", status: "passed", formula: "EBITDA - cash tax - CAPEX - change in working capital = FCFF" },
-      { id: "period_order", status: "passed", formula: "periods are unique, chronological and non-overlapping" }
+      { id: "period_order", status: "passed", formula: "periods are unique, chronological and non-overlapping" },
+      { id: "assumption_completeness", status: defaultedInputs.length ? "warning" : "passed", missingOrDefaulted: [...new Set(defaultedInputs)] }
     ],
     warnings
   };
