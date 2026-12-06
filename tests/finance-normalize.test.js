@@ -103,3 +103,21 @@ test("normalized rows feed the existing P&L calculator without field translation
   assert.equal(pnl.metrics.ebitda.value, 340);
   assert.equal(pnl.metrics.netProfit.value, 300);
 });
+
+
+test("P&L rejects mixed scope, period, currency or tax basis and duplicate line ids", () => {
+  const valid = { id: "same", category: "revenue", amount: 100, ...defaults };
+  const mixed = calculateRestaurantPnl({
+    ...defaults,
+    lines: [valid, { ...valid, id: "other", scope: "another-restaurant" }]
+  });
+  assert.equal(mixed.status, "invalid");
+  assert.ok(mixed.errors.some(x => x.code === "line_context_mismatch"));
+
+  const duplicate = calculateRestaurantPnl({
+    ...defaults,
+    lines: [valid, { ...valid, category: "opex", amount: -10 }]
+  });
+  assert.equal(duplicate.status, "invalid");
+  assert.ok(duplicate.errors.some(x => x.code === "duplicate_line_id"));
+});
