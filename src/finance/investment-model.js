@@ -305,6 +305,19 @@ export function calculateHospitalityProjectModel({
     capexByCategory[category] = (capexByCategory[category] ?? 0) + item.amount;
   }
   const hasScheduledCapex = capexItems.length > 0;
+  // Validate financing inputs before returning earlier CAPEX / operating errors,
+  // so callers receive the complete set of independent validation failures.
+  const draws = financing.drawdowns ?? [];
+  const drawMap = new Map();
+  for (const [i, draw] of draws.entries()) {
+    if (!finiteNumber(draw.amount) || draw.amount < 0) errors.push({ path: `financing.drawdowns[${i}].amount`, code: "non_negative_amount_required" });
+    else drawMap.set(String(draw.periodId), (drawMap.get(String(draw.periodId)) ?? 0) + draw.amount);
+  }
+  const annualRate = financing.annualInterestRate ?? 0;
+  const targetDscr = financing.targetDscr ?? 1;
+  if (!finiteNumber(annualRate) || annualRate < 0) errors.push({ path: "financing.annualInterestRate", code: "non_negative_rate_required" });
+  if (!finiteNumber(targetDscr) || targetDscr <= 0) errors.push({ path: "financing.targetDscr", code: "positive_dscr_required" });
+
   const preparedPeriods = indexedPeriods.map(p => ({
     ...p,
     capex: hasScheduledCapex ? capexByPeriod.get(String(p.id)) : (p.capex ?? 0)
@@ -319,16 +332,6 @@ export function calculateHospitalityProjectModel({
 
   // Debt service is a separate financing schedule; FCFF / NPV / XIRR remain
   // unlevered project measures and are never contaminated by loan proceeds.
-  const draws = financing.drawdowns ?? [];
-  const drawMap = new Map();
-  for (const [i, draw] of draws.entries()) {
-    if (!finiteNumber(draw.amount) || draw.amount < 0) errors.push({ path: `financing.drawdowns[${i}].amount`, code: "non_negative_amount_required" });
-    else drawMap.set(String(draw.periodId), (drawMap.get(String(draw.periodId)) ?? 0) + draw.amount);
-  }
-  const annualRate = financing.annualInterestRate ?? 0;
-  const targetDscr = financing.targetDscr ?? 1;
-  if (!finiteNumber(annualRate) || annualRate < 0) errors.push({ path: "financing.annualInterestRate", code: "non_negative_rate_required" });
-  if (!finiteNumber(targetDscr) || targetDscr <= 0) errors.push({ path: "financing.targetDscr", code: "positive_dscr_required" });
   if (errors.length) return { status: "invalid", errors, warnings, operatingModel: base };
   const debtPeriods = [];
   let openingDebt = financing.openingBalance ?? 0;
