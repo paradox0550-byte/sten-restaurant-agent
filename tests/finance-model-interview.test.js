@@ -16,7 +16,7 @@ const coreFacts={
  "revenue.monthlyRevenueAtStabilization":120000,"costs.foodCostRate":30,
  "costs.payrollMonthly":30000,"costs.otherVariableRate":5,"costs.undistributedRate":3,"costs.fixedMonthly":20000,"costs.otherOperatingMonthly":2000,
  "investment.capexTotal":250000,"investment.workingCapital":20000,"investment.depreciationMonthly":5000,"investment.maintenanceCapexMonthly":1000,
- "tax.vatRate":21,"tax.profitTaxRate":19,"valuation.discountRate":12,"financing.hasDebt":false
+ "tax.revenueIncludesVat":true,"tax.vatRate":21,"tax.profitTaxRate":19,"valuation.discountRate":12,"financing.hasDebt":false
 };
 test("interview asks one essential question at a time and preserves missing values",()=>{
  let s=starter();
