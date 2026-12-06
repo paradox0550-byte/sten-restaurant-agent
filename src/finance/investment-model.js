@@ -227,3 +227,150 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
 }
 
 export { xnpv, xirr };
+
+
+/**
+ * ApresSki-style project model adapter inside the canonical investment engine.
+ * Converts seasonal, macro-indexed, category CAPEX and debt assumptions into
+ * dated periods, then delegates operating / unlevered valuation to the same core.
+ * No Excel cell coordinates or cached formula values are used.
+ */
+export function calculateHospitalityProjectModel({
+  periods = [], assumptions = {}, seasonality = {}, macro = {},
+  capexItems = [], financing = {}, scenario = {}
+} = {}) {
+  const errors = [];
+  const warnings = [];
+  if (!Array.isArray(periods) || !periods.length) {
+    return { status: "invalid", errors: [{ path: "periods", code: "non_empty_periods_required" }], warnings };
+  }
+  const finiteNumber = value => typeof value === "number" && Number.isFinite(value);
+  const factorFor = (map, key, fallback, path) => {
+    const value = map?.[key] ?? fallback;
+    if (!finiteNumber(value) || value < 0) {
+      errors.push({ path, code: "non_negative_factor_required", value: value ?? null });
+      return 1;
+    }
+    return value;
+  };
+  const indexedPeriods = periods.map((period, index) => {
+    const start = new Date(period.startDate);
+    const end = new Date(period.endDate);
+    const month = start.getUTCMonth() + 1;
+    const quarter = Math.floor((month - 1) / 3) + 1;
+    const year = start.getUTCFullYear();
+    const seasonKey = period.seasonKey ?? String(quarter);
+    const season = factorFor(seasonality, seasonKey, 1, `seasonality.${seasonKey}`);
+    const annualInflation = factorFor(macro.inflationByYear, String(year), 0, `macro.inflationByYear.${year}`);
+    const inflationIndex = macro.inflationIndexByYear?.[String(year)];
+    let macroFactor = 1;
+    if (inflationIndex !== undefined) {
+      macroFactor = factorFor(macro.inflationIndexByYear, String(year), 1, `macro.inflationIndexByYear.${year}`);
+    } else {
+      const baseYear = Number(macro.baseYear ?? year);
+      const baseIndex = macro.inflationIndexByYear?.[String(baseYear)] ?? 1;
+      if (!finiteNumber(baseIndex) || baseIndex <= 0) errors.push({ path: "macro.baseYear", code: "positive_base_index_required" });
+      else {
+        for (let y = baseYear + 1; y <= year; y++) {
+          const rate = factorFor(macro.inflationByYear, String(y), 0, `macro.inflationByYear.${y}`);
+          macroFactor *= 1 + rate;
+        }
+      }
+    }
+    const recognition = factorFor(macro.recognitionByYear, String(year), 1, `macro.recognitionByYear.${year}`);
+    const bar = period.bar ? { ...period.bar, checks: period.bar.checks * season } : period.bar;
+    const takeaway = period.takeaway ? { ...period.takeaway, checks: period.takeaway.checks * season } : period.takeaway;
+    return {
+      ...period, bar, takeaway,
+      inflationIndex: (period.inflationIndex ?? macroFactor),
+      recognitionIndex: (period.recognitionIndex ?? recognition),
+      sourcePeriod: { month, quarter, year, seasonalityFactor: season, macroInflationFactor: macroFactor }
+    };
+  });
+
+  const capexByPeriod = new Map(indexedPeriods.map(p => [String(p.id), 0]));
+  const capexByCategory = {};
+  for (const [i, item] of capexItems.entries()) {
+    if (!finiteNumber(item.amount) || item.amount < 0) {
+      errors.push({ path: `capexItems[${i}].amount`, code: "non_negative_amount_required" });
+      continue;
+    }
+    const target = String(item.periodId ?? "");
+    if (!capexByPeriod.has(target)) {
+      errors.push({ path: `capexItems[${i}].periodId`, code: "unknown_period_id", value: target });
+      continue;
+    }
+    capexByPeriod.set(target, capexByPeriod.get(target) + item.amount);
+    const category = String(item.category ?? "unclassified");
+    capexByCategory[category] = (capexByCategory[category] ?? 0) + item.amount;
+  }
+  const hasScheduledCapex = capexItems.length > 0;
+  const preparedPeriods = indexedPeriods.map(p => ({
+    ...p,
+    capex: hasScheduledCapex ? capexByPeriod.get(String(p.id)) : (p.capex ?? 0)
+  }));
+  const base = calculateInvestmentModel({
+    periods: preparedPeriods,
+    assumptions: { ...assumptions, rates: { ...(assumptions.rates ?? {}) } },
+    scenario
+  });
+  if (base.status !== "calculated") return { ...base, errors: [...(base.errors ?? []), ...errors], warnings: [...(base.warnings ?? []), ...warnings] };
+  if (errors.length) return { status: "invalid", errors, warnings, operatingModel: base };
+
+  // Debt service is a separate financing schedule; FCFF / NPV / XIRR remain
+  // unlevered project measures and are never contaminated by loan proceeds.
+  const draws = financing.drawdowns ?? [];
+  const drawMap = new Map();
+  for (const [i, draw] of draws.entries()) {
+    if (!finiteNumber(draw.amount) || draw.amount < 0) errors.push({ path: `financing.drawdowns[${i}].amount`, code: "non_negative_amount_required" });
+    else drawMap.set(String(draw.periodId), (drawMap.get(String(draw.periodId)) ?? 0) + draw.amount);
+  }
+  const annualRate = financing.annualInterestRate ?? 0;
+  const targetDscr = financing.targetDscr ?? 1;
+  if (!finiteNumber(annualRate) || annualRate < 0) errors.push({ path: "financing.annualInterestRate", code: "non_negative_rate_required" });
+  if (!finiteNumber(targetDscr) || targetDscr <= 0) errors.push({ path: "financing.targetDscr", code: "positive_dscr_required" });
+  const debtPeriods = [];
+  let openingDebt = financing.openingBalance ?? 0;
+  if (!finiteNumber(openingDebt) || openingDebt < 0) errors.push({ path: "financing.openingBalance", code: "non_negative_balance_required" });
+  for (const p of base.periods) {
+    const days = Math.max(0, p.operatingDays);
+    const draw = drawMap.get(String(p.id)) ?? 0;
+    const interestAccrued = (openingDebt + draw / 2) * annualRate * days / 365;
+    const cfads = Math.max(0, p.profit.ebitda - (p.profit.incomeTax ?? 0));
+    const debtServiceCapacity = cfads / targetDscr;
+    const interestPaid = Math.min(interestAccrued, debtServiceCapacity);
+    const principalPaid = Math.min(openingDebt + draw, Math.max(0, debtServiceCapacity - interestPaid));
+    const closingDebt = Math.max(0, openingDebt + draw - principalPaid);
+    debtPeriods.push({
+      periodId: p.id, openingDebt, drawdown: draw, interestAccrued,
+      interestPaid, principalPaid, debtService: interestPaid + principalPaid,
+      cfads, dscr: interestPaid + principalPaid > 0 ? cfads / (interestPaid + principalPaid) : null,
+      closingDebt
+    });
+    openingDebt = closingDebt;
+  }
+  if (errors.length) return { status: "invalid", errors, warnings, operatingModel: base, debt: { periods: debtPeriods } };
+  const totalDebtDrawn = debtPeriods.reduce((n, p) => n + p.drawdown, 0);
+  const totalInterest = debtPeriods.reduce((n, p) => n + p.interestPaid, 0);
+  const totalPrincipal = debtPeriods.reduce((n, p) => n + p.principalPaid, 0);
+  const totalCapex = base.metrics.capex;
+  const terminalDebt = debtPeriods.at(-1)?.closingDebt ?? 0;
+  const minDscr = debtPeriods.filter(p => p.dscr !== null).reduce((min, p) => Math.min(min, p.dscr), Infinity);
+  if (terminalDebt > 0.01) warnings.push({ code: "debt_not_fully_repaid", closingBalance: terminalDebt });
+  if (minDscr !== Infinity && minDscr < targetDscr - 1e-8) warnings.push({ code: "dscr_below_target", minimumDscr: minDscr, targetDscr });
+  return {
+    ...base,
+    model: "hospitality_project_model",
+    modelFeatures: ["seasonality", "macro_inflation", "recognition_ramp", "category_capex_schedule", "debt_drawdown", "interest", "principal_amortization", "dscr"],
+    assumptions: { ...base.assumptions, macro, seasonality, financing: { annualInterestRate: annualRate, targetDscr, openingBalance: financing.openingBalance ?? 0 } },
+    periods: base.periods.map((p, i) => ({ ...p, sourcePeriod: preparedPeriods[i].sourcePeriod, debt: debtPeriods[i] })),
+    capex: { total: totalCapex, byCategory: capexByCategory, scheduled: hasScheduledCapex },
+    debt: {
+      periods: debtPeriods, totalDrawn: totalDebtDrawn, totalInterestPaid: totalInterest,
+      totalPrincipalPaid: totalPrincipal, closingBalance: terminalDebt,
+      minimumDscr: minDscr === Infinity ? null : minDscr,
+      targetDscr
+    },
+    metrics: { ...base.metrics, debtDrawn: totalDebtDrawn, interestPaid: totalInterest, principalPaid: totalPrincipal, closingDebt: terminalDebt }
+  };
+}
