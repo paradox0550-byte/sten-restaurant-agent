@@ -28,3 +28,23 @@ test("router refuses missing destination", () => {
   const router = createYouGileTaskRouter({ client: { createTask: async () => ({}) } });
   assert.throws(() => router.prepareTask({ title: "Task" }), /destination.projectId/);
 });
+
+test("board creation retries transient network failures with the same idempotency key", async () => {
+  const calls = [];
+  const c = createYouGileClient({ apiKey: "x", fetchImpl: async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body) });
+    if (calls.length === 1) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    return response(201, { id: "board-1" });
+  } });
+  const result = await c.createBoard({ title: "Test", projectId: "project-1", idempotencyKey: "approval-1:0" });
+  assert.equal(result.id, "board-1");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.idempotencyKey, calls[1].body.idempotencyKey);
+});
+
+test("non-idempotent writes are not retried after network failure", async () => {
+  let calls = 0;
+  const c = createYouGileClient({ apiKey: "x", fetchImpl: async () => { calls++; throw new TypeError("fetch failed"); } });
+  await assert.rejects(c.request("tasks", { method: "POST", body: { title: "No retry" } }), /fetch failed/);
+  assert.equal(calls, 1);
+});
