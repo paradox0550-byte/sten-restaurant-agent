@@ -160,6 +160,7 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     // Loss carry-forwards are applied below across chronological model periods.
     const incomeTax = ebit === null || taxRate === null ? null : Math.max(0, ebit) * taxRate;
     const capex = requiredNumber(override.capex ?? source.capex ?? 0, path + ".capex", errors, { min: 0 });
+    const maintenanceCapex = requiredNumber(override.maintenanceCapex ?? source.maintenanceCapex ?? 0, path + ".maintenanceCapex", errors, { min: 0 });
     const workingCapitalChange = requiredNumber(override.workingCapitalChange ?? source.workingCapitalChange ?? 0, path + ".workingCapitalChange", errors);
     const taxCash = requiredNumber(override.taxCash ?? source.taxCash ?? incomeTax ?? 0, path + ".taxCash", errors, { min: 0 });
     const freeCashFlow = [ebitda, depreciation, taxCash, capex, workingCapitalChange].every(finite)
@@ -171,7 +172,7 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
       revenue: { bar: derivedBarRevenue, takeaway: derivedTakeawayRevenue, gross: grossRevenue, net: revenueNet },
       costs: { foodCost, payroll, undistributed, artEvents, otherOperatingCosts, fixed },
       profit: { goi, gop, ebitda, depreciation, ebit, interest, incomeTax, taxRate },
-      investment: { capex, workingCapitalChange, taxCash, taxCashWasExplicit: override.taxCash !== undefined || source.taxCash !== undefined, freeCashFlow },
+      investment: { capex, maintenanceCapex, workingCapitalChange, taxCash, taxCashWasExplicit: override.taxCash !== undefined || source.taxCash !== undefined, freeCashFlow },
       ratios: {
         foodCostPercent: finite(foodCost) ? pct(foodCost, revenueNet) : null,
         payrollPercent: finite(payroll) ? pct(payroll, revenueNet) : null,
@@ -402,17 +403,21 @@ export function calculateHospitalityProjectModel({
         scheduledPrincipal = balanceAfterDraw;
       }
     }
-    const principalPaid = Math.min(balanceAfterDraw, scheduledPrincipal);
-    const interestPaid = interestAccrued;
+    const contractualDebtService = interestAccrued + scheduledPrincipal;
+    const cashAvailableForDebt = Math.max(0, cfads);
+    const interestPaid = Math.min(interestAccrued, cashAvailableForDebt);
+    const unpaidInterest = Math.max(0, interestAccrued - interestPaid);
+    const principalPaid = Math.min(balanceAfterDraw, Math.max(0, Math.min(scheduledPrincipal, cashAvailableForDebt - interestPaid)));
     const debtService = interestPaid + principalPaid;
-    const debtServiceShortfall = Math.max(0, debtService - Math.max(0, cfads));
-    const closingDebt = Math.max(0, balanceAfterDraw - principalPaid);
+    const debtServiceShortfall = Math.max(0, contractualDebtService - debtService);
+    const capitalizeUnpaidInterest = financing.capitalizeUnpaidInterest === true;
+    const closingDebt = Math.max(0, balanceAfterDraw - principalPaid) + (capitalizeUnpaidInterest ? unpaidInterest : 0);
     debtPeriods.push({
       periodId: p.id, openingDebt, drawdown: draw, balanceAfterDraw,
-      interestAccrued, interestPaid, principalScheduled: scheduledPrincipal,
-      principalPaid, debtService, cfads, debtTax, debtTaxable,
-      dscr: debtService > 0 ? cfads / debtService : null,
-      debtServiceShortfall, closingDebt,
+      interestAccrued, interestPaid, unpaidInterest, principalScheduled: scheduledPrincipal,
+      principalPaid, contractualDebtService, debtService, cfads, debtTax, debtTaxable,
+      dscr: contractualDebtService > 0 ? cfads / contractualDebtService : null,
+      debtServiceShortfall, capitalizeUnpaidInterest, closingDebt,
       repaymentType, gracePeriod: i < gracePeriods
     });
     openingDebt = closingDebt;
@@ -431,7 +436,7 @@ export function calculateHospitalityProjectModel({
     ...base,
     model: "hospitality_project_model",
     modelFeatures: ["seasonality", "macro_inflation", "recognition_ramp", "category_capex_schedule", "debt_drawdown", "interest", "principal_amortization", "dscr"],
-    assumptions: { ...base.assumptions, macro, seasonality, financing: { annualInterestRate: annualRate, targetDscr, openingBalance: financing.openingBalance ?? 0, repaymentType, gracePeriods, dayCountBasis } },
+    assumptions: { ...base.assumptions, macro, seasonality, financing: { annualInterestRate: annualRate, targetDscr, openingBalance: financing.openingBalance ?? 0, repaymentType, gracePeriods, dayCountBasis, capitalizeUnpaidInterest: financing.capitalizeUnpaidInterest === true } },
     periods: base.periods.map((p, i) => ({ ...p, sourcePeriod: preparedPeriods[i].sourcePeriod, debt: debtPeriods[i] })),
     capex: { total: totalCapex, byCategory: capexByCategory, scheduled: hasScheduledCapex },
     debt: {
