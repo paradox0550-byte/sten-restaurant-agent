@@ -60,4 +60,4 @@ Source workbooks (including ApresSki) are independent examples and regression fi
 5. Run unit, integration, property-based and regression tests; require a successful repository CI run.
 6. Keep missing source inputs and unsupported contractual mechanics visible as blockers, not zeroes.
 
-A model may return `calculated` only for the calculations it actually performs. That status does not mean that source assumptions are complete, workbook parity has been proven or a financing agreement has been fully represented.
+Missing optional amounts and cost ratios that are temporarily defaulted to zero are listed in `completeness.defaultedInputs`, surfaced as `implicit_zero_assumptions_applied`, and change the status to `calculated_with_gaps`. A complete result requires explicit source values or explicit zeroes for all material assumptions. A model may return `calculated` only for the calculations it actually performs. That status does not mean that source assumptions are complete, workbook parity has been proven or a financing agreement has been fully represented.
