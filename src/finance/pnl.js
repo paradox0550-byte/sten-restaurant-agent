@@ -25,7 +25,7 @@ export function calculateRestaurantPnl({ lines = [], scope, period, currency, ta
   }
   const errors = [];
   if (currency !== undefined && !/^[A-Z]{3}$/.test(String(currency))) errors.push({ path: "currency", code: "iso_4217_currency_required", value: currency });
-  if (period !== undefined && !/^(\\d{4}|\\d{4}-\\d{2}|\\d{4}-Q[1-4])$/.test(String(period))) errors.push({ path: "period", code: "supported_period_format_required", value: period });
+  if (period !== undefined && !/^(\d{4}|\d{4}-\d{2}|\d{4}-Q[1-4])$/.test(String(period))) errors.push({ path: "period", code: "supported_period_format_required", value: period });
   const allowedCategories = new Set(["revenue", "discounts_refunds", "cogs", "food_revenue", "food_cogs", "labor", "overtime", "opex", "depreciation", "interest", "tax"]);
   const seenIds = new Set();
   const contextFields = ["scope", "period", "currency", "taxBasis"];
