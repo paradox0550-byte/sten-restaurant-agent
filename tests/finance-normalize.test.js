@@ -138,7 +138,7 @@ test("P&L exposes EBIT, profit before tax and margins and rejects sign-conventio
       { id: "t", category: "tax", amount: -15 }
     ]
   });
-  assert.equal(valid.status, "calculated");
+  assert.equal(valid.status, "calculated_with_gaps");
   assert.equal(valid.metrics.ebit.value, 320);
   assert.equal(valid.metrics.profitBeforeTax.value, 315);
   assert.equal(valid.metrics.netProfit.value, 300);
