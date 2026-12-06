@@ -142,15 +142,19 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     const payrollRate = rate("payroll");
     const undistributedRate = rate("undistributed");
     const fixedRate = rate("fixed");
+    const otherVariableCosts = revenueNet === null || otherVariableCostsRate === null ? null : revenueNet * otherVariableCostsRate;
     const artEvents = requiredNumber(override.artEvents ?? source.artEvents ?? 0, path + ".artEvents", errors, { min: 0 });
     const otherOperatingCosts = requiredNumber(override.otherOperatingCosts ?? source.otherOperatingCosts ?? 0, path + ".otherOperatingCosts", errors, { min: 0 });
+    const otherVariableCostsRate = rate("otherVariableCosts");
     const foodCost = revenueNet === null || foodCostRate === null ? null : revenueNet * foodCostRate;
     const payroll = revenueNet === null || payrollRate === null ? null : revenueNet * payrollRate;
     const undistributed = revenueNet === null || undistributedRate === null ? null : revenueNet * undistributedRate;
-    const fixed = revenueNet === null || fixedRate === null ? null : revenueNet * fixedRate;
+    const fixedRateCost = revenueNet === null || fixedRate === null ? null : revenueNet * fixedRate;
+    const fixedCostsAmount = requiredNumber(override.fixedCostsAmount ?? source.fixedCostsAmount ?? 0, path + ".fixedCostsAmount", errors, { min: 0 });
+    const fixed = fixedRateCost === null || fixedCostsAmount === null ? null : fixedRateCost + fixedCostsAmount;
     const goi = [revenueNet, foodCost, payroll].every(finite) ? revenueNet - foodCost - payroll : null;
-    const gop = [goi, undistributed, artEvents, otherOperatingCosts].every(finite)
-      ? goi - undistributed - artEvents - otherOperatingCosts : null;
+    const gop = [goi, undistributed, artEvents, otherOperatingCosts, otherVariableCosts].every(finite)
+      ? goi - undistributed - artEvents - otherOperatingCosts - otherVariableCosts : null;
     const ebitda = [gop, fixed].every(finite) ? gop - fixed : null;
     const depreciation = requiredNumber(override.depreciation ?? source.depreciation ?? 0, path + ".depreciation", errors, { min: 0 });
     const interest = requiredNumber(override.interest ?? source.interest ?? 0, path + ".interest", errors, { min: 0 });
@@ -168,15 +172,24 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
       : null;
 
     modelPeriods.push({
-      id, index: index + 1, startDate, endDate, operatingDays: days,
+      id, index: index + 1, startDate, endDate, cashFlowDate: dateValue(override.cashFlowDate ?? source.cashFlowDate) ?? endDate, operatingDays: days,
       revenue: { bar: derivedBarRevenue, takeaway: derivedTakeawayRevenue, gross: grossRevenue, net: revenueNet },
-      costs: { foodCost, payroll, undistributed, artEvents, otherOperatingCosts, fixed },
+      costs: { foodCost, payroll, undistributed, artEvents, otherOperatingCosts, otherVariableCosts, fixedRateCost, fixedCostsAmount, fixed },
       profit: { goi, gop, ebitda, depreciation, ebit, interest, incomeTax, taxRate },
       investment: { capex, maintenanceCapex, workingCapitalChange, taxCash, taxCashWasExplicit: override.taxCash !== undefined || source.taxCash !== undefined, freeCashFlow },
       ratios: {
         foodCostPercent: finite(foodCost) ? pct(foodCost, revenueNet) : null,
         payrollPercent: finite(payroll) ? pct(payroll, revenueNet) : null,
-        ebitdaMargin: finite(ebitda) ? pct(ebitda, revenueNet) : null
+        primeCost: finite(foodCost) && finite(payroll) ? foodCost + payroll : null,
+        primeCostPercent: finite(foodCost) && finite(payroll) ? pct(foodCost + payroll, revenueNet) : null,
+        ebitdaMargin: finite(ebitda) ? pct(ebitda, revenueNet) : null,
+        contributionMargin: [revenueNet, foodCost, payroll, undistributed, otherVariableCosts].every(finite)
+          ? revenueNet - foodCost - payroll - undistributed - otherVariableCosts : null,
+        contributionMarginPercent: [revenueNet, foodCost, payroll, undistributed, otherVariableCosts].every(finite)
+          ? pct(revenueNet - foodCost - payroll - undistributed - otherVariableCosts, revenueNet) : null,
+        breakEvenRevenue: [fixed, revenueNet, foodCost, payroll, undistributed, otherVariableCosts].every(finite) &&
+          revenueNet > 0 && (1 - (foodCost + payroll + undistributed + otherVariableCosts) / revenueNet) > 0
+          ? fixed / (1 - (foodCost + payroll + undistributed + otherVariableCosts) / revenueNet) : null
       }
     });
   });
@@ -205,7 +218,7 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     period.investment.freeCashFlow = [period.profit.ebitda, period.investment.taxCash, period.investment.capex, period.investment.maintenanceCapex, period.investment.workingCapitalChange].every(finite)
       ? period.profit.ebitda - period.investment.taxCash - period.investment.capex - period.investment.maintenanceCapex - period.investment.workingCapitalChange : null;
   }
-  const cashFlows = modelPeriods.map(period => ({ date: period.startDate, amount: period.investment.freeCashFlow }));
+  const cashFlows = modelPeriods.map(period => ({ date: dateValue(period.cashFlowDate) ?? period.endDate, amount: period.investment.freeCashFlow }));
   const firstDate = cashFlows[0].date;
   const npv = discountRate === null ? null : sum(cashFlows.map(flow =>
     flow.amount / ((1 + discountRate) ** ((flow.date - firstDate) / 31536000000))
@@ -222,6 +235,10 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
   const totalRevenue = sum(modelPeriods.map(p => p.revenue.net));
   const totalEbitda = sum(modelPeriods.map(p => p.profit.ebitda));
   const totalCapex = sum(modelPeriods.map(p => p.investment.capex));
+  const totalMaintenanceCapex = sum(modelPeriods.map(p => p.investment.maintenanceCapex));
+  const totalPrimeCost = sum(modelPeriods.map(p => p.costs.foodCost + p.costs.payroll));
+  const totalFixedCosts = sum(modelPeriods.map(p => p.costs.fixed));
+  const totalContribution = sum(modelPeriods.map(p => p.ratios.contributionMargin ?? 0));
   const payback = paybackPeriod(modelPeriods);
   if (irr.status !== "calculated") warnings.push({ code: "irr_unavailable", reason: irr.reason });
   if (payback.status !== "calculated") warnings.push({ code: "payback_not_reached" });
@@ -238,6 +255,12 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
       ebitda: totalEbitda,
       ebitdaMargin: pct(totalEbitda, totalRevenue),
       capex: totalCapex,
+      maintenanceCapex: totalMaintenanceCapex,
+      primeCost: totalPrimeCost,
+      primeCostPercent: pct(totalPrimeCost, totalRevenue),
+      fixedCosts: totalFixedCosts,
+      contributionMargin: totalContribution,
+      contributionMarginPercent: pct(totalContribution, totalRevenue),
       npv,
       irr,
       payback,
@@ -403,7 +426,7 @@ export function calculateHospitalityProjectModel({
       if (repaymentType === "dscr_sculpted") {
         scheduledPrincipal = Math.max(0, cfads / targetDscr - openingInterestArrears - interestAccrued);
       } else if (repaymentType === "straight_line") {
-        scheduledPrincipal = (totalScheduledDraws + (financing.openingBalance ?? 0)) / repaymentPeriods;
+        scheduledPrincipal = balanceAfterDraw / remainingAmortPeriods;
       } else if (repaymentType === "annuity") {
         const periodRate = annualRate * days / dayCountBasis;
         const payment = periodRate === 0
@@ -444,7 +467,15 @@ export function calculateHospitalityProjectModel({
   const totalPrincipal = debtPeriods.reduce((n, p) => n + p.principalPaid, 0);
   const totalCapex = base.metrics.capex;
   const terminalDebt = debtPeriods.at(-1)?.closingDebt ?? 0;
-  const minDscr = debtPeriods.filter(p => p.dscr !== null).reduce((min, p) => Math.min(min, p.dscr), Infinity);
+  const validDscr = debtPeriods.filter(p => p.dscr !== null);
+  const minDscr = validDscr.reduce((min, p) => Math.min(min, p.dscr), Infinity);
+  const averageDscr = validDscr.length ? validDscr.reduce((n, p) => n + p.dscr, 0) / validDscr.length : null;
+  const debtDiscountRate = annualRate;
+  const loanLifeFlows = debtPeriods.map((p, i) => ({ date: base.periods[i].endDate, amount: p.cfads }));
+  const loanLifePv = loanLifeFlows.reduce((n, flow) => n + flow.amount / ((1 + debtDiscountRate) ** ((flow.date - base.periods[0].startDate) / 31536000000)), 0);
+  const projectLifePv = loanLifePv;
+  const llcr = terminalDebt > 0 ? loanLifePv / terminalDebt : null;
+  const plcr = terminalDebt > 0 ? projectLifePv / terminalDebt : null;
   if (terminalDebt > 0.01) warnings.push({ code: "debt_not_fully_repaid", closingBalance: terminalDebt });
   if (totalDebtServiceShortfall > 0.01) warnings.push({ code: "debt_service_shortfall", totalShortfall: totalDebtServiceShortfall });
   if (minDscr !== Infinity && minDscr < targetDscr - 1e-8) warnings.push({ code: "dscr_below_target", minimumDscr: minDscr, targetDscr });
@@ -461,6 +492,6 @@ export function calculateHospitalityProjectModel({
       minimumDscr: minDscr === Infinity ? null : minDscr,
       targetDscr
     },
-    metrics: { ...base.metrics, debtDrawn: totalDebtDrawn, interestPaid: totalInterestPaid, interestAccrued: totalInterestAccrued, principalPaid: totalPrincipal, closingDebt: terminalDebt, terminalInterestArrears, minimumDscr: minDscr === Infinity ? null : minDscr, totalDebtServiceShortfall }
+    metrics: { ...base.metrics, debtDrawn: totalDebtDrawn, interestPaid: totalInterestPaid, interestAccrued: totalInterestAccrued, principalPaid: totalPrincipal, closingDebt: terminalDebt, terminalInterestArrears, minimumDscr: minDscr === Infinity ? null : minDscr, averageDscr, llcr, plcr, totalDebtServiceShortfall }
   };
 }
