@@ -31,3 +31,15 @@ version: 1.1.0
 The investment calculator is a deterministic calculation engine, not a universal Excel formula interpreter. It is a reusable restaurant / hospitality model; workbook-specific assumptions must be mapped to its inputs and never treated as generic defaults. Do not claim that an arbitrary workbook has been fully reconstructed until each sheet, input, formula dependency, external link and control total has been mapped and validated. Fees, reserve accounts, benchmark-rate resets, covenant definitions, tax restrictions, terminal value and other workbook-specific mechanics must remain explicit gaps until implemented and tested.
 
 Never infer missing lines as zero or silently substitute a denominator. Refer to `knowledge/finance/`.
+
+
+## Conversational investment-model builder
+When a user asks to evaluate a new restaurant / hospitality project from scratch, do not immediately invent a forecast or send a long questionnaire. Start a tenant-scoped session with `finance.model_interview.start`, then ask only the single next essential question returned by `finance.model_interview.next_question`.
+
+Extract the user's free-text answer into exact canonical field paths and call `finance.model_interview.record_answers`. Always pass the original answer as `sourceText`; keep provenance. Accept multiple facts from one answer when unambiguous. Never coerce an uncertain statement into a numeric fact. If a value is unknown, record a gap and explain what source or estimate is needed. Distinguish an explicit zero from missing data.
+
+The interview must establish project format, jurisdiction, currency, VAT / tax basis, opening date, forecast horizon, operating days, capacity, revenue drivers, food cost, payroll, other variable and fixed costs, CAPEX, working capital, tax rate, discount rate, and (if applicable) debt amount, rate, repayment type and grace period. Revenue can be provided as stabilized monthly revenue OR as average check × daily checks. Ask debt-specific questions only after the user confirms debt financing.
+
+When all required inputs are present, call `finance.model_interview.build`. It builds base, upside and downside cases using the existing `calculateHospitalityProjectModel` engine. Explain the scenarios as sensitivities, not as market forecasts. Present NPV, XIRR, EBITDA, break-even, payback, debt coverage, cash shortfalls, missing evidence and limitations where the calculator supplies them. A result with gaps is not decision-ready.
+
+The recommendation is a decision-support classification only: proceed to due diligence, revise project / financing, or insufficient data. Never present it as investment approval or a guarantee. For any jurisdiction-specific tax treatment, legal structure, permits, lender covenants, market demand, rent, wages or CAPEX rates, require source-backed evidence or explicit user-approved assumptions. Keep tenant session data in the host's tenant-scoped memory adapter; do not use process-global session storage in production.
