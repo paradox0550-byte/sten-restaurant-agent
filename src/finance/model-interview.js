@@ -31,6 +31,7 @@ const FIELD_DEFS = [
   ["financing.debtAmount","Какую сумму кредита планируете привлечь?","nonNegativeNumber"],
   ["financing.annualInterestRate","Какая годовая процентная ставка по кредиту?","percent"],
   ["financing.repaymentType","Какой график погашения: аннуитет, равными долями, bullet или DSCR-sculpted?","repaymentType"],
+  ["financing.targetDscr","Какой минимальный DSCR установлен банком в кредитных условиях?","positiveNumber"],
   ["financing.gracePeriods","Сколько периодов льготного периода по основному долгу?","nonNegativeInteger"],
   ["scenario.upsideRevenueChange","На сколько процентов в оптимистичном сценарии выручка выше базового плана? Укажите обоснованный диапазон или 0.","percent"],
   ["scenario.downsideRevenueChange","На сколько процентов в стрессовом сценарии выручка ниже базового плана? Укажите обоснованный диапазон или 0.","percent"],
@@ -68,7 +69,7 @@ function normalizeValue(type,value) {
   return value;
 }
 function requiredFields(state) {
-  const debtFields = new Set(["financing.debtAmount","financing.annualInterestRate","financing.repaymentType","financing.gracePeriods"]);
+  const debtFields = new Set(["financing.debtAmount","financing.annualInterestRate","financing.repaymentType","financing.gracePeriods","financing.targetDscr"]);
   const revenueDrivers = new Set(["revenue.averageCheck","revenue.checksPerDay"]);
   return FIELD_DEFS.filter(([path]) => {
     if (debtFields.has(path)) return state.financing?.hasDebt === true;
@@ -205,7 +206,7 @@ export function buildFinancialModelFromInterview(state) {
   };
   const financing=a.financing.hasDebt?{
     annualInterestRate:a.financing.annualInterestRate,
-    targetDscr:a.financing.targetDscr??1.2,
+    targetDscr:a.financing.targetDscr,
     repaymentType:a.financing.repaymentType,
     gracePeriods:a.financing.gracePeriods??0,
     drawdowns:[{periodId:periods[0].id,amount:a.financing.debtAmount}]
