@@ -155,7 +155,9 @@
     "iiko_olap_finance_import_profiles",
     "source_aware_iiko_olap_row_normalization",
     "iiko_olap_import_profile_tests",
-    "deterministic_hospitality_investment_model"
+    "deterministic_hospitality_investment_model",
+    "investment_model_calculator_entrypoint",
+    "financial_analysis_skill_uses_deterministic_investment_model"
   ],
   "not_claimed": [
     "automated_compliance_certification",
@@ -641,7 +643,8 @@
     "tests/iiko-olap-profiles.test.js",
     "src/finance/investment-model.js",
     "tests/investment-model.test.js",
-    "docs/financial-investment-model.md"
+    "docs/financial-investment-model.md",
+    "tools/calculators/finance/investment-model.js"
   ],
   "tests": {
     "stage4_existing": 11,
