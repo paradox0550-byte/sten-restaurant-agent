@@ -93,3 +93,74 @@ jobs:
           test "$STATUS" = "200"
           jq -e '.events | type == "array" and any(.[]; .type == "core.analysis")' "$RESPONSE" >/dev/null
           echo "Verified: core.analysis event is present in PostgreSQL audit log."
+
+      - name: Check audit read API
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          RESPONSE="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$RESPONSE" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            "$BASE_URL/v1/audit?limit=20")"
+          echo "Audit read HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.events | type == "array"' "$RESPONSE" >/dev/null
+          echo "Audit read API returned an events array."
+          echo "Events returned: $(jq '.events | length' "$RESPONSE")"
+
+      - name: Check YouGile read APIs
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          for resource in projects boards users; do
+            RESPONSE="$(mktemp)"
+            STATUS="$(curl --silent --show-error --output "$RESPONSE" --write-out '%{http_code}' \
+              --connect-timeout 10 --max-time 30 \
+              --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+              "$BASE_URL/v1/yougile/$resource")"
+            echo "YouGile $resource HTTP status: $STATUS"
+            if [ "$STATUS" != "200" ]; then
+              jq -c '{error, message, upstreamStatus}' "$RESPONSE" 2>/dev/null || true
+              exit 1
+            fi
+            jq -e --arg key "$resource" '.[$key] | type == "array"' "$RESPONSE" >/dev/null
+            echo "YouGile $resource read passed; items: $(jq --arg key "$resource" '.[$key] | length' "$RESPONSE")"
+          done
+
+      - name: Check YouGile MCP initialize and tool registry
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          INIT="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$INIT" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"github-integration-test","version":"1.0"}}}' \
+            "$BASE_URL/mcp")"
+          echo "MCP initialize HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.result.serverInfo.name == "dumrauf-yougile" and (.result.capabilities.tools != null)' "$INIT" >/dev/null
+          TOOLS="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$TOOLS" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+            "$BASE_URL/mcp")"
+          echo "MCP tools/list HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.result.tools | type == "array" and any(.[]; .name == "yougile_list_projects") and any(.[]; .name == "yougile_prepare_task")' "$TOOLS" >/dev/null
+          echo "MCP tool registry passed; tools exposed: $(jq '.result.tools | length' "$TOOLS")"
