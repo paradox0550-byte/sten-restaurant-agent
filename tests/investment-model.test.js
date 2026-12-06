@@ -94,7 +94,8 @@ test("ApresSki-style model applies quarterly seasonality, cumulative macro infla
   assert.equal(result.status, "calculated");
   assert.equal(result.model, "hospitality_project_model");
   assert.equal(result.periods[0].revenue.bar, 50000);
-  assert.equal(result.periods[1].revenue.bar, 132000);
+  assert.equal(result.periods[1].revenue.bar, 120000);
+  assert.equal(result.periods[1].revenue.gross, 145200);
   assert.equal(result.capex.total, 750000);
   assert.equal(result.capex.byCategory.construction, 500000);
   assert.equal(result.debt.totalDrawn, 300000);
