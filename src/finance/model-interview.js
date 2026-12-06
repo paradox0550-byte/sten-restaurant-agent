@@ -19,6 +19,7 @@ const FIELD_DEFS = [
   ["costs.fixedMonthly","Каковы постоянные ежемесячные расходы без ФОТ и себестоимости?","nonNegativeNumber"],
   ["investment.capexTotal","Каков общий первоначальный CAPEX? Если сумма пока неизвестна, можно загрузить смету позже.","nonNegativeNumber"],
   ["investment.workingCapital","Какой стартовый оборотный капитал требуется?","nonNegativeNumber"],
+  ["tax.vatRate","Какая ставка НДС применяется к выручке и можно ли возмещать входящий НДС? Укажите ставку в процентах.","percent"],
   ["tax.profitTaxRate","Какая ставка налога на прибыль/доход применяется? Укажите долю или процент и режим.","percent"],
   ["valuation.discountRate","Какую ставку дисконтирования или стоимость капитала используем? Если нет — сначала определим метод и источник ставки.","percent"],
   ["financing.hasDebt","Планируется кредитное финансирование?","boolean"],
@@ -58,8 +59,13 @@ function normalizeValue(type,value) {
 }
 function requiredFields(state) {
   const debtFields = new Set(["financing.debtAmount","financing.annualInterestRate","financing.repaymentType","financing.gracePeriods"]);
-  return FIELD_DEFS.filter(([path]) => !debtFields.has(path) || state.financing?.hasDebt === true)
-    .filter(([path]) => missing(get(state,path)));
+  const revenueDrivers = new Set(["revenue.averageCheck","revenue.checksPerDay"]);
+  return FIELD_DEFS.filter(([path]) => {
+    if (debtFields.has(path)) return state.financing?.hasDebt === true;
+    if (path==="revenue.monthlyRevenueAtStabilization") return !(state.revenue?.averageCheck>0 && state.revenue?.checksPerDay>0);
+    if (revenueDrivers.has(path)) return !(state.revenue?.monthlyRevenueAtStabilization>0);
+    return true;
+  }).filter(([path]) => missing(get(state,path)));
 }
 function questionFor([path,question,type]) {
   return { path, question, type, why: "Это исходное допущение влияет на расчёт модели." };
@@ -176,7 +182,7 @@ export function buildFinancialModelFromInterview(state) {
   const assumptions={
     discountRate:a.valuation.discountRate,
     profitTaxRate:a.tax.profitTaxRate,
-    vatRate:a.tax.vatRate??0,
+    vatRate:a.tax.vatRate,
     rates:{foodCost:a.costs.foodCostRate,payroll:0,undistributed:0,fixed:0,otherVariableCosts:a.costs.otherVariableRate}
   };
   const financing=a.financing.hasDebt?{
