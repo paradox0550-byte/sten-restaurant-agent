@@ -16,7 +16,7 @@ const coreFacts={
  "revenue.monthlyRevenueAtStabilization":120000,"costs.foodCostRate":30,
  "costs.payrollMonthly":30000,"costs.otherVariableRate":5,"costs.fixedMonthly":20000,
  "investment.capexTotal":250000,"investment.workingCapital":20000,
- "tax.profitTaxRate":19,"valuation.discountRate":12,"financing.hasDebt":false
+ "tax.vatRate":21,"tax.profitTaxRate":19,"valuation.discountRate":12,"financing.hasDebt":false
 };
 test("interview asks one essential question at a time and preserves missing values",()=>{
  let s=starter();
