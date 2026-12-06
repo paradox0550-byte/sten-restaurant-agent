@@ -20,7 +20,7 @@ version: 1.1.0
    - Supply food cost, payroll, undistributed and fixed-cost ratios as decimal fractions; keep costs and CAPEX positive because the calculator deducts them.
    - Supply VAT inclusion, VAT rate, tax rate, discount rate, inflation / recognition indices and CAPEX by period explicitly.
    - Run base, upside and downside cases using scenario overrides; never overwrite base assumptions.
-   - Read the returned period calculations, NPV, XIRR, EBITDA margin, cumulative cash flow and payback; preserve unavailable statuses.
+   - Read the returned period calculations, NPV, XIRR, EBITDA margin, prime cost, contribution margin, break-even revenue, cumulative cash flow, simple and discounted payback; preserve unavailable statuses and multiple-IRR warnings.
 6. Reconcile source totals and key equations. Do not treat cached Excel values as authoritative when formulas contain `#REF!`, external links are unavailable or calculation mode is stale.
 7. Do not silently convert missing assumptions to zero. Optional cost / cash-flow fields default to zero only where the calculator contract explicitly defines them as optional; required drivers must be supplied.
 8. Preserve source lineage for each input and calculated result. Separate source facts, calculated outputs and analyst assumptions.
