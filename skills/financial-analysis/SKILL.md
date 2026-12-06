@@ -22,7 +22,7 @@ version: 1.1.0
    - Run base, upside and downside cases using scenario overrides; never overwrite base assumptions.
    - Read the returned period calculations, NPV, XIRR, EBITDA margin, prime cost, contribution margin, break-even revenue, cumulative cash flow, simple and discounted payback; preserve unavailable statuses and multiple-IRR warnings.
 6. Reconcile source totals and key equations. Do not treat cached Excel values as authoritative when formulas contain `#REF!`, external links are unavailable or calculation mode is stale.
-7. Do not silently convert missing assumptions to zero. Optional cost / cash-flow fields default to zero only where the calculator contract explicitly defines them as optional; required drivers must be supplied.
+7. Do not silently treat missing assumptions as verified zeroes. If the calculator applies a temporary zero default, check `completeness.defaultedInputs` and the `calculated_with_gaps` status; request source values or explicit zeroes before using the forecast for a decision.
 8. Preserve source lineage for each input and calculated result. Separate source facts, calculated outputs and analyst assumptions.
 9. Compare against approved restaurant-specific targets only; historical values are not universal benchmarks.
 10. Explain material variances, separate facts from hypotheses and quantify impact only when inputs support it.
