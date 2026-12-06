@@ -23,6 +23,7 @@ const FIELD_DEFS = [
   ["investment.workingCapital","Какой стартовый оборотный капитал требуется?","nonNegativeNumber"],
   ["investment.depreciationMonthly","Какова ежемесячная амортизация основных средств? Если расчёта пока нет, укажите, что нужна смета активов и сроки полезного использования.","nonNegativeNumber"],
   ["investment.maintenanceCapexMonthly","Какой ежемесячный резерв на поддерживающий CAPEX? Если неизвестно, отметим пробел и не будем считать нулём.","nonNegativeNumber"],
+  ["tax.revenueIncludesVat","Средний чек и плановая выручка указаны с НДС?","boolean"],
   ["tax.vatRate","Какая ставка НДС применяется к выручке и можно ли возмещать входящий НДС? Укажите ставку в процентах.","percent"],
   ["tax.profitTaxRate","Какая ставка налога на прибыль/доход применяется? Укажите долю или процент и режим.","percent"],
   ["valuation.discountRate","Какую ставку дисконтирования или стоимость капитала используем? Если нет — сначала определим метод и источник ставки.","percent"],
@@ -96,6 +97,7 @@ function toPeriods(state) {
       startDate:s.toISOString().slice(0,10),
       endDate:e.toISOString().slice(0,10),
       revenue,
+      revenueIncludesVat:state.tax.revenueIncludesVat,
       rates:{
         foodCost:state.costs.foodCostRate,
         payroll:state.costs.payrollMonthly/Math.max(revenue,1),
