@@ -16,9 +16,13 @@ const FIELD_DEFS = [
   ["costs.foodCostRate","Какова плановая себестоимость продуктов и напитков в % от соответствующей выручки?","percent"],
   ["costs.payrollMonthly","Какой плановый ФОТ в месяц с налогами и взносами?","nonNegativeNumber"],
   ["costs.otherVariableRate","Какие прочие переменные расходы в % от выручки?","percent"],
+  ["costs.undistributedRate","Каковы прочие операционные расходы, зависящие от выручки (эквайринг, комиссии, расходные материалы), в %?","percent"],
   ["costs.fixedMonthly","Каковы постоянные ежемесячные расходы без ФОТ и себестоимости?","nonNegativeNumber"],
+  ["costs.otherOperatingMonthly","Каковы прочие ежемесячные операционные расходы, не включённые в постоянные расходы? Если отсутствуют, подтвердите 0.","nonNegativeNumber"],
   ["investment.capexTotal","Каков общий первоначальный CAPEX? Если сумма пока неизвестна, можно загрузить смету позже.","nonNegativeNumber"],
   ["investment.workingCapital","Какой стартовый оборотный капитал требуется?","nonNegativeNumber"],
+  ["investment.depreciationMonthly","Какова ежемесячная амортизация основных средств? Если расчёта пока нет, укажите, что нужна смета активов и сроки полезного использования.","nonNegativeNumber"],
+  ["investment.maintenanceCapexMonthly","Какой ежемесячный резерв на поддерживающий CAPEX? Если неизвестно, отметим пробел и не будем считать нулём.","nonNegativeNumber"],
   ["tax.vatRate","Какая ставка НДС применяется к выручке и можно ли возмещать входящий НДС? Укажите ставку в процентах.","percent"],
   ["tax.profitTaxRate","Какая ставка налога на прибыль/доход применяется? Укажите долю или процент и режим.","percent"],
   ["valuation.discountRate","Какую ставку дисконтирования или стоимость капитала используем? Если нет — сначала определим метод и источник ставки.","percent"],
@@ -95,13 +99,18 @@ function toPeriods(state) {
       rates:{
         foodCost:state.costs.foodCostRate,
         payroll:state.costs.payrollMonthly/Math.max(revenue,1),
-        undistributed:0,
+        undistributed:state.costs.undistributedRate,
         fixed:0,
         otherVariableCosts:state.costs.otherVariableRate
       },
       fixedCostsAmount:state.costs.fixedMonthly,
       workingCapitalChange:i===0?(state.investment.workingCapital??0):0,
       capex:i===0?state.investment.capexTotal:0,
+      maintenanceCapex:state.investment.maintenanceCapexMonthly,
+      depreciation:state.investment.depreciationMonthly,
+      interest:0,
+      artEvents:0,
+      otherOperatingCosts:state.costs.otherOperatingMonthly,
       profitTaxRate:state.tax.profitTaxRate
     });
   }
