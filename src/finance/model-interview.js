@@ -143,7 +143,7 @@ function summarizeScenario(result) {
     status:result.status,
     completeness:result.completeness??null,
     npv:m.npv?.value??m.npv??null,
-    irr:m.xirr?.value??m.xirr??null,
+    irr:m.irr?.value??m.irr??null,
     payback:m.payback??null,
     discountedPayback:m.discountedPayback??null,
     ebitdaMargin:m.ebitdaMargin??null,
