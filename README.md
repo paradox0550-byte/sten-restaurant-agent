@@ -41,8 +41,22 @@ Current product identity: **DUMICH AI** — AI Management Partner. The digital c
 | 12 | Expert Intelligence | Initial single-core integration | One core at `src/intelligence/engine.js`; not proof every diagnosis is correct |
 | 13 | Quality & Evaluation | Engineering framework closed | Golden benchmark is a regression fixture, not professional-quality certification |
 | 14 | Final Integration & Release | Engineering integration substantially complete; release open | Artifact verification, secret/private-data clearance and explicit approval remain |
+| 15 | ReMarked Loyalty & Marketing Skill Integration | Integrated in main; CI validation passed on current main | Production OAuth/host transport and per-location authorization still require setup; write operations remain approval-gated and disabled by default |
 
 The detailed acceptance record is maintained in [Stage integration](docs/stage-integration.md). Stage 11 remains open and must not be marked complete by Stage 14.
+
+## ReMarked Loyalty & Marketing Skill Integration — Stage 15
+
+Stage 15 extends the existing marketing and guest-lifecycle capabilities; it does not introduce a second intelligence core or a new platform architecture. PR [#32](https://github.com/paradox0550-byte/sten-restaurant-agent/pull/32) is merged into `main`.
+
+Integrated components:
+- `src/integrations/loyalty/remarked-client.js`, `remarked-mcp.js` and `normalize.js` provide the ReMarked client, MCP JSON-RPC adapter and normalized loyalty data boundary.
+- `providers/chatgpt/project-skills/10-marketing-strategy-and-customer-loyalty.md` and `11-loyalty-economics-and-guest-lifecycle.md` extend the existing marketing and guest-lifecycle skills.
+- Read-only access is constrained by discovered tool metadata; state-changing operations require a separate, specific approval. The write gateway is disabled by default.
+
+The current `main` CI run [47642733270](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/47642733270) completed successfully on commit `18c420d6fa23080b9c99a2be23520c2a8a50f627`. This confirms the repository CI state, not a live production ReMarked connection. OAuth, host transport, location-scoped credentials and production authorization still require deployment configuration and acceptance testing.
+
+Stage 15 does not close Stage 11 knowledge validation or Stage 14 release approval. No Stage 16 is proposed by this integration.
 
 ## Expert Intelligence Core — Stage 12
 

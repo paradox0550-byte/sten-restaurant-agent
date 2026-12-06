@@ -2,7 +2,7 @@
 
 This document is the canonical stage-by-stage engineering status for STEN 0.5.0. It distinguishes integrated code from validated knowledge, host deployment and release publication.
 
-## Stage map — 1–14
+## Stage map — 1–15
 
 | Stage | Name | Status | Scope and closeout boundary |
 |---:|---|---|---|
@@ -20,6 +20,7 @@ This document is the canonical stage-by-stage engineering status for STEN 0.5.0.
 | 12 | One Expert Intelligence Core | Initial single-core integration | One control plane in `src/intelligence/engine.js` coordinates retrieval, evidence, finance and workflow. It does not prove every diagnosis correct. |
 | 13 | Quality & Evaluation | Engineering framework closed | Retrieval metrics, answer-integrity checks, golden cases and regression gates are implemented. Expert-adjudicated answer quality, independent blind evaluation and legal validity are not certified. |
 | 14 | Final Integration & Release | Engineering integration substantially complete; release not published | Documentation, package integrity, provider templates and source-level security review are integrated. Secret/private-data clearance, final archive verification and explicit release approval remain open. |
+| 15 | ReMarked Loyalty & Marketing Skill Integration | Integrated in main; current main CI passed | ReMarked MCP/API adapters and expanded marketing/guest-lifecycle skills are integrated. Live OAuth/host setup and production acceptance remain open; write gateway is disabled by default. |
 
 ## Stages 1–5 — methodology and evidence foundation
 
@@ -96,6 +97,28 @@ Non-goals:
 
 Stage 14 is ready for owner-led private pilot testing after the current candidate CI succeeds. It remains open for public release until redistribution rights are confirmed, a final tag archive is generated, and the owner explicitly approves publication. Stage 11 substantive expert validation remains open and is not a blocker to beginning a controlled pilot.
 
+
+## Stage 15 — ReMarked Loyalty & Marketing Skill Integration
+
+**Status: integration merged into `main`; current main CI passed. Production connection and acceptance remain open.**
+
+PR [#32](https://github.com/paradox0550-byte/sten-restaurant-agent/pull/32) merged the ReMarked loyalty integration and expanded the existing marketing/guest-lifecycle skill set. It extends the existing platform and does not create a second expert core.
+
+Integrated components:
+- `src/integrations/loyalty/remarked-client.js` — API adapter for confirmed ReMarked contracts.
+- `src/integrations/loyalty/remarked-mcp.js` — MCP JSON-RPC initialize, tool discovery and tool-call boundary over host-provided authenticated transport.
+- `src/integrations/loyalty/normalize.js` — provider-neutral normalization.
+- `providers/chatgpt/project-skills/10-marketing-strategy-and-customer-loyalty.md` and `11-loyalty-economics-and-guest-lifecycle.md` — expanded existing marketing and guest-lifecycle workflows.
+
+Safety and deployment boundaries:
+- Read-only MCP calls require explicit read-only metadata from the connected server.
+- State-changing calls require separate, specific human approval; the write gateway is disabled by default.
+- Production OAuth, host transport, location-scoped credentials and deployment authorization are not supplied by the repository merge.
+- CI success on main confirms automated repository checks only; it does not certify a live ReMarked connection or production behavior.
+
+Current main commit `18c420d6fa23080b9c99a2be23520c2a8a50f627` passed CI run [47642733270](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/47642733270).
+
+Stage 15 does not close Stage 11 substantive HoReCa knowledge validation or Stage 14 release approval. No Stage 16 is created or implied.
 
 ## Business Writing — management communication
 
