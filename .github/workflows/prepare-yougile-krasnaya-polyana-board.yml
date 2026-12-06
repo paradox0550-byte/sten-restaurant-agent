@@ -1,0 +1,36 @@
+name: Prepare YouGile board approval — Krasnaya Polyana
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/prepare-yougile-krasnaya-polyana-board.yml'
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Prepare board plan through DUMRAUF MCP
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          test -n "$DUMRAUF_API_TOKEN"
+          PREPARED="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$PREPARED" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"yougile_prepare_structure","arguments":{"operations":[{"type":"board.create","data":{"title":"Азиатский квартал — Управление и контроль","projectId":"6e89b413-c4b1-4526-bc2a-09592c57745b"}}]}}}' \
+            "$BASE_URL/mcp")"
+          echo "MCP prepare_structure HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          RESULT="$(jq -r '.result.content[0].text | fromjson' "$PREPARED")"
+          echo "$RESULT" | jq -e '.confirmationRequired == true and .execution == "not_executed" and (.approvalId | type == "string") and (.fingerprint | type == "string")' >/dev/null
+          echo "APPROVAL PLAN (board not created):"
+          echo "$RESULT" | jq '{status, confirmationRequired, execution, approvalId, fingerprint, expiresAt, operations, nextStep}'
