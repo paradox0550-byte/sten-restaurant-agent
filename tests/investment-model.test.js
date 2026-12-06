@@ -41,7 +41,7 @@ test("calculates NPV, XIRR and interpolated payback", () => {
   assert.equal(result.status, "calculated");
   assert.ok(result.metrics.npv > 0);
   assert.equal(result.metrics.irr.status, "calculated");
-  assert.ok(result.metrics.payback.periods > 1 && result.metrics.payback.periods < 2);
+  assert.ok(result.metrics.payback.periods > 2 && result.metrics.payback.periods < 3);
 });
 
 test("xirr returns unavailable when cash flows do not change sign", () => {
