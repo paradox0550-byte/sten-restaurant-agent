@@ -3,8 +3,6 @@
  * Revenue is positive; expenses are negative. Missing lines remain unavailable.
  */
 const finite = value => Number.isFinite(value);
-const absExpense = value => finite(value) ? Math.abs(value) : null;
-
 function metric(value, formula, inputIds, missing = []) {
   return missing.length
     ? { status: "unavailable", value: null, formula, inputIds, missing }
@@ -22,6 +20,29 @@ function readLine(lines, key) {
 export function calculateRestaurantPnl({ lines = [], scope, period, currency, taxBasis } = {}) {
   const requiredContext = { scope, period, currency, taxBasis };
   const missingContext = Object.entries(requiredContext).filter(([, value]) => value === undefined || value === null || value === "").map(([key]) => key);
+  if (!Array.isArray(lines)) {
+    return { status: "invalid", errors: [{ path: "lines", code: "array_required" }], missingContext };
+  }
+  const errors = [];
+  const seenIds = new Set();
+  const contextFields = ["scope", "period", "currency", "taxBasis"];
+  lines.forEach((line, index) => {
+    if (!line || typeof line !== "object" || !Number.isFinite(line.amount)) {
+      errors.push({ path: `lines[${index}]`, code: "valid_line_and_finite_amount_required" });
+      return;
+    }
+    if (!line.category) errors.push({ path: `lines[${index}].category`, code: "category_required" });
+    if (line.id != null) {
+      if (seenIds.has(String(line.id))) errors.push({ path: `lines[${index}].id`, code: "duplicate_line_id", value: line.id });
+      seenIds.add(String(line.id));
+    }
+    for (const key of contextFields) {
+      if (line[key] !== undefined && requiredContext[key] !== undefined && String(line[key]) !== String(requiredContext[key])) {
+        errors.push({ path: `lines[${index}].${key}`, code: "line_context_mismatch", expected: requiredContext[key], actual: line[key] });
+      }
+    }
+  });
+  if (errors.length) return { status: "invalid", errors, context: requiredContext, missingContext };
   const categories = ["revenue", "discounts_refunds", "cogs", "food_revenue", "food_cogs", "labor", "overtime", "opex", "depreciation", "interest", "tax"];
   const input = Object.fromEntries(categories.map(key => [key, readLine(lines, key)]));
   const missing = key => input[key].missing;
