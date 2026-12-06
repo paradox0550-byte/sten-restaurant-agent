@@ -9,7 +9,12 @@ version: 1.1.0
 2. Identify actual / plan / forecast and reconcile source totals.
 3. Validate account mapping, units, VAT treatment, sign convention and formula definitions before calculating.
 4. Separate revenue, discounts, refunds, taxes, COGS, labor, controllable and non-controllable expenses, CAPEX, working capital and financing items.
-5. For a restaurant / hospitality financial model or feasibility study, use the deterministic code calculator:
+5. For a restaurant / hospitality financial model or feasibility study, use the single deterministic calculation core:
+   - Use `calculateHospitalityProjectModel` from the same canonical module when seasonality, macro assumptions, category CAPEX schedules or debt service are present. It delegates operating and unlevered valuation to `calculateInvestmentModel`; it is not a second engine.
+   - Supply seasonality as explicit factors keyed by month / quarter; macro inflation as annual rates or explicit cumulative indices; recognition ramp as year factors.
+   - Supply CAPEX as dated period items with category and amount. Supply debt drawdowns by period, annual interest rate and target DSCR; inspect interest, principal, closing debt and DSCR schedule.
+   - Preserve unlevered FCFF / NPV / XIRR separately from debt-service metrics; never add loan proceeds to project FCFF.
+   - For a restaurant / hospitality financial model or feasibility study, use the deterministic code calculator:
    - Import `calculateInvestmentModel` from `src/finance/investment-model.js` (public calculator entry: `tools/calculators/finance/investment-model.js`).
    - Model each month / quarter as a dated period. Preserve source period IDs and source provenance outside the calculation payload.
    - Use explicit bar / restaurant checks × average check and takeaway checks × average check, or supply an explicit revenue amount.
