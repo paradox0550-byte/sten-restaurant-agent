@@ -37,11 +37,21 @@ This is a deterministic schedule under supplied assumptions, not a substitute fo
 
 ## General model validation and source-workbook examples
 
-The supplied workbook has sheets for assumptions, operating base, macro, CAPEX, discount rate, quarterly CF and annual P&L. Its source assumptions include 50 seats, quarterly turnover / average checks, seasonal profiles, an 80m RUB CAPEX budget (including VAT), a 10.86% discount rate built from the stated risk-free rate and risk premiums, and annual CPI assumptions. These are source-workbook facts, not current market forecasts.
+This is a reusable restaurant / hospitality model, not an ApresSki-specific calculator. It must support:
+- new restaurant feasibility studies and opening budgets;
+- existing restaurant actual / plan / forecast analysis;
+- single-unit and multi-unit / portfolio rollups;
+- seasonality, ramp-up, menu and sales-channel mix;
+- payroll plans, staffing productivity and prime cost;
+- working capital, maintenance and growth CAPEX;
+- owner equity, debt financing and refinancing scenarios;
+- downside / base / upside and break-even / sensitivity cases.
 
-The workbook's cached outputs include broken `#REF!` values in annual / brewery-linked revenue, expenses, EBITDA, tax, FCFF and NPV, plus `#VALUE!` for IRR. Those outputs cannot be used as golden test values. The brewery sheet contains broken references, so any missing brewery drivers or formulas must be recovered from a clean source version or supplied evidence; they must not be invented. The current model is not a full reconstruction of every cell in that workbook.
+Source workbooks (including ApresSki) are independent examples and regression fixtures only. They are mapped into canonical inputs; workbook-specific assumptions are never global defaults. A workbook with broken formulas cannot be used as a golden test oracle for those outputs. Reconcile each valid source independently and document unresolved formulas rather than inventing replacements.
 
 ## Acceptance requirements before production use
+
+
 
 1. Map each source assumption to an explicit typed input with source sheet / cell / date / unit / tax basis.
 2. Rebuild and reconcile operating revenue, cost lines, taxes, CAPEX, depreciation, FCFF and debt schedule period by period against a valid workbook or independent calculation.
