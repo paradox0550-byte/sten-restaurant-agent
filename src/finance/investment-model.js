@@ -355,6 +355,8 @@ export function calculateHospitalityProjectModel({
   // EBITDA - cash tax after financing tax shield - change in working capital - maintenance CAPEX.
   const debtPeriods = [];
   let openingDebt = financing.openingBalance ?? 0;
+  let openingInterestArrears = financing.openingInterestArrears ?? 0;
+  if (!finiteNumber(openingInterestArrears) || openingInterestArrears < 0) errors.push({ path: "financing.openingInterestArrears", code: "non_negative_balance_required" });
   if (!finiteNumber(openingDebt) || openingDebt < 0) errors.push({ path: "financing.openingBalance", code: "non_negative_balance_required" });
   const repaymentType = financing.repaymentType ?? "dscr_sculpted";
   const allowedRepaymentTypes = new Set(["dscr_sculpted", "straight_line", "annuity", "bullet"]);
@@ -403,18 +405,20 @@ export function calculateHospitalityProjectModel({
         scheduledPrincipal = balanceAfterDraw;
       }
     }
-    const contractualDebtService = interestAccrued + scheduledPrincipal;
+    const interestDue = openingInterestArrears + interestAccrued;
+    const contractualDebtService = interestDue + scheduledPrincipal;
     const cashAvailableForDebt = Math.max(0, cfads);
-    const interestPaid = Math.min(interestAccrued, cashAvailableForDebt);
-    const unpaidInterest = Math.max(0, interestAccrued - interestPaid);
+    const interestPaid = Math.min(interestDue, cashAvailableForDebt);
+    const unpaidInterest = Math.max(0, interestDue - interestPaid);
     const principalPaid = Math.min(balanceAfterDraw, Math.max(0, Math.min(scheduledPrincipal, cashAvailableForDebt - interestPaid)));
     const debtService = interestPaid + principalPaid;
     const debtServiceShortfall = Math.max(0, contractualDebtService - debtService);
     const capitalizeUnpaidInterest = financing.capitalizeUnpaidInterest === true;
     const closingDebt = Math.max(0, balanceAfterDraw - principalPaid) + (capitalizeUnpaidInterest ? unpaidInterest : 0);
+    const closingInterestArrears = capitalizeUnpaidInterest ? 0 : unpaidInterest;
     debtPeriods.push({
       periodId: p.id, openingDebt, drawdown: draw, balanceAfterDraw,
-      interestAccrued, interestPaid, unpaidInterest, principalScheduled: scheduledPrincipal,
+      openingInterestArrears, interestAccrued, interestDue, interestPaid, unpaidInterest, closingInterestArrears, principalScheduled: scheduledPrincipal,
       principalPaid, contractualDebtService, debtService, cfads, debtTax, debtTaxable,
       dscr: contractualDebtService > 0 ? cfads / contractualDebtService : null,
       debtServiceShortfall, capitalizeUnpaidInterest, closingDebt,
@@ -424,6 +428,7 @@ export function calculateHospitalityProjectModel({
   }
   const totalDebtDrawn = debtPeriods.reduce((n, p) => n + p.drawdown, 0);
   const totalInterest = debtPeriods.reduce((n, p) => n + p.interestAccrued, 0);
+  const terminalInterestArrears = debtPeriods.at(-1)?.closingInterestArrears ?? openingInterestArrears;
   const totalDebtServiceShortfall = debtPeriods.reduce((n, p) => n + p.debtServiceShortfall, 0);
   const totalPrincipal = debtPeriods.reduce((n, p) => n + p.principalPaid, 0);
   const totalCapex = base.metrics.capex;
@@ -441,10 +446,10 @@ export function calculateHospitalityProjectModel({
     capex: { total: totalCapex, byCategory: capexByCategory, scheduled: hasScheduledCapex },
     debt: {
       periods: debtPeriods, totalDrawn: totalDebtDrawn, totalInterestPaid: totalInterest,
-      totalPrincipalPaid: totalPrincipal, closingBalance: terminalDebt, totalDebtServiceShortfall,
+      totalPrincipalPaid: totalPrincipal, closingBalance: terminalDebt, totalDebtServiceShortfall, terminalInterestArrears,
       minimumDscr: minDscr === Infinity ? null : minDscr,
       targetDscr
     },
-    metrics: { ...base.metrics, debtDrawn: totalDebtDrawn, interestPaid: totalInterest, principalPaid: totalPrincipal, closingDebt: terminalDebt, minimumDscr: minDscr === Infinity ? null : minDscr, totalDebtServiceShortfall }
+    metrics: { ...base.metrics, debtDrawn: totalDebtDrawn, interestPaid: totalInterest, principalPaid: totalPrincipal, closingDebt: terminalDebt, terminalInterestArrears, minimumDscr: minDscr === Infinity ? null : minDscr, totalDebtServiceShortfall }
   };
 }
