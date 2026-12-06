@@ -57,7 +57,8 @@ function normalizeValue(type,value) {
   return value;
 }
 function requiredFields(state) {
-  return FIELD_DEFS.filter(([path]) => !(path==="financing.debtAmount"||path==="financing.annualInterestRate"||path==="financing.repaymentType"||path==="financing.gracePeriods") || get(state,path)!==undefined)
+  const debtFields = new Set(["financing.debtAmount","financing.annualInterestRate","financing.repaymentType","financing.gracePeriods"]);
+  return FIELD_DEFS.filter(([path]) => !debtFields.has(path) || state.financing?.hasDebt === true)
     .filter(([path]) => missing(get(state,path)));
 }
 function questionFor([path,question,type]) {
@@ -186,7 +187,9 @@ export function buildFinancialModelFromInterview(state) {
     drawdowns:[{periodId:periods[0].id,amount:a.financing.debtAmount}]
   }:{annualInterestRate:0,targetDscr:1,drawdowns:[]};
   const scenarios=createScenarioSet(a).map(s=>{
-    const result=calculateHospitalityProjectModel({periods,assumptions,seasonality:a.seasonality??{},macro:a.macro??{},capexItems:[],financing,scenario:s.scenario});
+    const scenarioPeriods=periods.map(period=>({...period,revenue:period.revenue*(s.scenario.revenueMultiplier??1)}));
+    const {revenueMultiplier,...calculatorScenario}=s.scenario;
+    const result=calculateHospitalityProjectModel({periods:scenarioPeriods,assumptions,seasonality:a.seasonality??{},macro:a.macro??{},capexItems:[],financing,scenario:calculatorScenario});
     return {name:s.name,label:s.label,result:summarizeScenario(result),raw:result};
   });
   const base=scenarios[0].raw;
@@ -211,3 +214,67 @@ export function buildFinancialModelFromInterview(state) {
 }
 
 export const financialInterviewFields=FIELD_DEFS.map(([path,question,type])=>({path,question,type}));
+
+
+/** Register tenant-scoped conversational tools in the existing runtime ToolRegistry. */
+export function registerFinancialModelInterviewTools({registry,sessionStore}={}) {
+  if(!registry || typeof registry.register!=="function" || !sessionStore ||
+     typeof sessionStore.get!=="function" || typeof sessionStore.set!=="function") {
+    throw new Error("registry and tenant-scoped sessionStore.get/set are required");
+  }
+  const load=async(tenantId,sessionId)=>{
+    const state=await sessionStore.get({tenantId,namespace:"financial_model_interview",key:sessionId});
+    if(!state) throw new Error("Financial model interview session not found.");
+    if(state.tenantId!==tenantId) throw new Error("Tenant boundary violation.");
+    return state;
+  };
+  const save=async(state)=>{
+    await sessionStore.set({tenantId:state.tenantId,namespace:"financial_model_interview",key:state.sessionId,value:state});
+    return state;
+  };
+  registry.register({
+    name:"finance.model_interview.start",
+    description:"Start a tenant-scoped conversational restaurant / hospitality investment model interview.",
+    approval:"not_required",
+    schema:{type:"object",required:["sessionId"],additionalProperties:false,properties:{sessionId:{type:"string"}}},
+    execute:async({tenantId,sessionId})=>{
+      const state=startFinancialModelInterview({tenantId,sessionId});
+      await save(state);
+      return {status:"started",sessionId,next:getNextFinancialModelQuestion(state)};
+    }
+  });
+  registry.register({
+    name:"finance.model_interview.record_answers",
+    description:"Save facts extracted from the user's latest natural-language answer, with source provenance and validation.",
+    approval:"not_required",
+    schema:{type:"object",required:["sessionId","facts","sourceText"],additionalProperties:false,properties:{sessionId:{type:"string"},facts:{type:"object"},sourceText:{type:"string"}}},
+    execute:async({tenantId,sessionId,facts,sourceText})=>{
+      const state=await load(tenantId,sessionId);
+      const updated=recordFinancialModelAnswers(state,{facts,sourceText,source:"conversation"});
+      await save(updated);
+      return {status:"saved",accepted:Object.keys(facts).filter(path=>FIELD_DEFS.some(x=>x[0]===path)&&!updated.rejectedAnswers.some(x=>x.path===path)),rejected:updated.rejectedAnswers.slice(-Object.keys(facts).length),next:getNextFinancialModelQuestion(updated)};
+    }
+  });
+  registry.register({
+    name:"finance.model_interview.next_question",
+    description:"Return the next single essential question or indicate that the model is ready.",
+    approval:"not_required",
+    schema:{type:"object",required:["sessionId"],additionalProperties:false,properties:{sessionId:{type:"string"}}},
+    execute:async({tenantId,sessionId})=>getNextFinancialModelQuestion(await load(tenantId,sessionId))
+  });
+  registry.register({
+    name:"finance.model_interview.build",
+    description:"Build base, upside and downside forecasts and an evidence-qualified investment decision from a completed interview.",
+    approval:"not_required",
+    schema:{type:"object",required:["sessionId"],additionalProperties:false,properties:{sessionId:{type:"string"}}},
+    execute:async({tenantId,sessionId})=>{
+      const state=await load(tenantId,sessionId);
+      const result=buildFinancialModelFromInterview(state);
+      state.status=result.status==="calculated"?"modelled":"collecting";
+      state.updatedAt=new Date().toISOString();
+      await save(state);
+      return result;
+    }
+  });
+  return registry;
+}
