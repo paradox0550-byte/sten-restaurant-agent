@@ -203,6 +203,7 @@
     ".github/workflows/neon-preview-branches.yml",
     ".github/workflows/publish-release-assets.yml",
     ".github/workflows/smoke-test-dumrauf-yougile.yml",
+    ".github/workflows/yougile-mcp-readonly-probe.yml",
     ".github/workflows/yougile-readonly-test.yml",
     ".gitignore",
     "DISCLAIMER.md",
