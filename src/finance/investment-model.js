@@ -329,6 +329,7 @@ export function calculateHospitalityProjectModel({
   const targetDscr = financing.targetDscr ?? 1;
   if (!finiteNumber(annualRate) || annualRate < 0) errors.push({ path: "financing.annualInterestRate", code: "non_negative_rate_required" });
   if (!finiteNumber(targetDscr) || targetDscr <= 0) errors.push({ path: "financing.targetDscr", code: "positive_dscr_required" });
+  if (errors.length) return { status: "invalid", errors, warnings, operatingModel: base };
   const debtPeriods = [];
   let openingDebt = financing.openingBalance ?? 0;
   if (!finiteNumber(openingDebt) || openingDebt < 0) errors.push({ path: "financing.openingBalance", code: "non_negative_balance_required" });
