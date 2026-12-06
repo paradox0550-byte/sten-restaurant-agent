@@ -20,7 +20,7 @@ The separate `calculateRestaurantPnl` contract requires a consistent scope, peri
 
 - NPV discounts dated unlevered FCFF at the supplied project discount rate; cash flow dates default to period end and can be overridden explicitly.
 - XIRR uses dated project cash flows and reports unavailable if a valid root cannot be bracketed.
-- Cumulative cash flow and interpolated payback are returned.
+- Cumulative cash flow, simple payback and discounted payback are returned. Potential multiple IRR roots are surfaced as a warning when cash-flow signs change more than once.
 - Debt drawdowns and repayments are kept outside project FCFF. Loan proceeds and debt service must not be added to unlevered project cash flow.
 
 ## Debt schedule
