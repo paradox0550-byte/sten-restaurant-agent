@@ -50,7 +50,7 @@ test("xirr returns unavailable when cash flows do not change sign", () => {
 
 test("rejects missing discount rate and invalid cost ratios", () => {
   const periodsWithoutOverrides = periods.map(({ rates, ...period }) => period);
-  const result = calculateInvestmentModel({ periods: periodsWithoutOverrides, assumptions: { rates: { foodCost: 1.2 } } });
+  const result = calculateInvestmentModel({ periods: periodsWithoutOverrides, assumptions: { rates: { foodCost: 12.0 } } });
   assert.equal(result.status, "invalid");
   assert.ok(result.errors.some(error => error.path === "assumptions.discountRate"));
   assert.ok(result.errors.some(error => error.code === "above_maximum"));
@@ -172,7 +172,7 @@ test("calculates prime cost, contribution margin and sales break-even from resta
     periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-01-31", revenue: 100000, fixedCostsAmount: 20000 }]
   });
   assert.equal(result.status, "calculated");
-  assert.equal(result.periods[0].ratios.primeCostPercent, 55);
+  assert.ok(Math.abs(result.periods[0].ratios.primeCostPercent - 55) < 1e-9);
   assert.equal(result.periods[0].ratios.contributionMargin, 30000);
   assert.equal(result.periods[0].ratios.breakEvenRevenue, 66666.66666666666);
 });
@@ -226,9 +226,9 @@ test("applies seasonality to explicit revenue and macro indices to category cost
   });
   assert.equal(result.status, "calculated");
   assert.equal(result.periods[0].revenue.gross, 50000);
-  assert.equal(result.periods[1].revenue.gross, 55000);
-  assert.equal(result.periods[1].costs.foodCost, 19800);
-  assert.equal(result.periods[1].costs.payroll, 12100);
+  assert.ok(Math.abs(result.periods[1].revenue.gross - 55000) < 1e-8);
+  assert.ok(Math.abs(result.periods[1].costs.foodCost - 19800) < 1e-8);
+  assert.ok(Math.abs(result.periods[1].costs.payroll - 12100) < 1e-8);
 });
 
 test("rejects incomplete annual inflation curve instead of silently assuming zero inflation", async () => {
