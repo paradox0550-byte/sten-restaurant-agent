@@ -76,3 +76,42 @@ test("keeps unavailable metrics explicit when investment has no positive returns
   assert.equal(result.metrics.irr.status, "unavailable");
   assert.equal(result.metrics.payback.status, "not_reached");
 });
+
+
+test("ApresSki-style model applies quarterly seasonality, cumulative macro inflation and recognition ramp", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.12, vatRate: 0.2, profitTaxRate: 0.2, rates: { foodCost: 0.25, payroll: 0.32, undistributed: 0.073, fixed: 0 } },
+    seasonality: { "1": 0.5, "2": 1.2 },
+    macro: { baseYear: 2026, inflationByYear: { "2027": 0.1 }, recognitionByYear: { "2026": 1, "2027": 1.1 } },
+    periods: [
+      { id: "q1", startDate: "2026-01-01", endDate: "2026-03-31", bar: { checks: 100, averageCheck: 1000 }, takeaway: { checks: 0, averageCheck: 0 }, rates: { foodCost: 0.25, payroll: 0.32, undistributed: 0.073, fixed: 0 } },
+      { id: "q2", startDate: "2027-04-01", endDate: "2027-06-30", bar: { checks: 100, averageCheck: 1000 }, takeaway: { checks: 0, averageCheck: 0 }, rates: { foodCost: 0.25, payroll: 0.32, undistributed: 0.073, fixed: 0 } }
+    ],
+    capexItems: [{ periodId: "q1", category: "construction", amount: 500000 }, { periodId: "q2", category: "equipment", amount: 250000 }],
+    financing: { annualInterestRate: 0.11, targetDscr: 1.2, drawdowns: [{ periodId: "q1", amount: 300000 }] }
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.model, "hospitality_project_model");
+  assert.equal(result.periods[0].revenue.bar, 50000);
+  assert.equal(result.periods[1].revenue.bar, 132000);
+  assert.equal(result.capex.total, 750000);
+  assert.equal(result.capex.byCategory.construction, 500000);
+  assert.equal(result.debt.totalDrawn, 300000);
+  assert.ok(result.debt.periods[0].interestAccrued > 0);
+  assert.ok(result.debt.periods[0].closingDebt >= 0);
+  assert.ok(result.periods[0].debt.dscr === null || result.periods[0].debt.dscr >= 0);
+});
+
+test("rejects CAPEX scheduled to an unknown period and invalid debt assumptions", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100 }],
+    assumptions: { discountRate: 0.1 },
+    capexItems: [{ periodId: "missing", category: "build", amount: 100 }],
+    financing: { annualInterestRate: -0.1, targetDscr: 0 }
+  });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(x => x.code === "unknown_period_id"));
+  assert.ok(result.errors.some(x => x.path === "financing.annualInterestRate"));
+});
