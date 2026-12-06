@@ -34,8 +34,8 @@ const FIELD_DEFS = [
   ["financing.gracePeriods","Сколько периодов льготного периода по основному долгу?","nonNegativeInteger"],
   ["scenario.upsideRevenueChange","На сколько процентов в оптимистичном сценарии выручка выше базового плана? Укажите обоснованный диапазон или 0.","percent"],
   ["scenario.downsideRevenueChange","На сколько процентов в стрессовом сценарии выручка ниже базового плана? Укажите обоснованный диапазон или 0.","percent"],
-  ["scenario.upsideFoodCostChange","На сколько процентных пунктов меняется Food Cost в оптимистичном сценарии? Укажите значение или 0.","percent"],
-  ["scenario.downsideFoodCostChange","На сколько процентных пунктов увеличивается Food Cost в стрессовом сценарии? Укажите значение или 0.","percent"]
+  ["scenario.upsideFoodCostChange","На сколько процентных пунктов меняется Food Cost в оптимистичном сценарии? Укажите значение или 0.","signedPercent"],
+  ["scenario.downsideFoodCostChange","На сколько процентных пунктов увеличивается Food Cost в стрессовом сценарии? Укажите значение или 0.","signedPercent"]
 ];
 
 const get = (obj, path) => path.split(".").reduce((v,k)=>v?.[k],obj);
@@ -54,6 +54,7 @@ function validateValue(type,value) {
   if(type==="repaymentType") return ["annuity","straight_line","bullet","dscr_sculpted"].includes(value) ? null : "Допустимо: annuity, straight_line, bullet, dscr_sculpted.";
   if(type==="capacity") return typeof value==="object" && Number.isFinite(value.value) && value.value>0 && typeof value.unit==="string" && value.unit.trim() ? null : "Укажите объект { value: число, unit: единица }.";
   if(type==="percent") { const n=asNumber(value); return Number.isFinite(n) && n>=0 && n<=100 ? null : "Укажите процент от 0 до 100."; }
+  if(type==="signedPercent") { const n=asNumber(value); return Number.isFinite(n) && n>=-100 && n<=100 ? null : "Укажите процент от -100 до 100."; }
   if(type==="positiveInteger") { const n=asNumber(value); return Number.isInteger(n)&&n>0 ? null : "Нужно положительное целое число."; }
   if(type==="nonNegativeInteger") { const n=asNumber(value); return Number.isInteger(n)&&n>=0 ? null : "Нужно целое число не меньше нуля."; }
   if(type==="positiveNumber") { const n=asNumber(value); return Number.isFinite(n)&&n>0 ? null : "Нужно число больше нуля."; }
@@ -61,7 +62,7 @@ function validateValue(type,value) {
   return "Неизвестный тип поля.";
 }
 function normalizeValue(type,value) {
-  if(["percent","positiveInteger","nonNegativeInteger","positiveNumber","nonNegativeNumber"].includes(type)) {
+  if(["percent","signedPercent","positiveInteger","nonNegativeInteger","positiveNumber","nonNegativeNumber"].includes(type)) {
     const n=asNumber(value); return type==="percent" ? n/100 : n;
   }
   return value;
