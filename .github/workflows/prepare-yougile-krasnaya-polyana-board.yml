@@ -1,4 +1,4 @@
-name: Prepare YouGile board approval — Krasnaya Polyana
+name: Prepare YouGile restaurant boards — Krasnaya Polyana
 on:
   workflow_dispatch:
 permissions:
@@ -8,25 +8,53 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Prepare board plan through DUMRAUF MCP
+      - name: Inspect existing boards and prepare missing restaurant boards
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
         run: |
           set +x
           set -euo pipefail
           BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          PROJECT_ID="6e89b413-c4b1-4526-bc2a-09592c57745b"
           test -n "$DUMRAUF_API_TOKEN"
+
+          BOARDS="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$BOARDS" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            "$BASE_URL/v1/yougile/boards")"
+          echo "YouGile boards HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.boards | type == "array"' "$BOARDS" >/dev/null
+
+          echo "Existing boards in target project:"
+          jq -r --arg pid "$PROJECT_ID" '.boards[] | select(.projectId == $pid) | "• " + .title + " [" + .id + "]"' "$BOARDS"
+
+          OPS="$(jq -c --arg pid "$PROJECT_ID" '
+            [
+              ["ФАРШ — Управление и контроль", "Азиатский квартал — Управление и контроль"][]
+              as $title
+              | select((.boards // []) | all(.[]; .projectId != $pid or .title != $title))
+              | {type:"board.create",data:{title:$title,projectId:$pid}}
+            ]' "$BOARDS")"
+
+          if [ "$OPS" = "[]" ]; then
+            echo "Both restaurant boards already exist in the target project; no creation plan needed."
+            exit 0
+          fi
+
+          PAYLOAD="$(jq -cn --argjson operations "$OPS" '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"yougile_prepare_structure",arguments:{operations:$operations}}}')"
           PREPARED="$(mktemp)"
           STATUS="$(curl --silent --show-error --output "$PREPARED" --write-out '%{http_code}' \
             --connect-timeout 10 --max-time 30 \
             --request POST \
             --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
             --header "Content-Type: application/json" \
-            --data '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"yougile_prepare_structure","arguments":{"operations":[{"type":"board.create","data":{"title":"Азиатский квартал — Управление и контроль","projectId":"6e89b413-c4b1-4526-bc2a-09592c57745b"}}]}}}' \
+            --data "$PAYLOAD" \
             "$BASE_URL/mcp")"
           echo "MCP prepare_structure HTTP status: $STATUS"
           test "$STATUS" = "200"
           RESULT="$(jq -r '.result.content[0].text | fromjson' "$PREPARED")"
           echo "$RESULT" | jq -e '.confirmationRequired == true and .execution == "not_executed" and (.approvalId | type == "string") and (.fingerprint | type == "string")' >/dev/null
-          echo "APPROVAL PLAN (board not created):"
+          echo "APPROVAL PLAN (no boards created yet):"
           echo "$RESULT" | jq '{status, confirmationRequired, execution, approvalId, fingerprint, expiresAt, operations, nextStep}'
