@@ -7,7 +7,7 @@ version: 1.1.0
 
 1. Confirm establishment, legal entity, department, currency, tax basis, period and source system.
 2. Identify actual / plan / forecast and reconcile source totals.
-3. Validate account mapping, units, VAT treatment, sign convention and formula definitions before calculating.
+3. Validate account mapping, supported P&L category taxonomy, ISO currency, period, VAT treatment, sign convention and formula definitions before calculating.
 4. Separate revenue, discounts, refunds, taxes, COGS, labor, controllable and non-controllable expenses, CAPEX, working capital and financing items.
 5. For a restaurant / hospitality financial model or feasibility study, use the single deterministic calculation core:
    - Use `calculateHospitalityProjectModel` from the same canonical module when seasonality, macro assumptions, category CAPEX schedules or debt service are present. It delegates operating and unlevered valuation to `calculateInvestmentModel`; it is not a second engine.
