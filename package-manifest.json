@@ -151,7 +151,10 @@
     "yougile_mcp_streamable_http_tools",
     "yougile_read_only_task_verification_tools",
     "marketing_report_file_literacy_yandex_metrica_direct_ga4_google_ads_search_console",
-    "marketing_report_quality_validation_period_comparison_and_attribution_guards"
+    "marketing_report_quality_validation_period_comparison_and_attribution_guards",
+    "iiko_olap_finance_import_profiles",
+    "source_aware_iiko_olap_row_normalization",
+    "iiko_olap_import_profile_tests"
   ],
   "not_claimed": [
     "automated_compliance_certification",
