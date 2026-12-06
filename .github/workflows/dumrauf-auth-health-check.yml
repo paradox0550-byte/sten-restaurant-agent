@@ -1,4 +1,4 @@
-name: DUMRAUF API authenticated health check
+name: DUMRAUF API authenticated integration check
 
 on:
   workflow_dispatch:
@@ -16,9 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  health:
+  integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: Validate required secrets
         env:
@@ -31,21 +31,65 @@ jobs:
           }
           echo "Required API token secret is present."
 
-      - name: Call authenticated health endpoint
+      - name: Check API and PostgreSQL
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
         run: |
           set +x
           set -euo pipefail
-          URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/v1/health"
-          STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          RESPONSE="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$RESPONSE" --write-out '%{http_code}' \
             --connect-timeout 10 --max-time 30 \
             --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
             --header "Accept: application/json" \
-            "$URL")"
-          echo "HTTP status: $STATUS"
-          case "$STATUS" in
-            2??) echo "Authenticated health check passed." ;;
-            401|403) echo "::error::Authentication rejected (HTTP $STATUS)." ; exit 1 ;;
-            *) echo "::error::Health endpoint returned HTTP $STATUS." ; exit 1 ;;
-          esac
+            "$BASE_URL/v1/health")"
+          echo "Health HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.status == "ok" and .database != null' "$RESPONSE" >/dev/null
+          echo "API authorization and PostgreSQL query passed."
+
+      - name: Run real core analysis request
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          RESPONSE="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$RESPONSE" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 45 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --header "Accept: application/json" \
+            --data '{"query":"Проведи тестовый экспресс-анализ ресторана. Перечисли, каких фактических данных не хватает для достоверного управленческого вывода, какие показатели следует запросить и какие риски нельзя подтвердить без данных. Не выдумывай цифры.","profile":{"business_type":"restaurant"}}' \
+            "$BASE_URL/v1/core/analyze")"
+          echo "Core analysis HTTP status: $STATUS"
+          if [ "$STATUS" != "200" ]; then
+            echo "::error::Core analysis request failed."
+            jq -c '{error, message}' "$RESPONSE" 2>/dev/null || true
+            exit 1
+          fi
+          jq -e '.analysis != null and (.status | type == "string")' "$RESPONSE" >/dev/null
+          echo "Core analysis returned a valid analysis payload."
+          echo "Analysis status: $(jq -r '.status' "$RESPONSE")"
+          echo "Readiness: $(jq -r '.analysis.readiness // "not supplied"' "$RESPONSE")"
+
+      - name: Verify core.analysis audit event in PostgreSQL
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          RESPONSE="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$RESPONSE" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Accept: application/json" \
+            "$BASE_URL/v1/audit?limit=20")"
+          echo "Audit HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          jq -e '.events | type == "array" and any(.[]; .type == "core.analysis")' "$RESPONSE" >/dev/null
+          echo "Verified: core.analysis event is present in PostgreSQL audit log."
