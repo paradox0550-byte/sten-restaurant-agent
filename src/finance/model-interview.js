@@ -223,7 +223,8 @@ export function registerFinancialModelInterviewTools({registry,sessionStore}={})
     throw new Error("registry and tenant-scoped sessionStore.get/set are required");
   }
   const load=async(tenantId,sessionId)=>{
-    const state=await sessionStore.get({tenantId,namespace:"financial_model_interview",key:sessionId});
+    const stored=await sessionStore.get({tenantId,namespace:"financial_model_interview",key:sessionId});
+    const state=stored?.status==="found" ? stored.value : stored?.value?.tenantId ? stored.value : null;
     if(!state) throw new Error("Financial model interview session not found.");
     if(state.tenantId!==tenantId) throw new Error("Tenant boundary violation.");
     return state;
