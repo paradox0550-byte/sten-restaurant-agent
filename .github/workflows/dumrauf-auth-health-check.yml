@@ -203,6 +203,7 @@ jobs:
             "$BASE_URL/mcp")"
           echo "MCP list_tasks HTTP status: $STATUS"
           test "$STATUS" = "200"
-          jq -e '.result.content[0].text != null and .result.isError == false' "$TASKS" >/dev/null
-          echo "Task read tool executed successfully."
-          echo "Task response received; contents are not printed to avoid exposing task data in CI logs."
+          jq -e '.result.isError == false and (.result.content[0].text | fromjson | .tasks | type == "array")' "$TASKS" >/dev/null
+          echo "Task read tool returned a valid tasks array."
+          echo "Tasks returned: $(jq -r '.result.content[0].text | fromjson | .tasks | length' "$TASKS")"
+          echo "Task contents are not printed to avoid exposing task data in CI logs."
