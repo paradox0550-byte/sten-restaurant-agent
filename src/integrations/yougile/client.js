@@ -10,11 +10,32 @@ export function createYouGileClient({ apiKey, baseUrl = DEFAULT_BASE_URL, fetchI
   async function request(path, { method = "GET", query, body, signal } = {}) {
     const url = new URL(base + "/" + path.replace(/^\/+/, ""));
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
-    const response = await fetchImpl(url, { method, headers: { Authorization: "Bearer " + token, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal });
-    const raw = await response.text(); let data = null;
-    if (raw) { try { data = JSON.parse(raw); } catch { data = { raw }; } }
-    if (!response.ok) throw new YouGileApiError(data?.error ?? data?.message ?? "YouGile API request failed (" + response.status + ")", { status: response.status, details: data });
-    return data;
+    const init = { method, headers: { Authorization: "Bearer " + token, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal };
+    // YouGile documents idempotencyKey for board creation. Retry only writes carrying
+    // that key, so a transient network failure cannot create duplicate boards.
+    const retrySafe = method === "POST" && typeof body?.idempotencyKey === "string" && body.idempotencyKey.length > 0;
+    const maxAttempts = retrySafe ? 3 : 1;
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const response = await fetchImpl(url, init);
+        const raw = await response.text(); let data = null;
+        if (raw) { try { data = JSON.parse(raw); } catch { data = { raw }; } }
+        if (!response.ok) {
+          const error = new YouGileApiError(data?.error ?? data?.message ?? "YouGile API request failed (" + response.status + ")", { status: response.status, details: data });
+          if (!(retrySafe && attempt < maxAttempts && response.status >= 500)) throw error;
+          lastError = error;
+        } else {
+          return data;
+        }
+      } catch (error) {
+        if (error instanceof YouGileApiError && !(retrySafe && attempt < maxAttempts && error.status >= 500)) throw error;
+        if (!retrySafe || attempt === maxAttempts) throw error;
+        lastError = error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250 * attempt));
+    }
+    throw lastError ?? new Error("YouGile request failed after retries");
   }
   async function listAll(path, query = {}, { pageSize = 100, maxPages = 20, signal } = {}) {
     const items = [];
