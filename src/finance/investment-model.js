@@ -514,7 +514,7 @@ export function calculateHospitalityProjectModel({
     periods: base.periods.map((p, i) => ({ ...p, sourcePeriod: preparedPeriods[i].sourcePeriod, debt: debtPeriods[i] })),
     capex: { total: totalCapex, byCategory: capexByCategory, scheduled: hasScheduledCapex },
     debt: {
-      periods: debtPeriods, coverage: debtCoverage, totalDrawn: totalDebtDrawn, totalInterestAccrued, totalInterestPaid,
+      periods: debtPeriods, coverage: debtCoverage, llcr, plcr, totalDrawn: totalDebtDrawn, totalInterestAccrued, totalInterestPaid,
       totalPrincipalPaid: totalPrincipal, closingBalance: terminalDebt, totalDebtServiceShortfall, terminalInterestArrears,
       minimumDscr: minDscr === Infinity ? null : minDscr,
       targetDscr
