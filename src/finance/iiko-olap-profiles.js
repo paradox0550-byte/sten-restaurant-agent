@@ -231,11 +231,20 @@ export function normalizeIikoOlapExport({ profileId, rows = [], headers, source 
     };
     const qty = measures.quantity?.value;
     const price = measures.unitPrice?.value;
-    const total = measures.lineTotal?.value;
-    if (profileId === "incoming_invoices" && [qty, price, total].every(Number.isFinite)) {
-      const expected = qty * price;
-      if (Math.abs(expected - total) > tolerance) {
-        warnings.push({ rowNumber: index + 1, reason: "invoice_line_total_mismatch", expected, actual: total, tolerance });
+    const lineTotal = measures.lineTotal?.value;
+    if (profileId === "cost_prices" && [qty, measures.purchasePrice?.value, lineTotal].every(Number.isFinite)) {
+      const expected = qty * measures.purchasePrice.value;
+      if (Math.abs(expected - lineTotal) > tolerance) {
+        warnings.push({ rowNumber: index + 1, reason: "purchase_line_total_mismatch", expected, actual: lineTotal, tolerance });
+      }
+    }
+    const documentTotal = measures.documentTotal?.value;
+    const vat = measures.vat?.value;
+    const netAmount = measures.netAmount?.value;
+    if (profileId === "incoming_invoices" && [documentTotal, vat, netAmount].every(Number.isFinite)) {
+      const expected = netAmount + vat;
+      if (Math.abs(expected - documentTotal) > tolerance) {
+        warnings.push({ rowNumber: index + 1, reason: "invoice_tax_total_mismatch", expected, actual: documentTotal, tolerance });
       }
     }
     output.push(record);
