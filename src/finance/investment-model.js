@@ -137,7 +137,7 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     const grossRevenue = revenueBase === null ? null : revenueBase * recognition * inflation;
     const revenueNet = grossRevenue === null ? null : (source.revenueIncludesVat === true ? grossRevenue / (1 + vatRate) : grossRevenue);
 
-    const rate = (key, fallback = 0) => requiredNumber(rates[key] ?? fallback, path + ".rates." + key, errors, { min: 0, max: 1 });
+    const rate = (key, fallback = 0) => requiredNumber(rates[key] ?? fallback, path + ".rates." + key, errors, { min: 0, max: 10 });
     const foodCostRate = rate("foodCost");
     const payrollRate = rate("payroll");
     const undistributedRate = rate("undistributed");
@@ -329,7 +329,7 @@ export function calculateHospitalityProjectModel({
     const recognition = factorFor(macro.recognitionByYear, String(year), 1, `macro.recognitionByYear.${year}`);
     const costIndices = macro.costIndexByCategoryByYear?.[String(year)] ?? {};
     const allowedCostCategories = ["foodCost", "payroll", "undistributed", "fixed", "otherVariableCosts"];
-    const indexedRates = { ...(period.rates ?? {}) };
+    const indexedRates = { ...(assumptions.rates ?? {}), ...(period.rates ?? {}) };
     for (const category of allowedCostCategories) {
       const index = factorFor(costIndices, category, 1, `macro.costIndexByCategoryByYear.${year}.${category}`);
       if (indexedRates[category] !== undefined) indexedRates[category] *= index;
