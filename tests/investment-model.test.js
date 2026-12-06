@@ -241,3 +241,39 @@ test("rejects incomplete annual inflation curve instead of silently assuming zer
   assert.equal(result.status, "invalid");
   assert.ok(result.errors.some(x => x.path === "macro.inflationByYear.2027"));
 });
+
+
+test("calculates discounted payback and flags possible multiple IRR roots", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.2, profitTaxRate: 0 },
+    periods: [
+      { id: "invest", startDate: "2026-01-01", endDate: "2026-01-01", revenue: 0, capex: 100 },
+      { id: "return", startDate: "2027-01-01", endDate: "2027-01-01", revenue: 130 },
+      { id: "reinvest", startDate: "2028-01-01", endDate: "2028-01-01", revenue: 0, capex: 80 },
+      { id: "last", startDate: "2029-01-01", endDate: "2029-01-01", revenue: 100 }
+    ]
+  });
+  assert.equal(result.status, "calculated");
+  assert.equal(result.metrics.discountedPayback.status, "not_reached");
+  assert.ok(result.warnings.some(x => x.code === "multiple_irr_roots_possible"));
+});
+
+test("annuity debt service recalculates against outstanding principal and pays down the loan", async () => {
+  const { calculateHospitalityProjectModel } = await import("../src/finance/investment-model.js");
+  const result = calculateHospitalityProjectModel({
+    assumptions: { discountRate: 0.1, profitTaxRate: 0, rates: { foodCost: 0, payroll: 0, undistributed: 0, fixed: 0 } },
+    periods: [
+      { id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100000 },
+      { id: "p2", startDate: "2026-04-01", endDate: "2026-06-30", revenue: 100000 },
+      { id: "p3", startDate: "2026-07-01", endDate: "2026-09-30", revenue: 100000 }
+    ],
+    financing: {
+      annualInterestRate: 0.08, targetDscr: 1.2, repaymentType: "annuity",
+      drawdowns: [{ periodId: "p1", amount: 30000 }]
+    }
+  });
+  assert.equal(result.status, "calculated");
+  assert.ok(result.debt.periods.every(p => p.principalPaid >= 0));
+  assert.ok(result.debt.periods[0].closingDebt < 30000);
+  assert.ok(result.debt.periods[2].closingDebt < result.debt.periods[0].closingDebt);
+});
