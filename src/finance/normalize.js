@@ -31,7 +31,7 @@ const clean = value => String(value ?? "")
   .trim()
   .toLocaleLowerCase("ru-RU")
   .replace(/ё/g, "е")
-  .replace(/\\s+/g, " ");
+  .replace(/\s+/g, " ");
 
 function readField(row, field, fallback) {
   const key = field ?? fallback;
@@ -53,10 +53,10 @@ export function parseFinanceAmount(value, { decimalSeparator, groupSeparator } =
   }
 
   let text = value.normalize("NFKC").trim();
-  const isParenthesesNegative = /^\\(.*\\)$/.test(text);
+  const isParenthesesNegative = /^\(.*\)$/.test(text);
   if (isParenthesesNegative) text = text.slice(1, -1).trim();
-  text = text.replace(/[₽€$£]/g, "").replace(/\\s/g, "");
-  text = text.replace(/^(RUB|USD|EUR|GBP)\\b/i, "").replace(/\\b(RUB|USD|EUR|GBP)$/i, "");
+  text = text.replace(/[₽€$£]/g, "").replace(/\s/g, "");
+  text = text.replace(/^(RUB|USD|EUR|GBP)\b/i, "").replace(/\b(RUB|USD|EUR|GBP)$/i, "");
 
   const explicitSeparators = decimalSeparator !== undefined || groupSeparator !== undefined;
   if (explicitSeparators && (!decimalSeparator || !groupSeparator || decimalSeparator === groupSeparator)) {
@@ -64,8 +64,8 @@ export function parseFinanceAmount(value, { decimalSeparator, groupSeparator } =
   }
 
   if (explicitSeparators) {
-    const escapedGroup = groupSeparator.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
-    const escapedDecimal = decimalSeparator.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    const escapedGroup = groupSeparator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escapedDecimal = decimalSeparator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (groupSeparator && text.includes(groupSeparator)) {
       text = text.replace(new RegExp(escapedGroup, "g"), "");
     }
@@ -100,7 +100,7 @@ export function parseFinanceAmount(value, { decimalSeparator, groupSeparator } =
     }
   }
 
-  if (!/^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)$/.test(text)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) {
     return { status: "invalid", reason: "invalid_numeric_format" };
   }
   let parsed = Number(text);
@@ -134,9 +134,9 @@ function applySignConvention(amount, category, convention) {
 
 function validPeriod(value) {
   return typeof value === "string" && (
-    /^\\d{4}$/.test(value) ||
-    /^\\d{4}-(0[1-9]|1[0-2])$/.test(value) ||
-    /^\\d{4}-Q[1-4]$/i.test(value)
+    /^\d{4}$/.test(value) ||
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ||
+    /^\d{4}-Q[1-4]$/i.test(value)
   );
 }
 
