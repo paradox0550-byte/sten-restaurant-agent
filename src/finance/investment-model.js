@@ -183,13 +183,13 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
         primeCost: finite(foodCost) && finite(payroll) ? foodCost + payroll : null,
         primeCostPercent: finite(foodCost) && finite(payroll) ? pct(foodCost + payroll, revenueNet) : null,
         ebitdaMargin: finite(ebitda) ? pct(ebitda, revenueNet) : null,
-        contributionMargin: [revenueNet, foodCost, payroll, undistributed, otherVariableCosts].every(finite)
-          ? revenueNet - foodCost - payroll - undistributed - otherVariableCosts : null,
-        contributionMarginPercent: [revenueNet, foodCost, payroll, undistributed, otherVariableCosts].every(finite)
-          ? pct(revenueNet - foodCost - payroll - undistributed - otherVariableCosts, revenueNet) : null,
-        breakEvenRevenue: [fixed, revenueNet, foodCost, payroll, undistributed, otherVariableCosts].every(finite) &&
-          revenueNet > 0 && (1 - (foodCost + payroll + undistributed + otherVariableCosts) / revenueNet) > 0
-          ? fixed / (1 - (foodCost + payroll + undistributed + otherVariableCosts) / revenueNet) : null
+        contributionMargin: [revenueNet, foodCost, payroll, undistributed, otherVariableCosts, fixedRateCost].every(finite)
+          ? revenueNet - foodCost - payroll - undistributed - otherVariableCosts - fixedRateCost : null,
+        contributionMarginPercent: [revenueNet, foodCost, payroll, undistributed, otherVariableCosts, fixedRateCost].every(finite)
+          ? pct(revenueNet - foodCost - payroll - undistributed - otherVariableCosts - fixedRateCost, revenueNet) : null,
+        breakEvenRevenue: [fixedCostsAmount, revenueNet, foodCost, payroll, undistributed, otherVariableCosts, fixedRateCost].every(finite) &&
+          revenueNet > 0 && (1 - (foodCost + payroll + undistributed + otherVariableCosts + fixedRateCost) / revenueNet) > 0
+          ? fixedCostsAmount / (1 - (foodCost + payroll + undistributed + otherVariableCosts + fixedRateCost) / revenueNet) : null
       }
     });
   });
