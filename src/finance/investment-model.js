@@ -471,11 +471,25 @@ export function calculateHospitalityProjectModel({
   const minDscr = validDscr.reduce((min, p) => Math.min(min, p.dscr), Infinity);
   const averageDscr = validDscr.length ? validDscr.reduce((n, p) => n + p.dscr, 0) / validDscr.length : null;
   const debtDiscountRate = annualRate;
-  const loanLifeFlows = debtPeriods.map((p, i) => ({ date: base.periods[i].endDate, amount: p.cfads }));
-  const loanLifePv = loanLifeFlows.reduce((n, flow) => n + flow.amount / ((1 + debtDiscountRate) ** ((flow.date - base.periods[0].startDate) / 31536000000)), 0);
-  const projectLifePv = loanLifePv;
-  const llcr = terminalDebt > 0 ? loanLifePv / terminalDebt : null;
-  const plcr = terminalDebt > 0 ? projectLifePv / terminalDebt : null;
+  const maturityId = financing.maturityPeriodId == null ? base.periods.at(-1).id : String(financing.maturityPeriodId);
+  const maturityIndex = base.periods.findIndex(p => String(p.id) === maturityId);
+  if (maturityIndex < 0) errors.push({ path: "financing.maturityPeriodId", code: "unknown_period_id", value: maturityId });
+  const debtCoverage = debtPeriods.map((period, index) => {
+    const denominator = period.openingDebt + period.drawdown;
+    const pvToMaturity = debtPeriods.slice(index, maturityIndex + 1).reduce((n, future, offset) => {
+      const date = base.periods[index + offset].endDate;
+      const origin = base.periods[index].endDate;
+      return n + future.cfads / ((1 + debtDiscountRate) ** (Math.max(0, date - origin) / 31536000000));
+    }, 0);
+    const pvProjectLife = debtPeriods.slice(index).reduce((n, future, offset) => {
+      const date = base.periods[index + offset].endDate;
+      const origin = base.periods[index].endDate;
+      return n + future.cfads / ((1 + debtDiscountRate) ** (Math.max(0, date - origin) / 31536000000));
+    }, 0);
+    return { periodId: period.periodId, llcr: denominator > 0 ? pvToMaturity / denominator : null, plcr: denominator > 0 ? pvProjectLife / denominator : null };
+  });
+  const llcr = debtCoverage[0]?.llcr ?? null;
+  const plcr = debtCoverage[0]?.plcr ?? null;
   if (terminalDebt > 0.01) warnings.push({ code: "debt_not_fully_repaid", closingBalance: terminalDebt });
   if (totalDebtServiceShortfall > 0.01) warnings.push({ code: "debt_service_shortfall", totalShortfall: totalDebtServiceShortfall });
   if (minDscr !== Infinity && minDscr < targetDscr - 1e-8) warnings.push({ code: "dscr_below_target", minimumDscr: minDscr, targetDscr });
@@ -483,11 +497,11 @@ export function calculateHospitalityProjectModel({
     ...base,
     model: "hospitality_project_model",
     modelFeatures: ["seasonality", "macro_inflation", "recognition_ramp", "category_capex_schedule", "debt_drawdown", "interest", "principal_amortization", "dscr"],
-    assumptions: { ...base.assumptions, macro, seasonality, financing: { annualInterestRate: annualRate, targetDscr, openingBalance: financing.openingBalance ?? 0, repaymentType, gracePeriods, dayCountBasis, capitalizeUnpaidInterest: financing.capitalizeUnpaidInterest === true } },
+    assumptions: { ...base.assumptions, macro, seasonality, financing: { annualInterestRate: annualRate, targetDscr, openingBalance: financing.openingBalance ?? 0, repaymentType, gracePeriods, dayCountBasis, capitalizeUnpaidInterest: financing.capitalizeUnpaidInterest === true, maturityPeriodId: maturityId } },
     periods: base.periods.map((p, i) => ({ ...p, sourcePeriod: preparedPeriods[i].sourcePeriod, debt: debtPeriods[i] })),
     capex: { total: totalCapex, byCategory: capexByCategory, scheduled: hasScheduledCapex },
     debt: {
-      periods: debtPeriods, totalDrawn: totalDebtDrawn, totalInterestAccrued, totalInterestPaid,
+      periods: debtPeriods, coverage: debtCoverage, totalDrawn: totalDebtDrawn, totalInterestAccrued, totalInterestPaid,
       totalPrincipalPaid: totalPrincipal, closingBalance: terminalDebt, totalDebtServiceShortfall, terminalInterestArrears,
       minimumDscr: minDscr === Infinity ? null : minDscr,
       targetDscr
