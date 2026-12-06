@@ -37,14 +37,6 @@ export const IIKO_OLAP_PROFILES = Object.freeze({
     title: "Себестоимость и закупочные цены",
     sourceType: "iiko_olap_cost_prices",
     dimensions: [
-      field("period", ["Дата", "Период", "Date", "Period"]),
-      field("product", ["Номенклатура", "Продукт", "Товар", "Блюдо", "Product"], { required: true }),
-      field("sku", ["Артикул", "Код", "Код товара", "SKU"]),
-      field("category", ["Категория", "Группа", "Группа номенклатуры", "Category"]),
-      field("supplier", ["Поставщик", "Контрагент", "Supplier"]),
-      field("unit", ["Ед. изм.", "Единица измерения", "Ед изм", "Unit"])
-    ],
-    dimensions: [
       field("period", ["Дата и время", "Дата", "Период", "Date", "Period"]),
       field("product", ["Товар", "Номенклатура", "Продукт", "Product"], { required: true }),
       field("sku", ["Артикул", "Код", "Код товара", "SKU"]),
@@ -150,13 +142,16 @@ function classifyRow(row, resolved, profile) {
   const explicit = row["Тип строки"] ?? row["Тип"] ?? row["Row type"];
   if (explicit && /итог|total|subtotal|промежуточ/i.test(String(explicit))) return "subtotal";
   if (explicit && /детал|detail|позици/i.test(String(explicit))) return "detail";
-  const totalLabels = new Set(["итого", "всего", "общий итог", "total", "grand total", "subtotal"]);
-  if (Object.values(row).some(value => value != null && totalLabels.has(norm(value)))) return "total";
-  const hasDimension = profileHasDimensionValue(row, resolved);
+  const values = Object.values(row).filter(value => value != null).map(norm);
+  if (values.some(value => /(?:^|\\s)(?:итого|всего|total|subtotal)$/.test(value) || ["общий итог", "grand total"].includes(value))) return "total";
+  const hasDimension = profileHasDimensionValue(row, resolved, profile);
   return hasDimension ? "detail" : "summary_candidate";
 }
-function profileHasDimensionValue(row, resolved) {
-  return Object.entries(resolved).some(([key, source]) => !["actual", "plan", "quantity", "workedHours", "scheduledHours", "overtimeHours", "purchasePrice", "previousPrice", "costPrice", "unitPrice", "lineTotal", "vat", "grossSales", "discount", "refund", "netSales", "payrollAmount"].includes(key) && row[source] != null && String(row[source]).trim() !== "");
+function profileHasDimensionValue(row, resolved, profile) {
+  return profile.dimensions.some(spec => {
+    const source = resolved[spec.key];
+    return source && row[source] != null && String(row[source]).trim() !== "";
+  });
 }
 
 /**
@@ -173,6 +168,8 @@ export function normalizeIikoOlapExport({ profileId, rows = [], headers, source 
   const output = [];
   const rejected = [];
   const warnings = [];
+  const carryForward = new Set(profileId === "cost_prices" ? ["product", "sku"] : profileId === "sales_revenue" ? ["department", "category"] : []);
+  const carried = {};
   rows.forEach((raw, index) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       rejected.push({ rowNumber: index + 1, reason: "row_must_be_object" });
@@ -184,9 +181,13 @@ export function normalizeIikoOlapExport({ profileId, rows = [], headers, source 
     const errors = [];
     for (const spec of profile.dimensions) {
       const column = resolved[spec.key];
-      const value = column ? raw[column] : undefined;
-      if (spec.required && (value == null || String(value).trim() === "")) errors.push({ field: spec.key, reason: "required_value_missing" });
-      if (value != null && String(value).trim() !== "") dimensions[spec.key] = value;
+      let value = column ? raw[column] : undefined;
+      if ((value == null || String(value).trim() === "") && rowType === "detail" && carryForward.has(spec.key)) value = carried[spec.key];
+      if (spec.required && rowType === "detail" && (value == null || String(value).trim() === "")) errors.push({ field: spec.key, reason: "required_value_missing" });
+      if (value != null && String(value).trim() !== "") {
+        dimensions[spec.key] = value;
+        if (rowType === "detail" && carryForward.has(spec.key)) carried[spec.key] = value;
+      }
     }
     for (const spec of profile.measures) {
       const column = resolved[spec.key];
@@ -215,6 +216,8 @@ export function normalizeIikoOlapExport({ profileId, rows = [], headers, source 
         rowNumber: index + 1,
         reportName: source.reportName ?? null,
         reportFilters: source.reportFilters ?? null,
+        reportPeriod: source.reportPeriod ?? null,
+        restaurantName: source.restaurantName ?? null,
         exportedAt: source.exportedAt ?? null
       },
       raw
