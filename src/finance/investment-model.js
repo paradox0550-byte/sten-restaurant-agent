@@ -142,10 +142,10 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     const payrollRate = rate("payroll");
     const undistributedRate = rate("undistributed");
     const fixedRate = rate("fixed");
+    const otherVariableCostsRate = rate("otherVariableCosts");
     const otherVariableCosts = revenueNet === null || otherVariableCostsRate === null ? null : revenueNet * otherVariableCostsRate;
     const artEvents = requiredNumber(override.artEvents ?? source.artEvents ?? 0, path + ".artEvents", errors, { min: 0 });
     const otherOperatingCosts = requiredNumber(override.otherOperatingCosts ?? source.otherOperatingCosts ?? 0, path + ".otherOperatingCosts", errors, { min: 0 });
-    const otherVariableCostsRate = rate("otherVariableCosts");
     const foodCost = revenueNet === null || foodCostRate === null ? null : revenueNet * foodCostRate;
     const payroll = revenueNet === null || payrollRate === null ? null : revenueNet * payrollRate;
     const undistributed = revenueNet === null || undistributedRate === null ? null : revenueNet * undistributedRate;
