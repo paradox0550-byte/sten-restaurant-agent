@@ -650,7 +650,7 @@
   "tests": {
     "stage4_existing": 11,
     "knowledge_evidence_layer": 11,
-    "total_expected": 197,
+    "total_expected": 198,
     "command": "npm test",
     "runtime_layer": 24,
     "retrieval_layer": 16,
@@ -666,7 +666,7 @@
     "yougile_production_store": 2,
     "finance_normalization": 10,
     "iiko_olap_profiles": 5,
-    "investment_model": 18
+    "investment_model": 19
   },
   "stage_status": {
     "1": "integrated_assistant_identity_and_governance",
