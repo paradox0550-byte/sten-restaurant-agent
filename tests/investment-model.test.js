@@ -250,7 +250,7 @@ test("calculates discounted payback and flags possible multiple IRR roots", () =
       { id: "invest", startDate: "2026-01-01", endDate: "2026-01-01", revenue: 0, capex: 100 },
       { id: "return", startDate: "2027-01-01", endDate: "2027-01-01", revenue: 130 },
       { id: "reinvest", startDate: "2028-01-01", endDate: "2028-01-01", revenue: 0, capex: 80 },
-      { id: "last", startDate: "2029-01-01", endDate: "2029-01-01", revenue: 100 }
+      { id: "last", startDate: "2029-01-01", endDate: "2029-01-01", revenue: 50 }
     ]
   });
   assert.equal(result.status, "calculated");
