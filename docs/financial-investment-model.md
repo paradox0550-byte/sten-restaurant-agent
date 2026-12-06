@@ -1,25 +1,51 @@
-# Deterministic investment model
+# Deterministic hospitality investment and debt model
 
-The finance core now includes a code-based, scenario-capable investment model. It is not an Excel formula interpreter and does not execute workbook formulas. Instead, it accepts explicit, typed model periods and assumptions and calculates the same classes of outputs used by a full hospitality feasibility model.
+The finance core uses one canonical calculation engine in `src/finance/investment-model.js`. `calculateHospitalityProjectModel` is an adapter over that engine, not a second valuation engine. It does not interpret arbitrary Excel formulas.
 
-## Supported calculations
+## Operating model and P&L
 
-- Revenue from bar / restaurant checks and takeaway checks multiplied by average check.
-- Optional recognition and inflation indices, with explicit VAT treatment.
-- Food cost, payroll, undistributed expenses, fixed costs, GOI, GOP, EBITDA, depreciation, EBIT and income tax.
-- CAPEX, working-capital movement and free cash flow.
-- DCF / NPV using actual period dates, XIRR using dated cash flows, cumulative cash flow and interpolated payback.
-- Scenario overrides at global rate, period and channel level.
-- Input validation for missing assumptions, invalid ratios, duplicate periods and overlapping dates.
+- Revenue drivers: bar / restaurant checks × average check and takeaway checks × average check, or explicit period revenue.
+- Seasonal factors, recognition ramp and cumulative macro inflation indices.
+- Explicit VAT inclusion and VAT rate.
+- Food cost, payroll, undistributed costs, fixed costs, GOI, GOP, EBITDA, depreciation and EBIT.
+- Project-level tax is calculated on EBIT before financing costs. Tax losses are carried forward across model periods.
+- CAPEX, maintenance CAPEX, working-capital movement and FCFF.
+- Scenario overrides and period validation.
 
-## Contract
+The separate `calculateRestaurantPnl` contract requires a consistent scope, period, currency and tax basis, checks duplicate line IDs and preserves missing categories as unavailable. Expense inputs use the documented convention: revenue positive, expenses negative.
 
-Import `calculateInvestmentModel` from `src/finance/investment-model.js`. Pass chronological periods with ISO dates. Each period may provide explicit `revenue`, or driver objects `bar` and `takeaway` containing `checks` and `averageCheck`. If revenue includes VAT, set `revenueIncludesVat: true` and provide `assumptions.vatRate`. Ratios are decimal fractions (0.25 = 25%). Expenses and CAPEX are entered as positive costs and deducted by the engine.
+## Project valuation
 
-Missing or invalid inputs are not silently converted to zero where they are required. Optional expense and cash-flow inputs default to zero by documented contract. Scenario overrides never mutate the base model inputs.
+- NPV discounts dated unlevered FCFF at the supplied project discount rate.
+- XIRR uses dated project cash flows and reports unavailable if a valid root cannot be bracketed.
+- Cumulative cash flow and interpolated payback are returned.
+- Debt drawdowns and repayments are kept outside project FCFF. Loan proceeds and debt service must not be added to unlevered project cash flow.
 
-## Workbook grounding and limits
+## Debt schedule
 
-The ApresSki workbook supplied for this work contains separate assumptions, base operating drivers, CAPEX, discount-rate, macroeconomic and quarterly cash-flow sheets. Its model uses seats / turnover / operating days / average check, seasonal quarterly patterns, food-cost and payroll ratios, overhead ratios, capital expenditure, depreciation, FCFF, WACC, NPV, XIRR and payback. The uploaded workbook also contains broken `#REF!` formulas in parts of the annual / brewery forecast; these are not treated as valid source calculations and are not copied as authoritative outputs.
+The debt adapter supports explicit period drawdowns, annual interest rate, day-count basis (360 / 365 / 366), grace periods, target DSCR and repayment profiles:
+- `dscr_sculpted`
+- `straight_line`
+- `annuity`
+- `bullet`
 
-The engine implements these calculation families as explicit code contracts. It does not claim a one-click importer for arbitrary Excel models, a full debt amortization schedule, or automatic reconstruction of formulas from any workbook. Those require a separately validated workbook adapter and explicit mapping of each model's inputs.
+CFADS is calculated as EBITDA less cash tax after the financing interest tax shield, change in working capital and maintenance CAPEX. The schedule distinguishes interest accrued, interest due, interest paid, unpaid interest arrears, scheduled principal, principal paid, contractual debt service, actual debt service, closing debt and debt-service shortfall. Unpaid interest is carried as arrears unless the input explicitly enables capitalization. DSCR uses CFADS divided by contractual debt service, not merely amounts the borrower managed to pay.
+
+This is a deterministic schedule under supplied assumptions, not a substitute for a signed loan agreement. Fees, commitment charges, reserve accounts, covenant definitions, payment calendars, variable benchmark rates, rate floors/caps, prepayment penalties, tax restrictions and bespoke waterfall provisions must be explicitly supplied and implemented before claiming agreement-level conformity. Do not silently assume them.
+
+## ApresSki workbook grounding and unresolved source defects
+
+The supplied workbook has sheets for assumptions, operating base, macro, CAPEX, discount rate, quarterly CF and annual P&L. Its source assumptions include 50 seats, quarterly turnover / average checks, seasonal profiles, an 80m RUB CAPEX budget (including VAT), a 10.86% discount rate built from the stated risk-free rate and risk premiums, and annual CPI assumptions. These are source-workbook facts, not current market forecasts.
+
+The workbook's cached outputs include broken `#REF!` values in annual / brewery-linked revenue, expenses, EBITDA, tax, FCFF and NPV, plus `#VALUE!` for IRR. Those outputs cannot be used as golden test values. The brewery sheet contains broken references, so any missing brewery drivers or formulas must be recovered from a clean source version or supplied evidence; they must not be invented. The current model is not a full reconstruction of every cell in that workbook.
+
+## Acceptance requirements before production use
+
+1. Map each source assumption to an explicit typed input with source sheet / cell / date / unit / tax basis.
+2. Rebuild and reconcile operating revenue, cost lines, taxes, CAPEX, depreciation, FCFF and debt schedule period by period against a valid workbook or independent calculation.
+3. Reconcile all annual totals and key outputs; explain every difference and unresolved formula.
+4. Verify loan agreement mechanics, including timing and arrears treatment.
+5. Run unit, integration, property-based and regression tests; require a successful repository CI run.
+6. Keep missing source inputs and unsupported contractual mechanics visible as blockers, not zeroes.
+
+A model may return `calculated` only for the calculations it actually performs. That status does not mean that source assumptions are complete, workbook parity has been proven or a financing agreement has been fully represented.
