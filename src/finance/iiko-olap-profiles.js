@@ -123,7 +123,7 @@ function resolveFields(headers, profile) {
   return { resolved, missingRequired };
 }
 
-function classifyRow(row, resolved) {
+function classifyRow(row, resolved, profile) {
   const explicit = row["Тип строки"] ?? row["Тип"] ?? row["Row type"];
   if (explicit && /итог|total|subtotal|промежуточ/i.test(String(explicit))) return "subtotal";
   if (explicit && /детал|detail|позици/i.test(String(explicit))) return "detail";
@@ -156,7 +156,7 @@ export function normalizeIikoOlapExport({ profileId, rows = [], headers, source 
       rejected.push({ rowNumber: index + 1, reason: "row_must_be_object" });
       return;
     }
-    const rowType = classifyRow(raw, resolved);
+    const rowType = classifyRow(raw, resolved, profile);
     const dimensions = {};
     const measures = {};
     const errors = [];
