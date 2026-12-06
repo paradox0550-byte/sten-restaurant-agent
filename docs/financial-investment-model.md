@@ -8,7 +8,7 @@ The finance core uses one canonical calculation engine in `src/finance/investmen
 - Seasonal factors, recognition ramp and cumulative macro inflation indices.
 - Explicit VAT inclusion and VAT rate.
 - Food cost, payroll, undistributed costs, fixed costs, GOI, GOP, EBITDA, depreciation and EBIT.
-- Project-level tax is calculated on EBIT before financing costs. Tax losses are carried forward across model periods.
+- Project-level tax is calculated on EBIT before financing costs. Tax-loss carry-forward is applied only when `assumptions.taxLossCarryForward: true` is explicitly supplied; jurisdictional limits and expiry rules still require configuration.
 - CAPEX, maintenance CAPEX, working-capital movement and FCFF.
 - Scenario overrides and period validation.
 
@@ -29,7 +29,7 @@ The debt adapter supports explicit period drawdowns, annual interest rate, day-c
 - `annuity`
 - `bullet`
 
-CFADS is calculated as EBITDA less cash tax after the financing interest tax shield, change in working capital and maintenance CAPEX. The schedule distinguishes interest accrued, interest due, interest paid, unpaid interest arrears, scheduled principal, principal paid, contractual debt service, actual debt service, closing debt and debt-service shortfall. Unpaid interest is carried as arrears unless the input explicitly enables capitalization. DSCR uses CFADS divided by contractual debt service, not merely amounts the borrower managed to pay.
+CFADS is calculated as EBITDA less cash tax, change in working capital and maintenance CAPEX. Interest deductibility is enabled only with `financing.interestTaxDeductible: true`; otherwise no interest tax shield is assumed. Tax-loss carry-forward follows the explicit `assumptions.taxLossCarryForward` flag. The schedule distinguishes interest accrued, interest due, interest paid, unpaid interest arrears, scheduled principal, principal paid, contractual debt service, actual debt service, closing debt and debt-service shortfall. Unpaid interest is carried as arrears unless the input explicitly enables capitalization. DSCR uses CFADS divided by contractual debt service, not merely amounts the borrower managed to pay.
 
 This is a deterministic schedule under supplied assumptions, not a substitute for a signed loan agreement. Fees, commitment charges, reserve accounts, covenant definitions, payment calendars, variable benchmark rates, rate floors/caps, prepayment penalties, tax restrictions and bespoke waterfall provisions must be explicitly supplied and implemented before claiming agreement-level conformity. Do not silently assume them.
 
