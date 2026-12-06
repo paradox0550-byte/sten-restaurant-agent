@@ -327,13 +327,22 @@ export function calculateHospitalityProjectModel({
       }
     }
     const recognition = factorFor(macro.recognitionByYear, String(year), 1, `macro.recognitionByYear.${year}`);
+    const costIndices = macro.costIndexByCategoryByYear?.[String(year)] ?? {};
+    const allowedCostCategories = ["foodCost", "payroll", "undistributed", "fixed", "otherVariableCosts"];
+    const indexedRates = { ...(period.rates ?? {}) };
+    for (const category of allowedCostCategories) {
+      const index = factorFor(costIndices, category, 1, `macro.costIndexByCategoryByYear.${year}.${category}`);
+      if (indexedRates[category] !== undefined) indexedRates[category] *= index;
+    }
     const bar = period.bar ? { ...period.bar, checks: period.bar.checks * season } : period.bar;
     const takeaway = period.takeaway ? { ...period.takeaway, checks: period.takeaway.checks * season } : period.takeaway;
     return {
-      ...period, bar, takeaway,
+      ...period, bar, takeaway, rates: indexedRates,
+      revenue: period.revenue === undefined ? undefined : period.revenue * season,
+      fixedCostsAmount: period.fixedCostsAmount === undefined ? undefined : period.fixedCostsAmount * factorFor(costIndices, "fixedCostsAmount", 1, `macro.costIndexByCategoryByYear.${year}.fixedCostsAmount`),
       inflationIndex: (period.inflationIndex ?? macroFactor),
       recognitionIndex: (period.recognitionIndex ?? recognition),
-      sourcePeriod: { month, quarter, year, seasonalityFactor: season, macroInflationFactor: macroFactor }
+      sourcePeriod: { month, quarter, year, seasonalityFactor: season, macroInflationFactor: macroFactor, costIndices }
     };
   });
 
