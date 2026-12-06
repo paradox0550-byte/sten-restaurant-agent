@@ -8,7 +8,7 @@ export function createMarketingService({adapters={},connectionStore}={}) {
   async function report({tenantId,provider,accountId,from,to,dimensions=[],metrics=[]}={}) {
     const tenant=requireTenantId(tenantId);
     if(!MARKETING_PROVIDERS.includes(provider)) throw new RuntimeError("INVALID_MARKETING_PROVIDER","Unsupported provider.");
-    if(!accountId || !/^\\d{4}-\\d{2}-\\d{2}$/.test(from??"") || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to??"") || from>to) throw new RuntimeError("INVALID_MARKETING_QUERY","accountId and valid from/to dates are required.");
+    if(!accountId || !/^\d{4}-\d{2}-\d{2}$/.test(from??"") || !/^\d{4}-\d{2}-\d{2}$/.test(to??"") || from>to) throw new RuntimeError("INVALID_MARKETING_QUERY","accountId and valid from/to dates are required.");
     const adapter=adapters[provider];
     if(!adapter || typeof adapter.getReport!=="function") throw new RuntimeError("MARKETING_NOT_CONFIGURED",`Provider is not configured: ${provider}`);
     assertReadOnlyRequest({method:"GET",operation:"getReport"});
