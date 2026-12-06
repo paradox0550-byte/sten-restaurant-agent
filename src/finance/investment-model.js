@@ -64,10 +64,11 @@ function paybackPeriod(periods) {
   let cumulative = 0;
   let previous = 0;
   for (const period of periods) {
+    const freeCashFlow = period.investment.freeCashFlow;
     previous = cumulative;
-    cumulative += period.freeCashFlow;
-    if (cumulative >= 0 && previous < 0 && period.freeCashFlow > 0) {
-      const fraction = -previous / period.freeCashFlow;
+    cumulative += freeCashFlow;
+    if (cumulative >= 0 && previous < 0 && freeCashFlow > 0) {
+      const fraction = -previous / freeCashFlow;
       return {
         status: "calculated",
         periods: period.index - 1 + fraction,
