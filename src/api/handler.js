@@ -5,7 +5,6 @@ import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
-import { MARKETING_PROVIDERS } from "../integrations/marketing/connection-contract.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -76,7 +75,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         if (request.method !== "GET") return json({ error: "marketing_read_only" }, 405);
         if (!marketingService) return json({ error: "marketing_not_configured" }, 503);
         if (path === "/v1/marketing/connections") return json({ connections: await marketingService.connections({ tenantId }) });
-        const match = /^\\/v1\\/marketing\\/(ga4|gsc|google-ads|metrika|webmaster|direct)\\/report$/.exec(path);
+        const match = /^\/v1\/marketing\/(ga4|gsc|google-ads|metrika|webmaster|direct)\/report$/.exec(path);
         if (!match) return json({ error: "not_found" }, 404);
         const providerMap = { ga4:"ga4", gsc:"google_search_console", "google-ads":"google_ads", metrika:"yandex_metrika", webmaster:"yandex_webmaster", direct:"yandex_direct" };
         const list = key => (url.searchParams.get(key) ?? "").split(",").map(x => x.trim()).filter(Boolean);
