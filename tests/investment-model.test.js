@@ -49,7 +49,8 @@ test("xirr returns unavailable when cash flows do not change sign", () => {
 });
 
 test("rejects missing discount rate and invalid cost ratios", () => {
-  const result = calculateInvestmentModel({ periods, assumptions: { rates: { foodCost: 1.2 } } });
+  const periodsWithoutOverrides = periods.map(({ rates, ...period }) => period);
+  const result = calculateInvestmentModel({ periods: periodsWithoutOverrides, assumptions: { rates: { foodCost: 1.2 } } });
   assert.equal(result.status, "invalid");
   assert.ok(result.errors.some(error => error.path === "assumptions.discountRate"));
   assert.ok(result.errors.some(error => error.code === "above_maximum"));
