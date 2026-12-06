@@ -121,3 +121,33 @@ test("P&L rejects mixed scope, period, currency or tax basis and duplicate line 
   assert.equal(duplicate.status, "invalid");
   assert.ok(duplicate.errors.some(x => x.code === "duplicate_line_id"));
 });
+
+
+test("P&L exposes EBIT, profit before tax and margins and rejects sign-convention violations", () => {
+  const valid = calculateRestaurantPnl({
+    ...defaults,
+    lines: [
+      { id: "r", category: "revenue", amount: 1000 },
+      { id: "d", category: "discounts_refunds", amount: -50 },
+      { id: "c", category: "cogs", amount: -300 },
+      { id: "l", category: "labor", amount: -200 },
+      { id: "ot", category: "overtime", amount: -10 },
+      { id: "o", category: "opex", amount: -100 },
+      { id: "dep", category: "depreciation", amount: -20 },
+      { id: "i", category: "interest", amount: -5 },
+      { id: "t", category: "tax", amount: -15 }
+    ]
+  });
+  assert.equal(valid.status, "calculated");
+  assert.equal(valid.metrics.ebit.value, 320);
+  assert.equal(valid.metrics.profitBeforeTax.value, 315);
+  assert.equal(valid.metrics.netProfit.value, 300);
+  assert.equal(valid.metrics.netProfitMargin.value, 31.57894736842105);
+
+  const invalid = calculateRestaurantPnl({
+    ...defaults,
+    lines: [{ id: "bad-cost", category: "cogs", amount: 300 }]
+  });
+  assert.equal(invalid.status, "invalid");
+  assert.ok(invalid.errors.some(x => x.code === "expense_must_be_non_positive"));
+});
