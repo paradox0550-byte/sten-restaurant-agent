@@ -17,6 +17,8 @@ test("maps sales export columns and preserves dimensions, totals and provenance"
   });
   assert.equal(result.status, "normalized");
   assert.equal(result.detailRows.length, 1);
+  assert.equal(result.totalRows.length, 1);
+  assert.equal(result.totalRows[0].rowType, "total");
   assert.equal(result.detailRows[0].measures.netSales.value, 1200.5);
   assert.equal(result.detailRows[0].dimensions.product, "Бургер");
   assert.equal(result.rows[0].sourceRef.reportFilters.department, "Зал");
