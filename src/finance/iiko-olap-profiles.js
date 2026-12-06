@@ -127,9 +127,8 @@ function classifyRow(row, resolved, profile) {
   const explicit = row["Тип строки"] ?? row["Тип"] ?? row["Row type"];
   if (explicit && /итог|total|subtotal|промежуточ/i.test(String(explicit))) return "subtotal";
   if (explicit && /детал|detail|позици/i.test(String(explicit))) return "detail";
-  const labelKeys = ["Строка", "Наименование", "Итого", "Название", "Name", "Row"];
-  const labels = labelKeys.map(key => row[key]).filter(value => value != null).join(" ");
-  if (/^(итого|всего|общий итог|total|grand total|subtotal)$/i.test(norm(labels))) return "total";
+  const totalLabels = new Set(["итого", "всего", "общий итог", "total", "grand total", "subtotal"]);
+  if (Object.values(row).some(value => value != null && totalLabels.has(norm(value)))) return "total";
   const hasDimension = profileHasDimensionValue(row, resolved);
   return hasDimension ? "detail" : "summary_candidate";
 }
