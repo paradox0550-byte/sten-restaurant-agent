@@ -154,7 +154,8 @@
     "marketing_report_quality_validation_period_comparison_and_attribution_guards",
     "iiko_olap_finance_import_profiles",
     "source_aware_iiko_olap_row_normalization",
-    "iiko_olap_import_profile_tests"
+    "iiko_olap_import_profile_tests",
+    "deterministic_hospitality_investment_model"
   ],
   "not_claimed": [
     "automated_compliance_certification",
@@ -637,12 +638,15 @@
     "tools/spreadsheet-engine/README.md",
     "docs/iiko-olap-import-profiles.md",
     "src/finance/iiko-olap-profiles.js",
-    "tests/iiko-olap-profiles.test.js"
+    "tests/iiko-olap-profiles.test.js",
+    "src/finance/investment-model.js",
+    "tests/investment-model.test.js",
+    "docs/financial-investment-model.md"
   ],
   "tests": {
     "stage4_existing": 11,
     "knowledge_evidence_layer": 11,
-    "total_expected": 177,
+    "total_expected": 184,
     "command": "npm test",
     "runtime_layer": 24,
     "retrieval_layer": 16,
@@ -657,7 +661,8 @@
     "procedure_library_hierarchy": 1,
     "yougile_production_store": 2,
     "finance_normalization": 7,
-    "iiko_olap_profiles": 5
+    "iiko_olap_profiles": 5,
+    "investment_model": 7
   },
   "stage_status": {
     "1": "integrated_assistant_identity_and_governance",
