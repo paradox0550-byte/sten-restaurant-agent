@@ -1,0 +1,213 @@
+import { calculateHospitalityProjectModel } from "./investment-model.js";
+
+const FIELD_DEFS = [
+  ["project.name","Как называется проект и в каком городе он будет работать?","string"],
+  ["project.format","Какой формат: ресторан, кафе, бар, кофейня, фуд-холл, отельный ресторан или другой?","string"],
+  ["project.country","В какой стране и юрисдикции регистрируется бизнес?","string"],
+  ["project.currency","В какой валюте строим модель? Используем код ISO, например RUB или EUR.","currency"],
+  ["project.taxBasis","Цены и расходы указываем с НДС или без НДС? Какой режим налогообложения?","string"],
+  ["timeline.openingDate","Когда планируется открытие? Укажите дату YYYY-MM-DD.","date"],
+  ["timeline.horizonMonths","На сколько месяцев строим прогноз?","positiveInteger"],
+  ["operations.operatingDaysPerMonth","Сколько дней в месяц заведение будет работать?","positiveNumber"],
+  ["operations.capacity","Какая операционная вместимость: посадочные места, номера или иная единица? Укажите число и единицу.","capacity"],
+  ["revenue.monthlyRevenueAtStabilization","Какая плановая месячная выручка после выхода на стабильную работу? Если неизвестна, скажите — рассчитаем через загрузку и средний чек.","positiveNumber"],
+  ["revenue.averageCheck","Какой средний чек в валюте модели?","positiveNumber"],
+  ["revenue.checksPerDay","Сколько чеков в день ожидается в среднем при стабильной работе?","positiveNumber"],
+  ["costs.foodCostRate","Какова плановая себестоимость продуктов и напитков в % от соответствующей выручки?","percent"],
+  ["costs.payrollMonthly","Какой плановый ФОТ в месяц с налогами и взносами?","nonNegativeNumber"],
+  ["costs.otherVariableRate","Какие прочие переменные расходы в % от выручки?","percent"],
+  ["costs.fixedMonthly","Каковы постоянные ежемесячные расходы без ФОТ и себестоимости?","nonNegativeNumber"],
+  ["investment.capexTotal","Каков общий первоначальный CAPEX? Если сумма пока неизвестна, можно загрузить смету позже.","nonNegativeNumber"],
+  ["investment.workingCapital","Какой стартовый оборотный капитал требуется?","nonNegativeNumber"],
+  ["tax.profitTaxRate","Какая ставка налога на прибыль/доход применяется? Укажите долю или процент и режим.","percent"],
+  ["valuation.discountRate","Какую ставку дисконтирования или стоимость капитала используем? Если нет — сначала определим метод и источник ставки.","percent"],
+  ["financing.hasDebt","Планируется кредитное финансирование?","boolean"],
+  ["financing.debtAmount","Какую сумму кредита планируете привлечь?","nonNegativeNumber"],
+  ["financing.annualInterestRate","Какая годовая процентная ставка по кредиту?","percent"],
+  ["financing.repaymentType","Какой график погашения: аннуитет, равными долями, bullet или DSCR-sculpted?","repaymentType"],
+  ["financing.gracePeriods","Сколько периодов льготного периода по основному долгу?","nonNegativeInteger"]
+];
+
+const get = (obj, path) => path.split(".").reduce((v,k)=>v?.[k],obj);
+const set = (obj,path,value) => {
+  const keys=path.split("."); let node=obj;
+  for(const key of keys.slice(0,-1)) node=node[key]??=( {});
+  node[keys.at(-1)]=value;
+};
+const missing = value => value === undefined || value === null || value === "";
+const asNumber = value => typeof value === "number" ? value : Number(String(value).replace(",",".").replace(/\s/g,""));
+function validateValue(type,value) {
+  if(type==="string") return typeof value==="string" && value.trim() ? null : "Нужно указать непустой текст.";
+  if(type==="currency") return typeof value==="string" && /^[A-Z]{3}$/.test(value) ? null : "Укажите трёхбуквенный код ISO 4217, например RUB.";
+  if(type==="date") return typeof value==="string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? null : "Нужна дата YYYY-MM-DD.";
+  if(type==="boolean") return typeof value==="boolean" ? null : "Ответьте да или нет.";
+  if(type==="repaymentType") return ["annuity","straight_line","bullet","dscr_sculpted"].includes(value) ? null : "Допустимо: annuity, straight_line, bullet, dscr_sculpted.";
+  if(type==="capacity") return typeof value==="object" && Number.isFinite(value.value) && value.value>0 && typeof value.unit==="string" && value.unit.trim() ? null : "Укажите объект { value: число, unit: единица }.";
+  if(type==="percent") { const n=asNumber(value); return Number.isFinite(n) && n>=0 && n<=100 ? null : "Укажите процент от 0 до 100."; }
+  if(type==="positiveInteger") { const n=asNumber(value); return Number.isInteger(n)&&n>0 ? null : "Нужно положительное целое число."; }
+  if(type==="nonNegativeInteger") { const n=asNumber(value); return Number.isInteger(n)&&n>=0 ? null : "Нужно целое число не меньше нуля."; }
+  if(type==="positiveNumber") { const n=asNumber(value); return Number.isFinite(n)&&n>0 ? null : "Нужно число больше нуля."; }
+  if(type==="nonNegativeNumber") { const n=asNumber(value); return Number.isFinite(n)&&n>=0 ? null : "Нужно число не меньше нуля."; }
+  return "Неизвестный тип поля.";
+}
+function normalizeValue(type,value) {
+  if(["percent","positiveInteger","nonNegativeInteger","positiveNumber","nonNegativeNumber"].includes(type)) {
+    const n=asNumber(value); return type==="percent" ? n/100 : n;
+  }
+  return value;
+}
+function requiredFields(state) {
+  return FIELD_DEFS.filter(([path]) => !(path==="financing.debtAmount"||path==="financing.annualInterestRate"||path==="financing.repaymentType"||path==="financing.gracePeriods") || get(state,path)!==undefined)
+    .filter(([path]) => missing(get(state,path)));
+}
+function questionFor([path,question,type]) {
+  return { path, question, type, why: "Это исходное допущение влияет на расчёт модели." };
+}
+function addGap(state,path,reason) {
+  state.gaps ??= [];
+  state.gaps = state.gaps.filter(x=>x.path!==path);
+  state.gaps.push({path,reason});
+}
+function toPeriods(state) {
+  const start=new Date(state.timeline.openingDate+"T00:00:00.000Z");
+  const count=state.timeline.horizonMonths;
+  const periods=[];
+  for(let i=0;i<count;i++){
+    const s=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+i,1));
+    const e=new Date(Date.UTC(s.getUTCFullYear(),s.getUTCMonth()+1,0));
+    const days=Math.min(state.operations.operatingDaysPerMonth,e.getUTCDate());
+    const monthlyRevenue=state.revenue.monthlyRevenueAtStabilization ??
+      state.revenue.averageCheck*state.revenue.checksPerDay*days;
+    const ramp=state.rampUp?.[i] ?? Math.min(1,(i+1)/Math.max(1,state.timeline.rampUpMonths??3));
+    const revenue=monthlyRevenue*ramp;
+    periods.push({
+      id: s.toISOString().slice(0,7),
+      startDate:s.toISOString().slice(0,10),
+      endDate:e.toISOString().slice(0,10),
+      revenue,
+      rates:{
+        foodCost:state.costs.foodCostRate,
+        payroll:state.costs.payrollMonthly/Math.max(revenue,1),
+        undistributed:0,
+        fixed:0,
+        otherVariableCosts:state.costs.otherVariableRate
+      },
+      fixedCostsAmount:state.costs.fixedMonthly,
+      workingCapitalChange:i===0?(state.investment.workingCapital??0):0,
+      capex:i===0?state.investment.capexTotal:0,
+      profitTaxRate:state.tax.profitTaxRate
+    });
+  }
+  return periods;
+}
+function createScenarioSet(state) {
+  const base={name:"base",label:"Базовый",scenario:{}};
+  const upside={name:"upside",label:"Оптимистичный",scenario:{revenueGrowth:0.1,costReduction:0.03}};
+  const downside={name:"downside",label:"Стрессовый",scenario:{revenueGrowth:-0.15,costIncrease:0.05}};
+  const build=(s)=>({...s,scenario:{
+    ...(s.scenario.revenueGrowth!==undefined?{revenueMultiplier:1+s.scenario.revenueGrowth}:{}),
+    ...(s.scenario.costReduction!==undefined?{rates:{foodCost:Math.max(0,state.costs.foodCostRate-s.scenario.costReduction)}}:{}),
+    ...(s.scenario.costIncrease!==undefined?{rates:{foodCost:state.costs.foodCostRate+s.scenario.costIncrease}}:{})
+  }});
+  return [build(base),build(upside),build(downside)];
+}
+function summarizeScenario(result) {
+  const m=result.metrics??{};
+  return {
+    status:result.status,
+    completeness:result.completeness??null,
+    npv:m.npv?.value??m.npv??null,
+    irr:m.xirr?.value??m.xirr??null,
+    payback:m.payback??null,
+    discountedPayback:m.discountedPayback??null,
+    ebitdaMargin:m.ebitdaMargin??null,
+    breakEvenRevenue:m.breakEvenRevenue??null,
+    warnings:result.warnings??[],
+    missing:result.completeness?.defaultedInputs??[]
+  };
+}
+
+/** Starts a tenant-owned interview state. Persist the returned state using the host's tenant memory adapter. */
+export function startFinancialModelInterview({tenantId,sessionId,createdAt=new Date().toISOString()}={}) {
+  if(typeof tenantId!=="string"||!tenantId.trim()||typeof sessionId!=="string"||!sessionId.trim()) throw new Error("tenantId and sessionId are required");
+  return {schemaVersion:1,tenantId,sessionId,createdAt,updatedAt:createdAt,status:"collecting",answers:{},sources:{},gaps:[],rejectedAnswers:[],history:[],currentQuestion:null};
+}
+
+/** Records structured facts extracted from the user's latest natural-language answer. Keep original text and source metadata. */
+export function recordFinancialModelAnswers(state,{facts={},sourceText="",source="conversation",confidence=1,sourceRef=null}={}) {
+  const next=structuredClone(state);
+  if(!facts||typeof facts!=="object"||Array.isArray(facts)) throw new Error("facts must be an object");
+  for(const [path,value] of Object.entries(facts)){
+    const definition=FIELD_DEFS.find(x=>x[0]===path);
+    if(!definition){next.rejectedAnswers.push({path,reason:"unknown_field"});continue;}
+    const error=validateValue(definition[2],value);
+    if(error){next.rejectedAnswers.push({path,reason:error,value});continue;}
+    set(next.answers,path,normalizeValue(definition[2],value));
+    next.sources[path]={source,sourceRef,sourceText,confidence,recordedAt:new Date().toISOString()};
+    next.gaps=next.gaps.filter(x=>x.path!==path);
+  }
+  next.history.push({source,sourceText,accepted:Object.keys(facts).filter(path=>FIELD_DEFS.some(x=>x[0]===path)&&!next.rejectedAnswers.some(x=>x.path===path))});
+  next.updatedAt=new Date().toISOString();
+  return next;
+}
+
+/** One focused question at a time; the host/LLM extracts facts from free text and calls recordFinancialModelAnswers. */
+export function getNextFinancialModelQuestion(state) {
+  const a=state.answers;
+  if(a.financing?.hasDebt===false){
+    for(const path of ["financing.debtAmount","financing.annualInterestRate","financing.repaymentType","financing.gracePeriods"]) set(state.answers,path,null);
+  }
+  const next=requiredFields(a)[0];
+  if(next) return {status:"collecting",question:questionFor(next),progress:{answered:FIELD_DEFS.length-requiredFields(a).length,total:FIELD_DEFS.length}};
+  const blockers=[];
+  if(!a.revenue?.monthlyRevenueAtStabilization && !(a.revenue?.averageCheck&&a.revenue?.checksPerDay)) blockers.push({path:"revenue",reason:"Нужна либо месячная выручка, либо средний чек и количество чеков."});
+  if(a.financing?.hasDebt && !(a.financing.debtAmount>0&&a.financing.annualInterestRate!==undefined&&a.financing.repaymentType)) blockers.push({path:"financing",reason:"Не заполнены параметры кредита."});
+  if(blockers.length) return {status:"collecting",blockers,question:{path:blockers[0].path,question:blockers[0].reason}};
+  return {status:"ready_for_model",question:null,progress:{answered:FIELD_DEFS.length,total:FIELD_DEFS.length}};
+}
+
+/** Builds base/upside/downside cases using the existing canonical calculator; no second finance engine. */
+export function buildFinancialModelFromInterview(state) {
+  const gate=getNextFinancialModelQuestion(state);
+  if(gate.status!=="ready_for_model") return {status:"incomplete",next:gate,missing:requiredFields(state.answers).map(questionFor),gaps:state.gaps};
+  const a=state.answers;
+  const periods=toPeriods(a);
+  const assumptions={
+    discountRate:a.valuation.discountRate,
+    profitTaxRate:a.tax.profitTaxRate,
+    vatRate:a.tax.vatRate??0,
+    rates:{foodCost:a.costs.foodCostRate,payroll:0,undistributed:0,fixed:0,otherVariableCosts:a.costs.otherVariableRate}
+  };
+  const financing=a.financing.hasDebt?{
+    annualInterestRate:a.financing.annualInterestRate,
+    targetDscr:a.financing.targetDscr??1.2,
+    repaymentType:a.financing.repaymentType,
+    gracePeriods:a.financing.gracePeriods??0,
+    drawdowns:[{periodId:periods[0].id,amount:a.financing.debtAmount}]
+  }:{annualInterestRate:0,targetDscr:1,drawdowns:[]};
+  const scenarios=createScenarioSet(a).map(s=>{
+    const result=calculateHospitalityProjectModel({periods,assumptions,seasonality:a.seasonality??{},macro:a.macro??{},capexItems:[],financing,scenario:s.scenario});
+    return {name:s.name,label:s.label,result:summarizeScenario(result),raw:result};
+  });
+  const base=scenarios[0].raw;
+  const completeness=base.completeness?.status==="complete"&&base.status==="calculated";
+  const warnings=[...new Set(scenarios.flatMap(x=>x.result.warnings.map(w=>w.code)))];
+  const recommendation=completeness
+    ? (base.metrics?.npv?.value>0 && (!a.financing.hasDebt || (base.debt?.coverage?.every(x=>x.llcr===null||x.llcr>1) && base.debt?.periods?.every(x=>x.dscr===null||x.dscr>=financing.targetDscr)))
+      ? "proceed_to_due_diligence" : "revise_project_or_financing")
+    : "insufficient_data";
+  return {
+    status:completeness?"calculated":"calculated_with_gaps",
+    project:{...a.project},
+    scope:{currency:a.project.currency,country:a.project.country,taxBasis:a.project.taxBasis,horizonMonths:a.timeline.horizonMonths},
+    recommendation,
+    decisionAllowed:completeness,
+    scenarios:scenarios.map(({name,label,result})=>({name,label,...result})),
+    warnings,
+    missingEvidence:state.gaps,
+    assumptionsProvenance:state.sources,
+    limitations:["Tax and VAT rules must be verified for the project's jurisdiction.","Revenue build is only as granular as supplied operating drivers.","Scenario shocks are sensitivity assumptions, not market forecasts; user must approve their values.","A positive model result is not an investment approval without commercial, legal, technical and market due diligence."]
+  };
+}
+
+export const financialInterviewFields=FIELD_DEFS.map(([path,question,type])=>({path,question,type}));
