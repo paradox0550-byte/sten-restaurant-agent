@@ -1,10 +1,6 @@
 name: Prepare YouGile board approval — Krasnaya Polyana
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/prepare-yougile-krasnaya-polyana-board.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
