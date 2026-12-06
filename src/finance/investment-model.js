@@ -186,10 +186,15 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
   let taxLossCarryForward = 0;
   for (const period of modelPeriods) {
     const taxableProfitBeforeLosses = period.profit.ebit;
-    const lossUsed = finite(taxableProfitBeforeLosses) ? Math.min(taxLossCarryForward, Math.max(0, taxableProfitBeforeLosses)) : 0;
+    const lossUsed = assumptions.taxLossCarryForward === true && finite(taxableProfitBeforeLosses)
+      ? Math.min(taxLossCarryForward, Math.max(0, taxableProfitBeforeLosses)) : 0;
     const taxableProfit = finite(taxableProfitBeforeLosses) ? Math.max(0, taxableProfitBeforeLosses - lossUsed) : null;
-    if (finite(taxableProfitBeforeLosses) && taxableProfitBeforeLosses < 0) taxLossCarryForward += Math.abs(taxableProfitBeforeLosses);
-    else taxLossCarryForward -= lossUsed;
+    if (assumptions.taxLossCarryForward === true) {
+      if (finite(taxableProfitBeforeLosses) && taxableProfitBeforeLosses < 0) taxLossCarryForward += Math.abs(taxableProfitBeforeLosses);
+      else taxLossCarryForward -= lossUsed;
+    } else {
+      taxLossCarryForward = 0;
+    }
     const rate = period.profit.taxRate;
     const calculatedTax = taxableProfit === null || !finite(rate) ? null : taxableProfit * rate;
     period.profit.taxableProfit = taxableProfit;
@@ -197,8 +202,8 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     period.profit.taxLossCarryForward = taxLossCarryForward;
     period.profit.incomeTax = calculatedTax;
     period.investment.taxCash = period.investment.taxCashWasExplicit ? period.investment.taxCash : calculatedTax;
-    period.investment.freeCashFlow = [period.profit.ebitda, period.investment.taxCash, period.investment.capex, period.investment.workingCapitalChange].every(finite)
-      ? period.profit.ebitda - period.investment.taxCash - period.investment.capex - period.investment.workingCapitalChange : null;
+    period.investment.freeCashFlow = [period.profit.ebitda, period.investment.taxCash, period.investment.capex, period.investment.maintenanceCapex, period.investment.workingCapitalChange].every(finite)
+      ? period.profit.ebitda - period.investment.taxCash - period.investment.capex - period.investment.maintenanceCapex - period.investment.workingCapitalChange : null;
   }
   const cashFlows = modelPeriods.map(period => ({ date: period.startDate, amount: period.investment.freeCashFlow }));
   const firstDate = cashFlows[0].date;
@@ -379,11 +384,15 @@ export function calculateHospitalityProjectModel({
     const draw = drawMap.get(String(p.id)) ?? 0;
     const averageBalance = openingDebt + draw / 2;
     const interestAccrued = averageBalance * annualRate * days / dayCountBasis;
-    const debtTaxableBeforeLoss = p.profit.ebit - interestAccrued;
-    const lossUsed = Math.min(debtTaxLossCarryForward, Math.max(0, debtTaxableBeforeLoss));
+    const interestTaxDeductible = financing.interestTaxDeductible === true;
+    const debtTaxableBeforeLoss = p.profit.ebit - (interestTaxDeductible ? interestAccrued : 0);
+    const lossUsed = assumptions.taxLossCarryForward === true
+      ? Math.min(debtTaxLossCarryForward, Math.max(0, debtTaxableBeforeLoss)) : 0;
     const debtTaxable = Math.max(0, debtTaxableBeforeLoss - lossUsed);
-    if (debtTaxableBeforeLoss < 0) debtTaxLossCarryForward += Math.abs(debtTaxableBeforeLoss);
-    else debtTaxLossCarryForward -= lossUsed;
+    if (assumptions.taxLossCarryForward === true) {
+      if (debtTaxableBeforeLoss < 0) debtTaxLossCarryForward += Math.abs(debtTaxableBeforeLoss);
+      else debtTaxLossCarryForward -= lossUsed;
+    } else debtTaxLossCarryForward = 0;
     const debtTax = debtTaxable * (p.profit.taxRate ?? 0);
     const maintenanceCapex = p.investment.maintenanceCapex ?? 0;
     const cfads = p.profit.ebitda - debtTax - p.investment.workingCapitalChange - maintenanceCapex;
