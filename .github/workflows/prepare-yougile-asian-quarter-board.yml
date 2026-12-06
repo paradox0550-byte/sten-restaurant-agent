@@ -1,0 +1,53 @@
+name: Prepare YouGile board approval — Aziatsky Kvartal
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/prepare-yougile-asian-quarter-board.yml'
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Prepare board plan through protected DUMRAUF MCP
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          BASE_URL="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"
+          test -n "$DUMRAUF_API_TOKEN"
+          PROJECTS="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$PROJECTS" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"yougile_list_projects","arguments":{"limit":100}}}' \
+            "$BASE_URL/mcp")"
+          echo "MCP projects HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          PROJECT_ID="$(jq -r '.result.content[0].text | fromjson | .projects | map(select((.title // .name // "") == "Азиатский квартал")) | if length == 1 then .[0].id else empty end' "$PROJECTS")"
+          if [ -z "$PROJECT_ID" ]; then
+            echo "::error::Could not identify exactly one project titled Азиатский квартал. No changes were made."
+            jq -r '.result.content[0].text | fromjson | .projects[] | [.id, (.title // .name // "untitled")] | @tsv' "$PROJECTS"
+            exit 1
+          fi
+          echo "Matched existing project: Азиатский квартал"
+          PREPARED="$(mktemp)"
+          STATUS="$(curl --silent --show-error --output "$PREPARED" --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer ${DUMRAUF_API_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data "$(jq -n --arg projectId "$PROJECT_ID" '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"yougile_prepare_structure",arguments:{operations:[{type:"board.create",data:{title:"Азиатский квартал — Управление и контроль",projectId:$projectId}}]}}}')" \
+            "$BASE_URL/mcp")"
+          echo "MCP prepare_structure HTTP status: $STATUS"
+          test "$STATUS" = "200"
+          RESULT="$(jq -r '.result.content[0].text | fromjson' "$PREPARED")"
+          echo "$RESULT" | jq -e '.confirmationRequired == true and .execution == "not_executed" and (.approvalId | type == "string") and (.fingerprint | type == "string")' >/dev/null
+          echo "APPROVAL PLAN (board not created):"
+          echo "$RESULT" | jq '{status, confirmationRequired, execution, approvalId, fingerprint, expiresAt, operations, nextStep}'
