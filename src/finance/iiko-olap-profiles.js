@@ -10,20 +10,25 @@ export const IIKO_OLAP_PROFILES = Object.freeze({
     title: "Выручка и продажи",
     sourceType: "iiko_olap_sales",
     dimensions: [
-      field("period", ["Дата", "Дата и время", "Период", "Date", "Period"], { required: true }),
-      field("department", ["Подразделение", "Торговое предприятие", "Место продаж", "Department"]),
+      field("period", ["Дата", "Дата и время", "Период", "Date", "Period"]),
+      field("department", ["Подразделение", "Торговое предприятие", "Место продаж", "Со склада", "Department"]),
       field("paymentType", ["Тип оплаты", "Способ оплаты", "Payment type"]),
       field("orderId", ["Номер заказа", "Заказ", "Номер чека", "Order", "Order ID"]),
-      field("product", ["Блюдо", "Номенклатура", "Продукт", "Product", "Dish"]),
-      field("category", ["Категория", "Группа", "Категория номенклатуры", "Category"]),
+      field("product", ["Блюдо", "Номенклатура", "Продукт", "Товар", "Product", "Dish"], { required: true }),
+      field("category", ["Категория", "Группа", "Группа блюда", "Категория номенклатуры", "Category"]),
       field("waiter", ["Официант", "Сотрудник", "Кассир", "Waiter", "Employee"])
     ],
     measures: [
       field("grossSales", ["Сумма до скидки", "Продажи до скидки", "Gross sales"], { kind: "amount" }),
       field("discount", ["Скидка", "Сумма скидки", "Discount"], { kind: "amount" }),
       field("refund", ["Возврат", "Сумма возврата", "Refund"], { kind: "amount" }),
-      field("netSales", ["Сумма", "Сумма со скидкой", "Выручка", "Net sales", "Sales"], { required: true, kind: "amount" }),
-      field("quantity", ["Количество", "Кол-во", "Qty", "Quantity"], { kind: "number" })
+      field("netSales", ["Сумма", "Сумма со скидкой", "Выручка", "Сумма со скидкой, р.", "Net sales", "Sales"], { required: true, kind: "amount" }),
+      field("averageOrder", ["Средняя сумма заказа, р.", "Средняя сумма заказа", "Average order"], { kind: "amount" }),
+      field("unitCost", ["Себестоимость единицы, р.", "Себестоимость единицы", "Unit cost"], { kind: "amount" }),
+      field("totalCost", ["Себестоимость, р.", "Себестоимость", "Total cost"], { kind: "amount" }),
+      field("costPercent", ["Себестоимость(%)", "Себестоимость %", "Cost %"], { kind: "ratio" }),
+      field("markupPercent", ["Наценка(%)", "Наценка %", "Markup %"], { kind: "ratio" }),
+      field("quantity", ["Количество", "Кол-во", "Количество блюд", "Qty", "Quantity"], { kind: "number" })
     ],
     reconciliation: ["grossSales - discount - refund ↔ netSales (только если экспорт включает все три компонента)", "Итог отчёта ↔ сумма детальных строк", "Сверка с кассовыми/фискальными итогами выполняется отдельным источником"]
   },
@@ -39,34 +44,52 @@ export const IIKO_OLAP_PROFILES = Object.freeze({
       field("supplier", ["Поставщик", "Контрагент", "Supplier"]),
       field("unit", ["Ед. изм.", "Единица измерения", "Ед изм", "Unit"])
     ],
+    dimensions: [
+      field("period", ["Дата и время", "Дата", "Период", "Date", "Period"]),
+      field("product", ["Товар", "Номенклатура", "Продукт", "Product"], { required: true }),
+      field("sku", ["Артикул", "Код", "Код товара", "SKU"]),
+      field("supplier", ["Поставщик", "Контрагент", "Supplier"]),
+      field("documentNumber", ["Номер документа", "№ документа", "Document number"]),
+      field("supplierProduct", ["Продукт поставщика", "Supplier product"]),
+      field("unit", ["Фасовка", "Ед. изм.", "Единица измерения", "Unit"])
+    ],
     measures: [
-      field("purchasePrice", ["Закупочная цена", "Цена закупки", "Цена", "Стоимость единицы", "Purchase price"], { required: true, kind: "amount" }),
-      field("previousPrice", ["Предыдущая цена", "Старая цена", "Previous price"], { kind: "amount" }),
-      field("costPrice", ["Себестоимость", "Учетная цена", "Cost price"], { kind: "amount" }),
+      field("purchasePriceWithVat", ["Цена с НДС, р.", "Цена с НДС", "Purchase price with VAT"], { kind: "amount" }),
+      field("purchasePrice", ["Цена за ед. с НДС, р.", "Цена за ед. с НДС", "Закупочная цена", "Цена закупки", "Purchase price"], { required: true, kind: "amount" }),
+      field("priceList", ["Цена по прайс-листу, р.", "Цена по прайс-листу", "Price list price"], { kind: "amount" }),
+      field("priceDeviation", ["Отклонение цены, р.", "Отклонение цены", "Price deviation"], { kind: "amount" }),
+      field("priceDeviationPercent", ["Отклонение цены, %", "Отклонение цены %", "Price deviation %"], { kind: "ratio" }),
+      field("lineTotal", ["Сумма, р.", "Сумма", "Line total"], { kind: "amount" }),
       field("quantity", ["Количество", "Кол-во", "Qty", "Quantity"], { kind: "number" })
     ],
-    reconciliation: ["Сравнение цены только при совпадении номенклатуры, единицы измерения и сопоставимого периода", "Изменение цены не трактуется как изменение себестоимости без проверки рецептуры и выхода"]
+    reconciliation: ["Цена за единицу сопоставляется с прайс-листом только при совпадении единицы измерения", "Сумма строки сверяется с ценой за единицу × количество с учётом правил округления", "Строки Всего и Итого сохраняются отдельно и не суммируются повторно"]
   },
   incoming_invoices: {
     id: "incoming_invoices",
-    title: "Приходные накладные",
-    sourceType: "iiko_olap_incoming_invoices",
+    title: "Приходные накладные — реестр документов",
+    sourceType: "iiko_olap_incoming_invoice_register",
     dimensions: [
-      field("documentDate", ["Дата", "Дата документа", "Проведено", "Document date"], { required: true }),
-      field("documentNumber", ["Номер документа", "Накладная", "Номер накладной", "Document number"]),
-      field("supplier", ["Поставщик", "Контрагент", "Организация", "Supplier"], { required: true }),
-      field("product", ["Номенклатура", "Товар", "Продукт", "Product"], { required: true }),
-      field("sku", ["Артикул", "Код", "Код товара", "SKU"]),
-      field("unit", ["Ед. изм.", "Единица измерения", "Unit"]),
-      field("warehouse", ["Склад", "Подразделение", "Место хранения", "Warehouse"])
+      field("documentType", ["Тип накладной", "Вид документа", "Document type"]),
+      field("typeCode", ["Тип", "Код типа", "Type code"]),
+      field("documentDate", ["Дата", "Дата документа", "Document date"], { required: true }),
+      field("supplier", ["Поставщик/Покупатель", "Поставщик", "Контрагент", "Организация", "Supplier"], { required: true }),
+      field("documentNumber", ["№ документа", "Номер документа", "Накладная", "Document number"], { required: true }),
+      field("additionalInfo", ["Доп. информация", "Состав", "Additional information"]),
+      field("posted", ["Проведена", "Проведен", "Posted"]),
+      field("concept", ["Концепция", "Concept"]),
+      field("comment", ["Комментарий", "Comment"]),
+      field("warehouse", ["Склад", "Место хранения", "Warehouse"]),
+      field("incomingNumber", ["Входящий номер", "Номер входящего документа", "Incoming number"]),
+      field("priceDiscrepancy", ["Расхождения с прайс-листом", "Price discrepancies"]),
+      field("quantityDiscrepancy", ["Расхождения по количеству", "Quantity discrepancies"]),
+      field("shipmentCostDiscrepancy", ["Расхождения при отгрузке по себестоимости", "Shipment cost discrepancies"])
     ],
     measures: [
-      field("quantity", ["Количество", "Кол-во", "Qty", "Quantity"], { required: true, kind: "number" }),
-      field("unitPrice", ["Цена", "Цена за единицу", "Закупочная цена", "Price"], { required: true, kind: "amount" }),
-      field("lineTotal", ["Сумма", "Сумма строки", "Итого", "Total"], { required: true, kind: "amount" }),
-      field("vat", ["НДС", "Сумма НДС", "VAT"], { kind: "amount" })
+      field("documentTotal", ["Сумма, р.", "Сумма", "Итого документа", "Document total"], { required: true, kind: "amount" }),
+      field("vat", ["Сумма НДС, р.", "Сумма НДС", "НДС", "VAT"], { kind: "amount" }),
+      field("netAmount", ["Сумма без НДС, р.", "Сумма без НДС", "Net amount"], { kind: "amount" })
     ],
-    reconciliation: ["Количество × цена за единицу ↔ сумма строки с допуском округления", "Сумма строк ↔ итог документа, если итог присутствует в выгрузке", "Дубли документов выявляются по поставщику + номеру + дате, но не удаляются автоматически"]
+    reconciliation: ["Это реестр приходных документов: Доп. информация не является построчной товарной детализацией", "Сумма документа сопоставляется с суммой без НДС + НДС, если налоговые поля заполнены", "Документы с Проведена = Нет не смешиваются с проведёнными", "Строка общего итога отделяется от документов и не включается в повторную сумму"]
   },
   labor_payroll: {
     id: "labor_payroll",
