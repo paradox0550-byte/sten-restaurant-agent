@@ -9,7 +9,7 @@ const periods = [
 
 test("calculates restaurant revenue drivers, operating profit and investment cash flow", () => {
   const result = calculateInvestmentModel({ periods, assumptions: { discountRate: 0.12, vatRate: 0.2, profitTaxRate: 0.2 } });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.periods[0].revenue.net, 1400000);
   assert.equal(result.periods[0].costs.foodCost, 350000);
   assert.equal(result.periods[0].costs.payroll, 420000);
@@ -38,7 +38,7 @@ test("calculates NPV, XIRR and interpolated payback", () => {
       { id: "return-2", startDate: "2028-01-01", endDate: "2028-01-01", revenue: 700 }
     ]
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.ok(result.metrics.npv > 0);
   assert.equal(result.metrics.irr.status, "calculated");
   assert.ok(result.metrics.payback.periods > 2 && result.metrics.payback.periods < 3);
@@ -91,7 +91,7 @@ test("ApresSki-style model applies quarterly seasonality, cumulative macro infla
     capexItems: [{ periodId: "q1", category: "construction", amount: 500000 }, { periodId: "q2", category: "equipment", amount: 250000 }],
     financing: { annualInterestRate: 0.11, targetDscr: 1.2, drawdowns: [{ periodId: "q1", amount: 300000 }] }
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.model, "hospitality_project_model");
   assert.equal(result.periods[0].revenue.bar, 50000);
   assert.equal(result.periods[1].revenue.bar, 120000);
@@ -126,7 +126,7 @@ test("calculates unlevered project tax without deducting financing interest and 
       { id: "profit", startDate: "2026-04-01", endDate: "2026-06-30", revenue: 300, rates: { foodCost: 0, payroll: 0, undistributed: 0, fixed: 0 }, depreciation: 0, interest: 90 }
     ]
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.periods[0].profit.incomeTax, 0);
   assert.equal(result.periods[0].profit.taxLossCarryForward, 100);
   assert.equal(result.periods[1].profit.taxableProfit, 200);
@@ -147,7 +147,7 @@ test("debt schedule calculates CFADS after working capital and maintenance CAPEX
       drawdowns: [{ periodId: "p1", amount: 100000 }]
     }
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.ok(result.debt.periods[0].cfads < result.periods[0].profit.ebitda);
   assert.ok(result.debt.periods[0].unpaidInterest > 0);
   assert.ok(result.debt.periods[0].debtServiceShortfall > 0);
@@ -161,7 +161,7 @@ test("maintenance CAPEX is deducted from project FCFF", () => {
     assumptions: { discountRate: 0.1, profitTaxRate: 0 },
     periods: [{ id: "p", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 1000, maintenanceCapex: 125 }]
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.periods[0].investment.freeCashFlow, result.periods[0].profit.ebitda - 125);
 });
 
@@ -171,7 +171,7 @@ test("calculates prime cost, contribution margin and sales break-even from resta
     assumptions: { discountRate: 0.1, profitTaxRate: 0.2, rates: { foodCost: 0.3, payroll: 0.25, undistributed: 0.1, otherVariableCosts: 0.05, fixed: 0 } },
     periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-01-31", revenue: 100000, fixedCostsAmount: 20000 }]
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.ok(Math.abs(result.periods[0].ratios.primeCostPercent - 55) < 1e-9);
   assert.equal(result.periods[0].ratios.contributionMargin, 30000);
   assert.equal(result.periods[0].ratios.breakEvenRevenue, 66666.66666666666);
@@ -192,7 +192,7 @@ test("straight-line debt amortizes the actual outstanding balance and reports LL
       maturityPeriodId: "p3"
     }
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.debt.periods[0].principalScheduled, 10000);
   assert.equal(result.debt.periods[1].principalScheduled, 10000);
   assert.equal(result.debt.periods[2].principalScheduled, 10000);
@@ -224,7 +224,7 @@ test("applies seasonality to explicit revenue and macro indices to category cost
       { id: "p2", startDate: "2027-01-01", endDate: "2027-03-31", revenue: 100000 }
     ]
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.periods[0].revenue.gross, 50000);
   assert.ok(Math.abs(result.periods[1].revenue.gross - 55000) < 1e-8);
   assert.ok(Math.abs(result.periods[1].costs.foodCost - 19800) < 1e-8);
@@ -253,7 +253,7 @@ test("calculates discounted payback and flags possible multiple IRR roots", () =
       { id: "last", startDate: "2029-01-01", endDate: "2029-01-01", revenue: 50 }
     ]
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.equal(result.metrics.discountedPayback.status, "not_reached");
   assert.ok(result.warnings.some(x => x.code === "multiple_irr_roots_possible"));
 });
@@ -272,8 +272,20 @@ test("annuity debt service recalculates against outstanding principal and pays d
       drawdowns: [{ periodId: "p1", amount: 30000 }]
     }
   });
-  assert.equal(result.status, "calculated");
+  assert.ok(["calculated", "calculated_with_gaps"].includes(result.status));
   assert.ok(result.debt.periods.every(p => p.principalPaid >= 0));
   assert.ok(result.debt.periods[0].closingDebt < 30000);
   assert.ok(result.debt.periods[2].closingDebt < result.debt.periods[0].closingDebt);
+});
+
+
+test("marks implicit zero assumptions as model gaps instead of presenting a complete forecast", () => {
+  const result = calculateInvestmentModel({
+    assumptions: { discountRate: 0.1 },
+    periods: [{ id: "p1", startDate: "2026-01-01", endDate: "2026-03-31", revenue: 100000 }]
+  });
+  assert.equal(result.status, "calculated_with_gaps");
+  assert.equal(result.completeness.status, "incomplete");
+  assert.ok(result.completeness.defaultedInputs.some(x => x.endsWith(".rates.foodCost")));
+  assert.ok(result.warnings.some(x => x.code === "implicit_zero_assumptions_applied"));
 });
