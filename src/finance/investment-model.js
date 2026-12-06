@@ -473,7 +473,7 @@ export function calculateHospitalityProjectModel({
   const debtDiscountRate = annualRate;
   const maturityId = financing.maturityPeriodId == null ? base.periods.at(-1).id : String(financing.maturityPeriodId);
   const maturityIndex = base.periods.findIndex(p => String(p.id) === maturityId);
-  if (maturityIndex < 0) errors.push({ path: "financing.maturityPeriodId", code: "unknown_period_id", value: maturityId });
+  if (maturityIndex < 0) return { status: "invalid", errors: [{ path: "financing.maturityPeriodId", code: "unknown_period_id", value: maturityId }], warnings, operatingModel: base };
   const debtCoverage = debtPeriods.map((period, index) => {
     const denominator = period.openingDebt + period.drawdown;
     const pvToMaturity = debtPeriods.slice(index, maturityIndex + 1).reduce((n, future, offset) => {
