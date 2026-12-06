@@ -315,14 +315,17 @@ export function calculateHospitalityProjectModel({
     let macroFactor = 1;
     if (inflationIndex !== undefined) {
       macroFactor = factorFor(macro.inflationIndexByYear, String(year), 1, `macro.inflationIndexByYear.${year}`);
+      if (macroFactor <= 0) errors.push({ path: `macro.inflationIndexByYear.${year}`, code: "positive_price_index_required" });
     } else {
       const baseYear = Number(macro.baseYear ?? year);
       const baseIndex = macro.inflationIndexByYear?.[String(baseYear)] ?? 1;
       if (!finiteNumber(baseIndex) || baseIndex <= 0) errors.push({ path: "macro.baseYear", code: "positive_base_index_required" });
       else {
         for (let y = baseYear + 1; y <= year; y++) {
-          const rate = factorFor(macro.inflationByYear, String(y), 0, `macro.inflationByYear.${y}`);
-          macroFactor *= 1 + rate;
+          const rawRate = macro.inflationByYear?.[String(y)];
+          if (!finiteNumber(rawRate) || rawRate <= -1) {
+            errors.push({ path: `macro.inflationByYear.${y}`, code: "annual_inflation_rate_required_above_minus_100_percent", value: rawRate ?? null });
+          } else macroFactor *= 1 + rawRate;
         }
       }
     }
@@ -332,6 +335,7 @@ export function calculateHospitalityProjectModel({
     const indexedRates = { ...(assumptions.rates ?? {}), ...(period.rates ?? {}) };
     for (const category of allowedCostCategories) {
       const index = factorFor(costIndices, category, 1, `macro.costIndexByCategoryByYear.${year}.${category}`);
+      if (index <= 0) errors.push({ path: `macro.costIndexByCategoryByYear.${year}.${category}`, code: "positive_cost_index_required" });
       if (indexedRates[category] !== undefined) indexedRates[category] *= index;
     }
     const bar = period.bar ? { ...period.bar, checks: period.bar.checks * season } : period.bar;
