@@ -151,3 +151,17 @@ test("P&L exposes EBIT, profit before tax and margins and rejects sign-conventio
   assert.equal(invalid.status, "invalid");
   assert.ok(invalid.errors.some(x => x.code === "expense_must_be_non_positive"));
 });
+
+
+test("P&L rejects unsupported category, currency and period formats", () => {
+  const result = calculateRestaurantPnl({
+    ...defaults,
+    currency: "RUBLES",
+    period: "October 2026",
+    lines: [{ id: "x", category: "miscellaneous", amount: 10 }]
+  });
+  assert.equal(result.status, "invalid");
+  assert.ok(result.errors.some(x => x.code === "unknown_pnl_category"));
+  assert.ok(result.errors.some(x => x.code === "iso_4217_currency_required"));
+  assert.ok(result.errors.some(x => x.code === "supported_period_format_required"));
+});
