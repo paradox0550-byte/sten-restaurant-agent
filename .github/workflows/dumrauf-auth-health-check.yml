@@ -2,6 +2,11 @@ name: DUMRAUF API authenticated health check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/dumrauf-auth-health-check.yml'
 
 permissions:
   contents: read
