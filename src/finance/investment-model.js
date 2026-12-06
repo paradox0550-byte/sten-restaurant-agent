@@ -151,14 +151,16 @@ export function calculateInvestmentModel({ periods = [], assumptions = {}, scena
     const takeaway = { ...(source.takeaway ?? {}), ...(override.takeaway ?? {}) };
     const rates = { ...(assumptions.rates ?? {}), ...(source.rates ?? {}), ...(scenario.rates ?? {}), ...(override.rates ?? {}) };
     const checks = (channel, channelName) => {
-      const count = requiredNumber(channel.checks ?? 0, path + "." + channelName + ".checks", errors, { min: 0 });
-      const average = requiredNumber(channel.averageCheck ?? 0, path + "." + channelName + ".averageCheck", errors, { min: 0 });
+      if (source.revenue !== undefined && channel.checks === undefined && channel.averageCheck === undefined) return 0;
+      const count = requiredNumber(defaultZero(channel.checks, path + "." + channelName + ".checks"), path + "." + channelName + ".checks", errors, { min: 0 });
+      const average = requiredNumber(defaultZero(channel.averageCheck, path + "." + channelName + ".averageCheck"), path + "." + channelName + ".averageCheck", errors, { min: 0 });
       return count === null || average === null ? null : count * average;
     };
     const derivedBarRevenue = checks(bar, "bar");
     const derivedTakeawayRevenue = checks(takeaway, "takeaway");
     const recognition = requiredNumber(override.recognitionIndex ?? source.recognitionIndex ?? 1, path + ".recognitionIndex", errors, { min: 0 });
     const inflation = requiredNumber(override.inflationIndex ?? source.inflationIndex ?? 1, path + ".inflationIndex", errors, { min: 0 });
+    if (source.revenue === undefined && !source.bar && !source.takeaway) defaultedInputs.push(path + ".revenue_or_channel_drivers");
     const revenueBase = source.revenue === undefined
       ? (derivedBarRevenue ?? 0) + (derivedTakeawayRevenue ?? 0)
       : requiredNumber(override.revenue ?? source.revenue, path + ".revenue", errors, { min: 0 });
@@ -425,7 +427,7 @@ export function calculateHospitalityProjectModel({
     assumptions: { ...assumptions, rates: { ...(assumptions.rates ?? {}) } },
     scenario
   });
-  if (base.status !== "calculated") return { ...base, errors: [...(base.errors ?? []), ...errors], warnings: [...(base.warnings ?? []), ...warnings] };
+  if (base.status !== "calculated" && base.status !== "calculated_with_gaps") return { ...base, errors: [...(base.errors ?? []), ...errors], warnings: [...(base.warnings ?? []), ...warnings] };
   if (errors.length) return { status: "invalid", errors, warnings, operatingModel: base };
 
   // Contractual debt schedule. CFADS is calculated independently from unlevered FCFF:
