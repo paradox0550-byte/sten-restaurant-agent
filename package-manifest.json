@@ -584,6 +584,7 @@
     "src/writing/review.js",
     "src/writing/tasks.js",
     "tests/api-host.test.js",
+    "tests/neon-auth.test.js",
     "tests/daily-monitor.test.js",
     "tests/director-calendar.test.js",
     "tests/evidence.test.js",
