@@ -33,6 +33,11 @@ async function readJson(request, maxBytes = 1_000_000) {
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { status: 400, code: "INVALID_JSON" }); }
 }
 
+function roleAtLeast(role, minimum) {
+  const rank = { viewer: 0, analyst: 1, manager: 2, admin: 3, owner: 4, service: 5 };
+  return (rank[role] ?? -1) >= (rank[minimum] ?? 99);
+}
+
 function validKey(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f]/.test(value);
 }
@@ -77,6 +82,10 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const actor = authContext.actor;
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    const minimumRole = path === "/mcp" || path.startsWith("/v1/yougile/") ? "manager"
+      : request.method === "POST" && (path === "/v1/memory" || path === "/v1/core/analyze") ? "analyst"
+      : "viewer";
+    if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
