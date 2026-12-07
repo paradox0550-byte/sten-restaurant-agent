@@ -217,6 +217,7 @@
     ".github/workflows/yougile-mcp-readonly-probe.yml",
     ".github/workflows/yougile-readonly-test.yml",
     ".gitignore",
+    "CNAME",
     "DISCLAIMER.md",
     "LEGAL_DEPLOYMENT_CHECKLIST.md",
     "LICENSE",
