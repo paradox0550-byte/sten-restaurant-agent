@@ -37,8 +37,13 @@ export async function verifyNeonAuthToken(token, env = process.env) {
   const header = decodeSegment(parts[0]);
   const claims = decodeSegment(parts[1]);
   if (header.alg !== "EdDSA" || typeof header.kid !== "string") throw new Error("Unsupported JWT algorithm");
+  // Neon Managed Auth's JWT audience is not guaranteed to equal the issuer.
+  // Validate it only when the deployment explicitly configures an audience.
+  const expectedAudience = env.NEON_AUTH_AUDIENCE;
   const audience = claims.aud;
-  const audienceMatches = audience === issuer || (Array.isArray(audience) && audience.includes(issuer));
+  const audienceMatches = !expectedAudience
+    || audience === expectedAudience
+    || (Array.isArray(audience) && audience.includes(expectedAudience));
   if (claims.iss !== issuer || !audienceMatches || typeof claims.sub !== "string" || !claims.sub) {
     throw new Error("Invalid JWT issuer, audience, or subject");
   }
