@@ -67,12 +67,19 @@ function setMode(next) {
   $("nameLabel").hidden = mode !== "signup";
   $("name").required = mode === "signup";
   $("password").autocomplete = mode === "signup" ? "new-password" : "current-password";
-  $("confirmPasswordLabel").hidden = mode !== "signup";
-  $("confirmPassword").required = mode === "signup";
+  $("password").setAttribute("aria-label", mode === "signup" ? "Пароль для нового аккаунта" : "Пароль для входа");
+  const signupMode = mode === "signup";
+  $("confirmPasswordLabel").hidden = !signupMode;
+  $("confirmPassword").required = signupMode;
+  $("confirmPassword").disabled = !signupMode;
   $("confirmPassword").value = "";
+  $("nameLabel").hidden = !signupMode;
+  $("name").disabled = !signupMode;
+  $("name").value = signupMode ? $("name").value : "";
   $("heading").textContent = mode === "signup" ? "Создать аккаунт" : "С возвращением";
   $("lead").textContent = mode === "signup" ? "Зарегистрируйтесь, чтобы начать работу с DUMICH AI." : "Войдите в личный кабинет DUMICH AI.";
   $("submit").textContent = mode === "signup" ? "Создать аккаунт" : "Войти";
+  $("authForm").setAttribute("data-mode", mode);
   message("");
 }
 $("loginTab").addEventListener("click", () => setMode("login"));
