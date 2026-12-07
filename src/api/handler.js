@@ -9,7 +9,14 @@ import { handleYouGileMcp } from "./yougile-mcp-handler.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "access-control-allow-origin": "https://app.dumrauf.online",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "Authorization, Content-Type",
+    "vary": "Origin"
+  }
 });
 
 function safeEqual(left, right) {
@@ -56,7 +63,14 @@ function validateAnalysisInput(body) {
 
 export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
   return async function handler(request) {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS" } });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+      allow: "GET, POST, OPTIONS",
+      "access-control-allow-origin": "https://app.dumrauf.online",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "Authorization, Content-Type",
+      "access-control-max-age": "600",
+      vary: "Origin"
+    } });
     if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
     if (!pool) return json({ error: "database_not_configured" }, 503);
 
@@ -69,7 +83,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const claims = await verifyNeonAuthToken(bearer, env);
         const membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
         if (!membership) return json({ error: "tenant_membership_required" }, 403);
-        authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role };
+        authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
       } catch {
         return json({ error: "unauthorized" }, 401);
       }
@@ -91,6 +105,15 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
         return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
+      }
+
+      if (request.method === "GET" && path === "/v1/me") {
+        return json({
+          status: "ok",
+          user: { id: actor },
+          organization: { id: tenantId, name: authContext.organizationName ?? null },
+          membership: { role: authContext.role, status: "active" }
+        });
       }
 
       if (request.method === "GET" && path === "/v1/health") {
