@@ -121,11 +121,27 @@ async function refreshSession() {
     }
     const membership = await response.json().catch(() => ({}));
     if (!response.ok) {
-      $("membershipNotice").textContent = response.status === 403
+      const authMessages = {
+        bearer_token_missing: "Neon Auth не передал Bearer-токен в API. Повторите вход.",
+        jwt_algorithm_or_kid_invalid: "API получил токен с неподдерживаемым алгоритмом или без kid.",
+        jwt_issuer_mismatch: "Издатель токена (iss) не совпадает с настройкой API.",
+        jwt_audience_mismatch: "Аудитория токена (aud) не совпадает с настройкой API.",
+        jwt_expired: "Срок действия токена истёк. Выйдите и войдите снова.",
+        jwt_not_active: "Токен ещё не активен. Проверьте время устройства и повторите вход.",
+        jwt_signing_key_not_found: "Ключ подписи kid отсутствует в JWKS Neon Auth.",
+        jwt_signature_invalid: "Подпись токена не прошла проверку. Проверьте JWKS и алгоритм.",
+        jwks_fetch_failed: "API не смог загрузить ключи Neon Auth (JWKS).",
+        jwks_invalid: "Neon Auth вернул некорректный набор JWKS.",
+        jwt_subject_missing: "В токене отсутствует идентификатор пользователя (sub).",
+        tenant_membership_required: "Аккаунт подтверждён, но активное членство в организации не найдено.",
+        membership_lookup_failed: "API не смог проверить членство в базе данных."
+      };
+      const apiError = typeof membership?.error === "string" ? membership.error : "";
+      $("membershipNotice").textContent = authMessages[apiError] || (response.status === 403
         ? "Аккаунт найден, но доступ к организации ещё не назначен."
         : response.status === 401
-          ? "Сессия не прошла проверку API. Выйдите и войдите снова."
-          : "Не удалось проверить доступ к рабочему пространству. Попробуйте позже.";
+          ? "API отклонил токен. Код: " + (apiError || "unauthorized")
+          : "Не удалось проверить доступ к рабочему пространству. Код: " + (apiError || response.status));
       return true;
     }
     if (membership?.status !== "ok" || membership?.membership?.status !== "active") {
