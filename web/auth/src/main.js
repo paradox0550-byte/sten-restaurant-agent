@@ -20,6 +20,11 @@ root.innerHTML = `
         <button class="tab active" id="loginTab" type="button">Вход</button>
         <button class="tab" id="signupTab" type="button">Регистрация</button>
       </div>
+      <button class="google-login" id="googleLogin" type="button">
+        <span class="google-mark" aria-hidden="true">G</span>
+        <span>Войти через Google</span>
+      </button>
+      <div class="auth-divider"><span>или по электронной почте</span></div>
       <form id="authForm">
         <label id="nameLabel" hidden>Имя
           <input id="name" name="name" autocomplete="name" maxlength="80" />
@@ -70,6 +75,22 @@ function setMode(next) {
 }
 $("loginTab").addEventListener("click", () => setMode("login"));
 $("signupTab").addEventListener("click", () => setMode("signup"));
+
+$("googleLogin").addEventListener("click", async () => {
+  const button = $("googleLogin");
+  button.disabled = true;
+  message("Переходим к безопасной авторизации Google…", "success");
+  try {
+    const result = await auth.signIn.social({
+      provider: "google",
+      callbackURL: window.location.origin
+    });
+    if (result?.error) throw new Error(result.error.message || "Не удалось войти через Google");
+  } catch (error) {
+    message(error?.message || "Ошибка входа через Google.", "error");
+    button.disabled = false;
+  }
+});
 
 async function refreshSession() {
   try {
