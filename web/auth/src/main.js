@@ -108,10 +108,14 @@ async function refreshSession() {
     $("loginTab").hidden = true;
     $("signupTab").hidden = true;
 
-    // Neon Managed Better Auth returns the signed JWT in data.session.token.
-    const accessToken = session?.token;
-    if (!accessToken) {
-      $("membershipNotice").textContent = "Сессия активна, но токен доступа не получен. Выйдите и войдите снова.";
+    // Managed Neon Auth exposes the API bearer JWT through auth.token(),
+    // not getSession().data.session.token. Session cookies and API JWTs are
+    // separate credentials; always request the documented token explicitly.
+    const tokenResult = await auth.token();
+    if (tokenResult?.error) throw new Error(tokenResult.error.message || "Не удалось получить токен API");
+    const accessToken = tokenResult?.data?.token;
+    if (typeof accessToken !== "string" || !accessToken) {
+      $("membershipNotice").textContent = "Сессия активна, но Neon Auth не выдал API-токен. Повторите вход.";
       return true;
     }
 
