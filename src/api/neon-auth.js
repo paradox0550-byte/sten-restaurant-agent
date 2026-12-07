@@ -22,7 +22,16 @@ async function getJwks(url) {
 export async function verifyNeonAuthToken(token, env = process.env) {
   if (typeof token !== "string" || !token || token.length > 16_384) throw new Error("Missing access token");
   const jwksUrl = env.NEON_AUTH_JWKS_URL;
-  const issuer = env.NEON_AUTH_ISSUER;
+  // Neon Managed Auth issues JWTs with the origin of NEON_AUTH_BASE_URL as `iss`.
+  // Prefer deriving it from the branch-injected base URL so a stale manually
+  // configured NEON_AUTH_ISSUER cannot reject otherwise valid tokens.
+  let issuer = "";
+  if (env.NEON_AUTH_BASE_URL) {
+    try { issuer = new URL(env.NEON_AUTH_BASE_URL).origin; }
+    catch { throw Object.assign(new Error("Invalid Neon Auth base URL"), { code: "NEON_AUTH_BASE_URL_INVALID", stage: "configuration" }); }
+  } else {
+    issuer = env.NEON_AUTH_ISSUER ?? "";
+  }
   if (!jwksUrl || !issuer) throw new Error("Neon Auth issuer/JWKS are not configured");
 
   const parts = token.split(".");
