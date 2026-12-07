@@ -58,7 +58,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const bearer = readBearer(request);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
-      authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor, role: "service" };
+      authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
       try {
         const claims = await verifyNeonAuthToken(bearer, env);
@@ -116,7 +116,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         if (invalid) return json({ error: "invalid_analysis_request", message: invalid }, 400);
         const analysis = buildExpertAnalysis(body);
         await audit.write({
-          tenantId, type: "core.analysis", at: clock(), actor: "api-token",
+          tenantId, type: "core.analysis", at: clock(), actor,
           outcome: analysis.status, metadata: { queryLength: body.query.length, readiness: analysis.readiness, retrievedKnowledgeCount: analysis.integrity.retrievedKnowledgeCount }
         });
         return json({ status: analysis.status, analysis });
@@ -126,7 +126,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
       if (status >= 500) {
-        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor: "api-token", outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
+        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
       }
       return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}) }, status);
     }
