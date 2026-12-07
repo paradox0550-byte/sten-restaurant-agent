@@ -87,9 +87,8 @@ async function refreshSession() {
     $("loginTab").hidden = true;
     $("signupTab").hidden = true;
 
-    // session.token is an opaque Better Auth session identifier, not a JWT.
-    // Neon Auth exposes the signed access JWT through getJWTToken().
-    const accessToken = await auth.getJWTToken?.();
+    // Neon Managed Better Auth returns the signed JWT in data.session.token.
+    const accessToken = session?.token;
     if (!accessToken) {
       $("membershipNotice").textContent = "Сессия активна, но токен доступа не получен. Выйдите и войдите снова.";
       return true;
