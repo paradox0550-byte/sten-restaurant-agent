@@ -74,19 +74,37 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
     if (!pool) return json({ error: "database_not_configured" }, 503);
 
+    const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
-      try {
-        const claims = await verifyNeonAuthToken(bearer, env);
-        const membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
-        if (!membership) return json({ error: "tenant_membership_required" }, 403);
-        authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
-      } catch {
-        return json({ error: "unauthorized" }, 401);
+      if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
+        console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: "authorization_header", code: "BEARER_TOKEN_MISSING", hasAuthorizationHeader: Boolean(authorizationHeader), hasBearerPrefix: authorizationHeader.startsWith("Bearer ") }));
+        return json({ error: "bearer_token_missing", message: "Authorization: Bearer token is required" }, 401);
       }
+      let claims;
+      try {
+        claims = await verifyNeonAuthToken(bearer, env);
+      } catch (error) {
+        const code = error?.code ?? "JWT_VERIFICATION_FAILED";
+        console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: error?.stage ?? "token_verification", code, httpStatus: error?.httpStatus ?? null, kid: error?.kid ?? null }));
+        return json({ error: code.toLowerCase(), message: error?.message ?? "Token verification failed" }, 401);
+      }
+      let membership;
+      try {
+        membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
+      } catch (error) {
+        console.error("[DUMICH_AUTH]", JSON.stringify({ event: "membership_lookup_failed", stage: "membership", code: error?.code ?? "MEMBERSHIP_QUERY_FAILED" }));
+        return json({ error: "membership_lookup_failed", message: "Could not verify workspace membership" }, 503);
+      }
+      if (!membership) {
+        console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: "membership", code: "TENANT_MEMBERSHIP_REQUIRED" }));
+        return json({ error: "tenant_membership_required", message: "User is authenticated but has no active tenant membership" }, 403);
+      }
+      console.info("[DUMICH_AUTH]", JSON.stringify({ event: "auth_accepted", stage: "membership", role: membership.role, membershipActive: true }));
+      authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
     }
 
     const tenantId = authContext.tenantId;
