@@ -512,6 +512,7 @@
     "skills/root-cause-analysis/SKILL.md",
     "skills/root-cause-analysis/integrated-diagnosis.md",
     "src/api/handler.js",
+    "src/api/neon-auth.js",
     "src/api/yougile-handler.js",
     "src/api/yougile-mcp-handler.js",
     "src/evaluation/knowledge-quality.js",
