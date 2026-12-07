@@ -2,6 +2,7 @@ import { createAuthClient } from "@neon/auth";
 import "./style.css";
 
 const AUTH_URL = "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth";
+const API_URL = "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech";
 const auth = createAuthClient(AUTH_URL);
 const root = document.querySelector("#app");
 
@@ -35,7 +36,12 @@ root.innerHTML = `
       <section id="sessionBox" class="session" hidden>
         <div class="session-title">Аккаунт подтверждён</div>
         <p id="sessionEmail"></p>
-        <p class="pending">Доступ к рабочему пространству будет открыт после назначения организации и роли администратора.</p>
+        <div id="workspaceBox" class="workspace" hidden>
+          <div class="session-title" id="workspaceName">Рабочее пространство</div>
+          <p id="workspaceRole" class="pending">Проверяем права доступа…</p>
+          <p id="workspaceStatus" class="pending">Проверяем подключение к DUMICH AI…</p>
+        </div>
+        <p id="membershipNotice" class="pending">Проверяем организацию и роль…</p>
         <button class="secondary" id="logout" type="button">Выйти</button>
       </section>
       <p class="footnote">Ваш пароль обрабатывается Neon Auth. DUMICH AI не сохраняет его на этой странице.</p>
@@ -68,18 +74,56 @@ $("signupTab").addEventListener("click", () => setMode("signup"));
 async function refreshSession() {
   try {
     const result = await auth.getSession();
-    const session = result?.data;
-    if (session?.user) {
-      $("authForm").hidden = true;
-      $("sessionBox").hidden = false;
-      $("sessionEmail").textContent = session.user.email || session.user.name || "Пользователь";
-      $("heading").textContent = "Вы вошли";
-      $("lead").textContent = "Авторизация прошла успешно.";
-      $("loginTab").hidden = true;
-      $("signupTab").hidden = true;
+    const data = result?.data;
+    const session = data?.session;
+    const user = data?.user;
+    if (!user) return false;
+
+    $("authForm").hidden = true;
+    $("sessionBox").hidden = false;
+    $("sessionEmail").textContent = user.email || user.name || "Пользователь";
+    $("heading").textContent = "Вы вошли";
+    $("lead").textContent = "Авторизация прошла успешно.";
+    $("loginTab").hidden = true;
+    $("signupTab").hidden = true;
+
+    const accessToken = session?.token || data?.token;
+    if (!accessToken) {
+      $("membershipNotice").textContent = "Сессия активна, но токен доступа не получен. Выйдите и войдите снова.";
+      return true;
     }
-  } catch {
-    // A missing session is the normal signed-out state.
+
+    $("membershipNotice").textContent = "Проверяем организацию и роль…";
+    const response = await fetch(API_URL + "/v1/me", {
+      method: "GET",
+      headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+      cache: "no-store"
+    });
+    const membership = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      $("membershipNotice").textContent = response.status === 403
+        ? "Аккаунт найден, но доступ к организации ещё не назначен."
+        : response.status === 401
+          ? "Сессия не прошла проверку API. Выйдите и войдите снова."
+          : "Не удалось проверить доступ к рабочему пространству. Попробуйте позже.";
+      return true;
+    }
+    if (membership?.status !== "ok" || membership?.membership?.status !== "active") {
+      $("membershipNotice").textContent = "API не подтвердил активное членство. Доступ не открыт.";
+      return true;
+    }
+
+    $("workspaceBox").hidden = false;
+    $("workspaceName").textContent = membership.organization?.name || "Рабочее пространство";
+    const roleLabels = { owner: "Владелец", admin: "Администратор", manager: "Управляющий", analyst: "Аналитик", viewer: "Наблюдатель" };
+    $("workspaceRole").textContent = "Ваша роль: " + (roleLabels[membership.membership.role] || membership.membership.role);
+    $("workspaceStatus").textContent = "Подключение к DUMICH AI подтверждено.";
+    $("membershipNotice").textContent = "Доступ к рабочему пространству открыт.";
+    $("membershipNotice").className = "pending success";
+    return true;
+  } catch (error) {
+    $("membershipNotice").textContent = error?.message || "Не удалось проверить сессию и доступ.";
+    return false;
   }
 }
 
@@ -96,10 +140,8 @@ $("authForm").addEventListener("submit", async (event) => {
       : await auth.signIn.email({ email, password });
     if (result?.error) throw new Error(result.error.message || "Не удалось выполнить авторизацию");
     message(mode === "signup" ? "Аккаунт создан. Проверяем сессию…" : "Вход выполнен. Проверяем сессию…", "success");
-    await refreshSession();
-    if ($("sessionBox").hidden) {
-      message("Запрос выполнен. Если требуется подтверждение почты, проверьте входящие письма.", "success");
-    }
+    const active = await refreshSession();
+    if (!active) message("Запрос выполнен. Если требуется подтверждение почты, проверьте входящие письма.", "success");
   } catch (error) {
     message(error?.message || "Ошибка авторизации. Попробуйте ещё раз.", "error");
   } finally {
@@ -112,6 +154,9 @@ $("logout").addEventListener("click", async () => {
     await auth.signOut();
     $("authForm").hidden = false;
     $("sessionBox").hidden = true;
+    $("workspaceBox").hidden = true;
+    $("membershipNotice").textContent = "Проверяем организацию и роль…";
+    $("membershipNotice").className = "pending";
     $("loginTab").hidden = false;
     $("signupTab").hidden = false;
     setMode("login");
