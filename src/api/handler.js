@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
@@ -49,19 +50,31 @@ function validateAnalysisInput(body) {
 }
 
 export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
-  const tenantPool = pool ? createTenantScopedPool({ pool, getTenantId: () => env.DUMRAUF_TENANT_ID }) : null;
-  const memory = tenantPool ? new PostgresTenantMemory({ pool: tenantPool }) : null;
-  const audit = tenantPool ? new PostgresAuditSink({ pool: tenantPool }) : null;
-
   return async function handler(request) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS" } });
     if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
-    if (!env.DUMRAUF_API_TOKEN || !env.DUMRAUF_TENANT_ID || !safeEqual(readBearer(request), env.DUMRAUF_API_TOKEN)) {
-      return json({ error: "unauthorized" }, 401);
-    }
-    if (!pool || !memory || !audit) return json({ error: "database_not_configured" }, 503);
+    if (!pool) return json({ error: "database_not_configured" }, 503);
 
-    const tenantId = env.DUMRAUF_TENANT_ID;
+    const bearer = readBearer(request);
+    let authContext = null;
+    if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
+      authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor, role: "service" };
+    } else {
+      try {
+        const claims = await verifyNeonAuthToken(bearer, env);
+        const membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
+        if (!membership) return json({ error: "tenant_membership_required" }, 403);
+        authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role };
+      } catch {
+        return json({ error: "unauthorized" }, 401);
+      }
+    }
+
+    const tenantId = authContext.tenantId;
+    const tenantPool = createTenantScopedPool({ pool, getTenantId: () => tenantId });
+    const memory = new PostgresTenantMemory({ pool: tenantPool });
+    const audit = new PostgresAuditSink({ pool: tenantPool });
+    const actor = authContext.actor;
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
@@ -87,7 +100,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const body = await readJson(request);
         if (!validKey(body?.namespace) || !validKey(body?.key) || body.value === undefined) return json({ error: "invalid_memory_payload" }, 400);
         const result = await memory.set({ tenantId, namespace: body.namespace, key: body.key, value: body.value });
-        await audit.write({ tenantId, type: "memory.write", at: clock(), actor: "api-token", outcome: "success", metadata: { namespace: body.namespace, key: body.key } });
+        await audit.write({ tenantId, type: "memory.write", at: clock(), actor, outcome: "success", metadata: { namespace: body.namespace, key: body.key } });
         return json(result, 201);
       }
 
