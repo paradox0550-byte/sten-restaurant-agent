@@ -5,6 +5,7 @@ on:
     paths:
       - "web/auth/**"
       - ".github/workflows/deploy-auth-page.yml"
+      - "CNAME"
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +28,12 @@ jobs:
       - name: Build static auth page
         working-directory: web/auth
         run: npm run build
+      - name: Prepare Pages artifact
+        run: |
+          cp CNAME web/auth/dist/CNAME
+          touch web/auth/dist/.nojekyll
+          test -s web/auth/dist/index.html
+          grep -q "DUMICH" web/auth/dist/index.html
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
