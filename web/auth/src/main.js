@@ -101,7 +101,9 @@ async function refreshSession() {
     $("loginTab").hidden = true;
     $("signupTab").hidden = true;
 
-    const accessToken = await neonAuth.getJWTToken();
+    // Neon Managed Better Auth exposes the signed API JWT on the session.
+    // Read it from the same getSession() response instead of a separate helper.
+    const accessToken = typeof session?.token === "string" ? session.token : "";
     if (typeof accessToken !== "string" || !accessToken) {
       $("membershipNotice").textContent = "Сессия активна, но Neon Auth не выдал API-токен. Повторите вход.";
       return true;
