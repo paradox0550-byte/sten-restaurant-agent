@@ -1,9 +1,10 @@
-import { createAuthClient } from "@neon/auth";
+import { createInternalNeonAuth } from "@neon/auth";
 import "./style.css";
 
 const AUTH_URL = "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth";
 const API_URL = "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech";
-const auth = createAuthClient(AUTH_URL);
+const neonAuth = createInternalNeonAuth(AUTH_URL);
+const auth = neonAuth.adapter;
 const root = document.querySelector("#app");
 
 root.innerHTML = `
@@ -20,11 +21,6 @@ root.innerHTML = `
         <button class="tab active" id="loginTab" type="button">Вход</button>
         <button class="tab" id="signupTab" type="button">Регистрация</button>
       </div>
-      <button class="google-login" id="googleLogin" type="button">
-        <span class="google-mark" aria-hidden="true">G</span>
-        <span>Войти через Google</span>
-      </button>
-      <div class="auth-divider"><span>или по электронной почте</span></div>
       <form id="authForm">
         <label id="nameLabel" hidden>Имя
           <input id="name" name="name" autocomplete="name" maxlength="80" />
@@ -34,6 +30,9 @@ root.innerHTML = `
         </label>
         <label>Пароль
           <input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" />
+        </label>
+        <label id="confirmPasswordLabel" hidden>Повторите пароль
+          <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" />
         </label>
         <button class="submit" id="submit" type="submit">Войти</button>
       </form>
@@ -68,6 +67,9 @@ function setMode(next) {
   $("nameLabel").hidden = mode !== "signup";
   $("name").required = mode === "signup";
   $("password").autocomplete = mode === "signup" ? "new-password" : "current-password";
+  $("confirmPasswordLabel").hidden = mode !== "signup";
+  $("confirmPassword").required = mode === "signup";
+  $("confirmPassword").value = "";
   $("heading").textContent = mode === "signup" ? "Создать аккаунт" : "С возвращением";
   $("lead").textContent = mode === "signup" ? "Зарегистрируйтесь, чтобы начать работу с DUMICH AI." : "Войдите в личный кабинет DUMICH AI.";
   $("submit").textContent = mode === "signup" ? "Создать аккаунт" : "Войти";
@@ -75,22 +77,6 @@ function setMode(next) {
 }
 $("loginTab").addEventListener("click", () => setMode("login"));
 $("signupTab").addEventListener("click", () => setMode("signup"));
-
-$("googleLogin").addEventListener("click", async () => {
-  const button = $("googleLogin");
-  button.disabled = true;
-  message("Переходим к безопасной авторизации Google…", "success");
-  try {
-    const result = await auth.signIn.social({
-      provider: "google",
-      callbackURL: window.location.origin
-    });
-    if (result?.error) throw new Error(result.error.message || "Не удалось войти через Google");
-  } catch (error) {
-    message(error?.message || "Ошибка входа через Google.", "error");
-    button.disabled = false;
-  }
-});
 
 async function refreshSession() {
   try {
@@ -108,23 +94,24 @@ async function refreshSession() {
     $("loginTab").hidden = true;
     $("signupTab").hidden = true;
 
-    // Managed Neon Auth exposes the API bearer JWT through auth.token(),
-    // not getSession().data.session.token. Session cookies and API JWTs are
-    // separate credentials; always request the documented token explicitly.
-    const tokenResult = await auth.token();
-    if (tokenResult?.error) throw new Error(tokenResult.error.message || "Не удалось получить токен API");
-    const accessToken = tokenResult?.data?.token;
+    const accessToken = await neonAuth.getJWTToken();
     if (typeof accessToken !== "string" || !accessToken) {
       $("membershipNotice").textContent = "Сессия активна, но Neon Auth не выдал API-токен. Повторите вход.";
       return true;
     }
 
     $("membershipNotice").textContent = "Проверяем организацию и роль…";
-    const response = await fetch(API_URL + "/v1/me", {
-      method: "GET",
-      headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
-      cache: "no-store"
-    });
+    let response;
+    try {
+      response = await fetch(API_URL + "/v1/me", {
+        method: "GET",
+        headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+        cache: "no-store"
+      });
+    } catch {
+      $("membershipNotice").textContent = "Не удалось связаться с API DUMICH AI. Возможна сетевая блокировка или проблема VPN. Проверьте подключение и повторите вход.";
+      return true;
+    }
     const membership = await response.json().catch(() => ({}));
     if (!response.ok) {
       $("membershipNotice").textContent = response.status === 403
@@ -160,6 +147,11 @@ $("authForm").addEventListener("submit", async (event) => {
   message(mode === "signup" ? "Создаём аккаунт…" : "Проверяем данные…");
   const email = $("email").value.trim();
   const password = $("password").value;
+  if (mode === "signup" && password !== $("confirmPassword").value) {
+    message("Пароли не совпадают. Проверьте оба поля.", "error");
+    button.disabled = false;
+    return;
+  }
   try {
     const result = mode === "signup"
       ? await auth.signUp.email({ name: $("name").value.trim(), email, password })
