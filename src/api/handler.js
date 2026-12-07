@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
@@ -8,7 +9,14 @@ import { handleYouGileMcp } from "./yougile-mcp-handler.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "access-control-allow-origin": "https://app.dumrauf.online",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "Authorization, Content-Type",
+    "vary": "Origin"
+  }
 });
 
 function safeEqual(left, right) {
@@ -32,6 +40,11 @@ async function readJson(request, maxBytes = 1_000_000) {
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { status: 400, code: "INVALID_JSON" }); }
 }
 
+function roleAtLeast(role, minimum) {
+  const rank = { viewer: 0, analyst: 1, manager: 2, admin: 3, owner: 4, service: 5 };
+  return (rank[role] ?? -1) >= (rank[minimum] ?? 99);
+}
+
 function validKey(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f]/.test(value);
 }
@@ -49,26 +62,58 @@ function validateAnalysisInput(body) {
 }
 
 export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
-  const tenantPool = pool ? createTenantScopedPool({ pool, getTenantId: () => env.DUMRAUF_TENANT_ID }) : null;
-  const memory = tenantPool ? new PostgresTenantMemory({ pool: tenantPool }) : null;
-  const audit = tenantPool ? new PostgresAuditSink({ pool: tenantPool }) : null;
-
   return async function handler(request) {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS" } });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+      allow: "GET, POST, OPTIONS",
+      "access-control-allow-origin": "https://app.dumrauf.online",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "Authorization, Content-Type",
+      "access-control-max-age": "600",
+      vary: "Origin"
+    } });
     if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
-    if (!env.DUMRAUF_API_TOKEN || !env.DUMRAUF_TENANT_ID || !safeEqual(readBearer(request), env.DUMRAUF_API_TOKEN)) {
-      return json({ error: "unauthorized" }, 401);
-    }
-    if (!pool || !memory || !audit) return json({ error: "database_not_configured" }, 503);
+    if (!pool) return json({ error: "database_not_configured" }, 503);
 
-    const tenantId = env.DUMRAUF_TENANT_ID;
+    const bearer = readBearer(request);
+    let authContext = null;
+    if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
+      authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
+    } else {
+      try {
+        const claims = await verifyNeonAuthToken(bearer, env);
+        const membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
+        if (!membership) return json({ error: "tenant_membership_required" }, 403);
+        authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
+      } catch {
+        return json({ error: "unauthorized" }, 401);
+      }
+    }
+
+    const tenantId = authContext.tenantId;
+    const tenantPool = createTenantScopedPool({ pool, getTenantId: () => tenantId });
+    const memory = new PostgresTenantMemory({ pool: tenantPool });
+    const audit = new PostgresAuditSink({ pool: tenantPool });
+    const actor = authContext.actor;
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    const minimumRole = path === "/mcp" || path.startsWith("/v1/yougile/") ? "manager"
+      : request.method === "POST" && (path === "/v1/memory" || path === "/v1/core/analyze") ? "analyst"
+      : "viewer";
+    if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
         return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
+      }
+
+      if (request.method === "GET" && path === "/v1/me") {
+        return json({
+          status: "ok",
+          user: { id: actor },
+          organization: { id: tenantId, name: authContext.organizationName ?? null },
+          membership: { role: authContext.role, status: "active" }
+        });
       }
 
       if (request.method === "GET" && path === "/v1/health") {
@@ -87,7 +132,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const body = await readJson(request);
         if (!validKey(body?.namespace) || !validKey(body?.key) || body.value === undefined) return json({ error: "invalid_memory_payload" }, 400);
         const result = await memory.set({ tenantId, namespace: body.namespace, key: body.key, value: body.value });
-        await audit.write({ tenantId, type: "memory.write", at: clock(), actor: "api-token", outcome: "success", metadata: { namespace: body.namespace, key: body.key } });
+        await audit.write({ tenantId, type: "memory.write", at: clock(), actor, outcome: "success", metadata: { namespace: body.namespace, key: body.key } });
         return json(result, 201);
       }
 
@@ -103,7 +148,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         if (invalid) return json({ error: "invalid_analysis_request", message: invalid }, 400);
         const analysis = buildExpertAnalysis(body);
         await audit.write({
-          tenantId, type: "core.analysis", at: clock(), actor: "api-token",
+          tenantId, type: "core.analysis", at: clock(), actor,
           outcome: analysis.status, metadata: { queryLength: body.query.length, readiness: analysis.readiness, retrievedKnowledgeCount: analysis.integrity.retrievedKnowledgeCount }
         });
         return json({ status: analysis.status, analysis });
@@ -113,7 +158,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
       if (status >= 500) {
-        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor: "api-token", outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
+        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
       }
       return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}) }, status);
     }
