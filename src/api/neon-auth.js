@@ -37,7 +37,11 @@ export async function verifyNeonAuthToken(token, env = process.env) {
   const header = decodeSegment(parts[0]);
   const claims = decodeSegment(parts[1]);
   if (header.alg !== "EdDSA" || typeof header.kid !== "string") throw new Error("Unsupported JWT algorithm");
-  if (claims.iss !== issuer || typeof claims.sub !== "string" || !claims.sub) throw new Error("Invalid JWT issuer or subject");
+  const audience = claims.aud;
+  const audienceMatches = audience === issuer || (Array.isArray(audience) && audience.includes(issuer));
+  if (claims.iss !== issuer || !audienceMatches || typeof claims.sub !== "string" || !claims.sub) {
+    throw new Error("Invalid JWT issuer, audience, or subject");
+  }
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isFinite(claims.exp) || claims.exp <= now) throw new Error("Expired JWT");
   if (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now)) throw new Error("JWT not active");
