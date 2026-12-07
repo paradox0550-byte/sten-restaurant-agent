@@ -71,8 +71,11 @@ export async function resolveNeonAuthMembership({ pool, authUserId }) {
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.auth_user_id', $1, true)", [authUserId]);
+    // The application runtime role is intentionally not granted access to
+    // Neon Auth's private organization table. Membership authorization must
+    // rely only on the app-owned mapping table.
     const result = await client.query(
-      "SELECT m.tenant_id, m.role, o.name AS organization_name FROM public.dumrauf_auth_memberships m LEFT JOIN neon_auth.organization o ON o.id::text = m.tenant_id WHERE m.auth_user_id = $1 AND m.status = 'active' LIMIT 1",
+      "SELECT tenant_id, role, NULL::text AS organization_name FROM public.dumrauf_auth_memberships WHERE auth_user_id = $1 AND status = 'active' LIMIT 1",
       [authUserId]
     );
     await client.query("COMMIT");
