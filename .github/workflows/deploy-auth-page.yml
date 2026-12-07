@@ -1,7 +1,7 @@
 name: Deploy DUMICH Auth Page
 on:
   push:
-    branches: [feature/neon-auth-api]
+    branches: [main, feature/neon-auth-api]
     paths:
       - "web/auth/**"
       - ".github/workflows/deploy-auth-page.yml"
@@ -27,6 +27,9 @@ jobs:
       - name: Build static auth page
         working-directory: web/auth
         run: npm run build
+      - name: Preserve custom domain in Pages artifact
+        run: cp CNAME web/auth/dist/CNAME
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
