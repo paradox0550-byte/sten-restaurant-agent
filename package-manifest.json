@@ -214,6 +214,7 @@
     ".github/workflows/prepare-yougile-krasnaya-polyana-board.yml",
     ".github/workflows/publish-release-assets.yml",
     ".github/workflows/smoke-test-dumrauf-yougile.yml",
+    ".github/workflows/update-neon-dev-openai-secret.yml",
     ".github/workflows/yougile-mcp-readonly-probe.yml",
     ".github/workflows/yougile-readonly-test.yml",
     ".gitignore",
