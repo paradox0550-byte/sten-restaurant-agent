@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, randomUUID } from "node:crypto";
 import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
@@ -39,6 +39,20 @@ async function readJson(request, maxBytes = 1_000_000) {
   if (Buffer.byteLength(raw, "utf8") > maxBytes) throw Object.assign(new Error("Request body is too large"), { status: 413, code: "BODY_TOO_LARGE" });
   try { return JSON.parse(raw); }
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { status: 400, code: "INVALID_JSON" }); }
+}
+
+function toolPermissionsForRole(role) {
+  // The membership role is read from the server-owned Neon mapping table.
+  // Keep the grant set explicit and least-privilege; request JSON cannot add permissions.
+  const grants = {
+    viewer: ["memory.read"],
+    analyst: ["memory.read"],
+    manager: ["memory.read"],
+    admin: ["memory.read"],
+    owner: ["memory.read"],
+    service: ["memory.read"]
+  };
+  return grants[role] ? [...grants[role]] : [];
 }
 
 function roleAtLeast(role, minimum) {
@@ -162,6 +176,9 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       }
 
       if (request.method === "POST" && path === "/v1/agent/run") {
+        const traceId = randomUUID();
+        const permissions = toolPermissionsForRole(authContext.role);
+        if (!permissions.includes("memory.read")) return json({ error: "forbidden", message: "Membership role does not grant memory.read" }, 403);
         const body = await readJson(request);
         if (!Array.isArray(body?.messages) || body.messages.length < 1 || body.messages.length > 30 ||
             body.messages.some(message => !message || !["user", "assistant"].includes(message.role) ||
@@ -191,7 +208,15 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
             return memory.get({ tenantId: toolTenantId, namespace, key });
           }
         });
-        const runtime = createPostgresStenRuntime({ providers, tools, pool: tenantPool, clock });
+        const traceAudit = {
+          write: event => audit.write({
+            ...event,
+            actor,
+            metadata: { ...(event.metadata ?? {}), trace_id: traceId, organization_id: tenantId }
+          }),
+          list: args => audit.list(args)
+        };
+        const runtime = createPostgresStenRuntime({ providers, tools, pool: tenantPool, audit: traceAudit, clock });
         const systemMessage = {
           role: "system",
           content: [
@@ -206,16 +231,19 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
           tenantId,
           providerId: "openai",
           messages: [systemMessage, ...body.messages],
-          permissions: ["memory.read"],
+          permissions,
+          actor,
+          traceId,
           maxSteps: 6
         });
         await audit.write({
           tenantId, type: "agent.request", at: clock(), actor,
           outcome: result.status,
-          metadata: { provider: "openai", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0 }
+          metadata: { provider: "openai", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0, trace_id: traceId, organization_id: tenantId }
         });
         return json({
           status: result.status,
+          trace_id: traceId,
           response: result.response?.text ?? null,
           toolResults: result.toolResults,
           steps: result.steps
