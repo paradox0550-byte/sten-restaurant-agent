@@ -201,6 +201,7 @@
     ".github/workflows/deploy-neon-dev.yml",
     ".github/workflows/deploy-neon-production.yml",
     ".github/workflows/dumich-dev-validation.yml",
+    ".github/workflows/graphite-preview-final.yml",
     ".github/workflows/graphite-preview.yml",
     ".github/workflows/neon-preview-branches.yml",
     ".github/workflows/publish-release-assets.yml",
