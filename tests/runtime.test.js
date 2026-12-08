@@ -183,3 +183,22 @@ test("agent memory.read tool is executed inside the model loop and returns expli
   assert.equal(observedToolMessage.tool_call_id, "memory-call-1");
   assert.match(observedToolMessage.content, /not_found/);
 });
+
+
+test("agent run emits a single trace id across model and tool lifecycle events", async () => {
+  let turn = 0;
+  const { runtime, audit } = setup(async () => {
+    turn++;
+    return turn === 1
+      ? { message: { role: "assistant", content: null, tool_calls: [{ id: "trace-memory-1", type: "function", function: { name: "finance.ratio", arguments: '{"numerator":1,"denominator":2}' } }] }, toolCalls: [{ id: "trace-memory-1", name: "finance.ratio", args: { numerator: 1, denominator: 2 } }] }
+      : { text: "Done." };
+  });
+  const result = await runtime.runAgent({ tenantId: "tenant-trace", providerId: "mock", permissions: ["finance.ratio"], traceId: "trace-test-001", actor: "actor-1", messages: [{ role: "user", content: "Calculate." }] });
+  assert.equal(result.status, "completed");
+  const events = audit.list({ tenantId: "tenant-trace" });
+  const lifecycle = events.filter(event => event.metadata?.trace_id === "trace-test-001");
+  for (const type of ["agent.request_received", "agent.model.request", "agent.model.response", "agent.tool_call_proposed", "tool.execution", "agent.completed"]) {
+    assert.ok(lifecycle.some(event => event.type === type), "missing " + type);
+  }
+  assert.ok(lifecycle.every(event => event.actor === "actor-1"));
+});
