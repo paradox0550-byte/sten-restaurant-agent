@@ -66,3 +66,31 @@ jobs:
         run: |
           response=$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$DUMRAUF_API_URL/v1/health")
           echo "$response" | jq -e '.status == "ok" and .database == "neondb"'
+
+      - name: Live OpenAI agent and model-selected memory.read acceptance test
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_API_URL: https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DUMRAUF_API_TOKEN" || (echo "Missing DUMRAUF_API_TOKEN repository secret" && exit 1)
+          probe_key="live-probe-${GITHUB_RUN_ID}"
+          payload=$(jq -n --arg key "$probe_key" '{
+            messages: [{
+              role: "user",
+              content: ("For this live integration test, call memory.read with namespace acceptance and key " + $key + ". Then tell me whether the result status is not_found. Do not guess.")
+            }]
+          }')
+          response=$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $DUMRAUF_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$payload" \
+            "$DUMRAUF_API_URL/v1/agent/run")
+          echo "$response" | jq -e '
+            .status == "completed" and
+            (.trace_id | type == "string" and length > 0) and
+            any(.toolResults[]?; .name == "memory.read" and .status == "success" and .result.status == "not_found")
+          '
+          echo "Live OpenAI Runtime verified: model-selected memory.read executed and its tool result returned. Trace ID:"
+          echo "$response" | jq -r '.trace_id'
