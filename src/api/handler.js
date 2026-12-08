@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, randomUUID } from "node:crypto";
 import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
@@ -6,6 +6,8 @@ import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
+import { ProviderRegistry, ToolRegistry, createPostgresStenRuntime } from "../runtime/index.js";
+import { createOpenAIProvider } from "../runtime/openai-provider.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -49,6 +51,18 @@ function validKey(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f]/.test(value);
 }
 
+function validateAgentInput(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "JSON object required";
+  if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 50) return "messages must contain 1 to 50 entries";
+  for (const message of body.messages) {
+    if (!message || typeof message !== "object" || !["user", "assistant"].includes(message.role) || typeof message.content !== "string" || !message.content.trim() || message.content.length > 12000) {
+      return "each message must have role user or assistant and non-empty text content of at most 12000 characters";
+    }
+  }
+  if (body.maxSteps !== undefined && (!Number.isInteger(body.maxSteps) || body.maxSteps < 1 || body.maxSteps > 8)) return "maxSteps must be an integer from 1 to 8";
+  return null;
+}
+
 function validateAnalysisInput(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return "JSON object required";
   if (typeof body.query !== "string" || !body.query.trim() || body.query.length > 4000) return "query must be a non-empty string of at most 4000 characters";
@@ -61,8 +75,9 @@ function validateAnalysisInput(body) {
   return null;
 }
 
-export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
+export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString(), openAIProviderFactory = createOpenAIProvider } = {}) {
   return async function handler(request) {
+    let traceId = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
       allow: "GET, POST, OPTIONS",
       "access-control-allow-origin": "https://app.dumrauf.online",
@@ -121,6 +136,65 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock() });
       }
 
+      if (request.method === "POST" && path === "/v1/agent/run") {
+        const body = await readJson(request);
+        const invalid = validateAgentInput(body);
+        if (invalid) return json({ error: "invalid_agent_request", message: invalid }, 400);
+        if (!env.OPENAI_API_KEY) return json({ error: "provider_not_configured" }, 503);
+
+        traceId = randomUUID();
+        const runtimeAudit = {
+          write(event) {
+            return audit.write({
+              ...event,
+              actor,
+              metadata: { ...(event.metadata ?? {}), trace_id: traceId }
+            });
+          }
+        };
+        const providers = new ProviderRegistry().register("openai", openAIProviderFactory({
+          apiKey: env.OPENAI_API_KEY,
+          model: env.OPENAI_MODEL
+        }));
+        const tools = new ToolRegistry().register({
+          name: "memory.read",
+          description: "Read a saved fact from this authenticated organization's persistent memory. Use when prior context may contain the answer.",
+          approval: "not_required",
+          schema: {
+            type: "object",
+            required: ["namespace", "key"],
+            additionalProperties: false,
+            properties: {
+              namespace: { type: "string", minLength: 1, maxLength: 160 },
+              key: { type: "string", minLength: 1, maxLength: 160 }
+            }
+          },
+          execute: ({ namespace, key, tenantId: toolTenantId }) => memory.get({
+            tenantId: toolTenantId, namespace, key
+          })
+        });
+        const runtime = createPostgresStenRuntime({
+          providers,
+          tools,
+          pool: tenantPool,
+          clock,
+          audit: runtimeAudit
+        });
+        const permissions = ["memory.read"];
+        await runtimeAudit.write({
+          tenantId, type: "agent.requested", at: clock(), outcome: "started",
+          metadata: { trace_id: traceId, messageCount: body.messages.length, maxSteps: body.maxSteps ?? 8 }
+        });
+        const result = await runtime.runAgent({
+          tenantId,
+          providerId: "openai",
+          messages: body.messages,
+          permissions,
+          maxSteps: body.maxSteps ?? 8
+        });
+        return json({ ...result, trace_id: traceId });
+      }
+
       if (request.method === "GET" && path === "/v1/memory") {
         const namespace = url.searchParams.get("namespace");
         const key = url.searchParams.get("key");
@@ -158,7 +232,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 500;
       if (status >= 500) {
-        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
+        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR", ...(traceId ? { trace_id: traceId } : {}) } }); } catch {}
       }
       return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}) }, status);
     }
