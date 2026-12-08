@@ -35,12 +35,14 @@ jobs:
           DUMRAUF_TENANT_ID: ${{ secrets.DUMRAUF_TENANT_ID }}
           YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
           DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           test -n "$NEON_API_KEY" || (echo "Missing NEON_API_KEY repository secret" && exit 1)
           test -n "$DUMRAUF_API_TOKEN" || (echo "Missing DUMRAUF_API_TOKEN repository secret" && exit 1)
           test -n "$DUMRAUF_TENANT_ID" || (echo "Missing DUMRAUF_TENANT_ID repository secret" && exit 1)
           test -n "$YOUGILE_API_KEY" || (echo "Missing YOUGILE_API_KEY repository secret" && exit 1)
           test -n "$DUMRAUF_YOUGILE_APPROVAL_TOKEN" || (echo "Missing DUMRAUF_YOUGILE_APPROVAL_TOKEN repository secret" && exit 1)
+          test -n "$OPENAI_API_KEY" || (echo "Missing OPENAI_API_KEY repository secret" && exit 1)
 
       - name: Deploy to Neon production
         env:
@@ -49,4 +51,19 @@ jobs:
           DUMRAUF_TENANT_ID: ${{ secrets.DUMRAUF_TENANT_ID }}
           YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
           DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: npx --yes neon@latest deploy --project-id rough-cherry-52252655 --branch Agent --yes --no-env-pull
+      
+      - name: Verify live ALEX agent and model-selected memory.read
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_API_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_key="live-probe-${GITHUB_RUN_ID}"
+          payload=$(jq -n --arg key "$probe_key" '{messages:[{role:"user",content:("For this live integration test, call memory.read with namespace acceptance and key " + $key + ". Then tell me whether the result status is not_found. Do not guess.")}]}')
+          response=$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -H "Content-Type: application/json" --data "$payload" "$DUMRAUF_API_URL/v1/agent/run")
+          echo "$response" | jq -e '.status == "completed" and (.trace_id | type == "string" and length > 0) and any(.toolResults[]?; .name == "memory.read" and .status == "success" and .result.status == "not_found")'
+          echo "Live ALEX API and model-selected memory.read passed."
+

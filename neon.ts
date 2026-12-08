@@ -1,6 +1,7 @@
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({
+  auth: true,
   functions: {
     dumraufapi: {
       name: "DUMRAUF API",
@@ -21,6 +22,10 @@ export default defineConfig({
         DUMRAUF_YOUGILE_APPROVAL_TOKEN: {
           value: process.env.DUMRAUF_YOUGILE_APPROVAL_TOKEN,
           required: false,
+        },
+        OPENAI_API_KEY: {
+          value: process.env.OPENAI_API_KEY,
+          required: true,
         },
       },
     },

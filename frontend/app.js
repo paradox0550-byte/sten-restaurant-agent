@@ -1,3 +1,4 @@
+import { mountNeonIntegration } from "./neon-integration.js";
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
   { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
@@ -136,6 +137,7 @@ function render() {
  const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
+ window.dispatchEvent(new Event("dumich:render"));
 }
 function navigate(path) {
  activePath = NAV.some(n => n.path === path) ? path : "/not-found";
@@ -178,3 +180,4 @@ document.addEventListener("input", event => {
 });
 window.addEventListener("popstate", () => { activePath = readRoute(); render(); });
 render();
+mountNeonIntegration();

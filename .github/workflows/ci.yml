@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check Graphite browser modules
+        run: |
+          node --check frontend/app.js
+          node --check frontend/neon-integration.js
       - name: Install runtime dependencies
         run: npm install --no-audit --no-fund
       - name: Validate evidence registry
