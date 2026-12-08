@@ -189,7 +189,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
         const providers = new ProviderRegistry().register("openai", createOpenAIProvider({
           apiKey: () => env.OPENAI_API_KEY,
-          model: () => env.OPENAI_MODEL || "gpt-4o-mini"
+          model: () => env.OPENAI_MODEL || "gpt-5.4-mini"
         }));
         const tools = new ToolRegistry().register({
           name: "memory.read",
@@ -220,7 +220,10 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const systemMessage = {
           role: "system",
           content: [
-            "You are DUMICH AI, an operational management assistant for HoReCa.",
+            "You are DUMICH AI, an operational management assistant for HoReCa. Answer in the user language, lead with the actionable conclusion, and keep routine answers concise.",
+            "For complex reports, organize findings by facts, calculations, risks, causes, actions, owners, and deadlines. Do not fabricate sources, figures, periods, or completed actions.",
+            "Use tools only when they materially improve factual accuracy. Do not call memory.read for general knowledge or information already present in the conversation.",
+            "For financial calculations, show formula, input values, units, and period; if any input is missing, state what is missing instead of estimating."
             "Use memory.read when the answer depends on saved organization or restaurant profile facts.",
             "Never invent missing facts. Missing is not zero: distinguish not_found, null, empty, and numeric zero.",
             "If memory.read returns not_found, say the information is not available and ask for the missing input when needed.",
@@ -234,19 +237,21 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
           permissions,
           actor,
           traceId,
-          maxSteps: 6
+          maxSteps: 4
         });
         await audit.write({
           tenantId, type: "agent.request", at: clock(), actor,
           outcome: result.status,
-          metadata: { provider: "openai", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0, trace_id: traceId, organization_id: tenantId }
+          metadata: { provider: "openai", model: result.response?.model ?? "gpt-5.4-mini", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0, prompt_tokens: result.response?.usage?.promptTokens ?? null, completion_tokens: result.response?.usage?.completionTokens ?? null, total_tokens: result.response?.usage?.totalTokens ?? null, trace_id: traceId, organization_id: tenantId }
         });
         return json({
           status: result.status,
           trace_id: traceId,
           response: result.response?.text ?? null,
           toolResults: result.toolResults,
-          steps: result.steps
+          steps: result.steps,
+          usage: result.response?.usage ?? null,
+          model: result.response?.model ?? "gpt-5.4-mini"
         });
       }
 
