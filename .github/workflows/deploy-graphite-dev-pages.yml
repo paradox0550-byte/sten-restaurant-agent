@@ -30,6 +30,7 @@ jobs:
           ref: dev-dumich-1-0-5
 
       - name: Configure GitHub Pages
+        id: pages
         uses: actions/configure-pages@v5
 
       - name: Assemble static Graphite UI
