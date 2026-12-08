@@ -3,6 +3,7 @@ import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
+import { ProviderRegistry, ToolRegistry, createPostgresStenRuntime, createOpenAIProvider } from "../runtime/index.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
@@ -158,6 +159,67 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const requested = Number(url.searchParams.get("limit") ?? 100);
         if (!Number.isInteger(requested) || requested < 1 || requested > 100) return json({ error: "invalid_limit" }, 400);
         return json({ events: await audit.list({ tenantId, limit: requested }) });
+      }
+
+      if (request.method === "POST" && path === "/v1/agent/run") {
+        const body = await readJson(request);
+        if (!Array.isArray(body?.messages) || body.messages.length < 1 || body.messages.length > 30 ||
+            body.messages.some(message => !message || !["user", "assistant"].includes(message.role) ||
+              typeof message.content !== "string" || !message.content.trim() || message.content.length > 12000)) {
+          return json({ error: "invalid_agent_messages", message: "messages must contain 1–30 user/assistant text messages." }, 400);
+        }
+        if (!env.OPENAI_API_KEY) return json({ error: "model_not_configured", message: "The model provider is not configured for this environment." }, 503);
+
+        const providers = new ProviderRegistry().register("openai", createOpenAIProvider({
+          apiKey: () => env.OPENAI_API_KEY,
+          model: () => env.OPENAI_MODEL || "gpt-4o-mini"
+        }));
+        const tools = new ToolRegistry().register({
+          name: "memory.read",
+          description: "Read one saved fact from this organization's private memory. Use this when a question depends on stored restaurant or organization profile information. If status is not_found, state that the information is not available; never assume zero.",
+          approval: "not_required",
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["namespace", "key"],
+            properties: { namespace: { type: "string" }, key: { type: "string" } }
+          },
+          execute: async ({ tenantId: toolTenantId, namespace, key }) => {
+            if (!validKey(namespace) || !validKey(key)) {
+              throw Object.assign(new Error("namespace and key must be valid strings"), { code: "INVALID_MEMORY_KEY" });
+            }
+            return memory.get({ tenantId: toolTenantId, namespace, key });
+          }
+        });
+        const runtime = createPostgresStenRuntime({ providers, tools, pool: tenantPool, clock });
+        const systemMessage = {
+          role: "system",
+          content: [
+            "You are DUMICH AI, an operational management assistant for HoReCa.",
+            "Use memory.read when the answer depends on saved organization or restaurant profile facts.",
+            "Never invent missing facts. Missing is not zero: distinguish not_found, null, empty, and numeric zero.",
+            "If memory.read returns not_found, say the information is not available and ask for the missing input when needed.",
+            "Do not claim to have read data that the tool did not return."
+          ].join(" ")
+        };
+        const result = await runtime.runAgent({
+          tenantId,
+          providerId: "openai",
+          messages: [systemMessage, ...body.messages],
+          permissions: ["memory.read"],
+          maxSteps: 6
+        });
+        await audit.write({
+          tenantId, type: "agent.request", at: clock(), actor,
+          outcome: result.status,
+          metadata: { provider: "openai", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0 }
+        });
+        return json({
+          status: result.status,
+          response: result.response?.text ?? null,
+          toolResults: result.toolResults,
+          steps: result.steps
+        });
       }
 
       if (request.method === "POST" && path === "/v1/core/analyze") {
