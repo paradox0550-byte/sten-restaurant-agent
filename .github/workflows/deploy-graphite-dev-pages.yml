@@ -45,6 +45,8 @@ jobs:
           cp frontend/404.html _site/404.html
           cp design-system/tokens.css design-system/components.css design-system/responsive.css _site/design-system/
           # Custom domain serves from the root path; keep app-base-path as "/".
+          node --check frontend/app.js
+          node --check frontend/neon-integration.js
           test -s _site/index.html
           test -s _site/app.js
           test -s _site/neon-integration.js

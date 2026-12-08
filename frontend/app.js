@@ -137,6 +137,7 @@ function render() {
  const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
+ window.dispatchEvent(new Event("dumich:render"));
 }
 function navigate(path) {
  activePath = NAV.some(n => n.path === path) ? path : "/not-found";
