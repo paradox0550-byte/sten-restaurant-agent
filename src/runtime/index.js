@@ -11,3 +11,4 @@ export {PostgresTenantMemory} from "./postgres-memory.js";
 export {PostgresAuditSink} from "./postgres-audit.js";
 export {PostgresApprovalStore} from "./postgres-approval-store.js";
 export {createPostgresStenRuntime} from "./postgres-runtime.js";
+export {createOpenAIProvider} from "./openai-provider.js";
