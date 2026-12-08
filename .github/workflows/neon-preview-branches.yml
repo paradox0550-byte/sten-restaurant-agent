@@ -2,7 +2,7 @@ name: Neon Preview Branch for Pull Requests
 
 on:
   pull_request:
-    types: [opened, reopened, closed]
+    types: [opened, reopened, synchronize, closed]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   create_neon_branch:
     name: Create Neon preview branch
-    if: github.event.action == 'opened' || github.event.action == 'reopened'
+    if: (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Set branch expiration (14 days)
@@ -25,19 +25,43 @@ jobs:
         uses: neondatabase/create-branch-action@v6
         with:
           project_id: ${{ vars.NEON_PROJECT_ID }}
-          parent_branch: production
+          parent_branch: Agent
           branch_name: preview/pr-${{ github.event.number }}
           api_key: ${{ secrets.NEON_API_KEY }}
           expires_at: ${{ env.EXPIRES_AT }}
 
   delete_neon_branch:
     name: Delete Neon preview branch
-    if: github.event.action == 'closed'
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - name: Delete Neon preview branch
-        uses: neondatabase/delete-branch-action@v3
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          project_id: ${{ vars.NEON_PROJECT_ID }}
-          branch: preview/pr-${{ github.event.number }}
-          api_key: ${{ secrets.NEON_API_KEY }}
+          node-version: 24
+
+      - name: Install Neon CLI
+        run: npm install --global neonctl@v2
+
+      - name: Delete Neon preview branch if it exists
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_API_HOST: https://console.neon.tech/api/v2
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          PREVIEW_BRANCH: preview/pr-${{ github.event.number }}
+        shell: bash
+        run: |
+          set +e
+          output=$(neonctl branches delete "$PREVIEW_BRANCH" --project-id "$NEON_PROJECT_ID" 2>&1)
+          result=$?
+          set -e
+
+          if [ "$result" -eq 0 ]; then
+            echo "$output"
+            echo "Preview branch deleted."
+          elif printf '%s' "$output" | grep -Eiq 'branch .* not found|not found'; then
+            echo "Preview branch $PREVIEW_BRANCH is already absent; nothing to delete."
+          else
+            echo "$output"
+            exit "$result"
+          fi

@@ -140,6 +140,49 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
       }
 
+      if (request.method === "GET" && path === "/v1/conversations") {
+        const result = await tenantPool.query(
+          `SELECT id, title, created_at, updated_at
+             FROM dumich_conversations
+            WHERE tenant_id = $1 AND actor_id = $2
+            ORDER BY updated_at DESC LIMIT 100`,
+          [tenantId, actor]
+        );
+        return json({ conversations: result.rows });
+      }
+
+      if (request.method === "POST" && path === "/v1/conversations") {
+        const body = await readJson(request, 8_000);
+        const title = typeof body?.title === "string" && body.title.trim()
+          ? body.title.trim().slice(0, 160) : "Новый диалог";
+        const result = await tenantPool.query(
+          `INSERT INTO dumich_conversations (tenant_id, actor_id, title)
+           VALUES ($1, $2, $3)
+           RETURNING id, title, created_at, updated_at`,
+          [tenantId, actor, title]
+        );
+        return json({ conversation: result.rows[0] }, 201);
+      }
+
+      const conversationMatch = /^\/v1\/conversations\/([0-9a-f-]{36})$/.exec(path);
+      if (request.method === "GET" && conversationMatch) {
+        const conversationId = conversationMatch[1];
+        const conversation = await tenantPool.query(
+          `SELECT id, title, created_at, updated_at FROM dumich_conversations
+            WHERE id = $1 AND tenant_id = $2 AND actor_id = $3`,
+          [conversationId, tenantId, actor]
+        );
+        if (!conversation.rows[0]) return json({ error: "conversation_not_found" }, 404);
+        const messages = await tenantPool.query(
+          `SELECT id, role, content, trace_id, created_at
+             FROM dumich_conversation_messages
+            WHERE conversation_id = $1 AND tenant_id = $2
+            ORDER BY id ASC LIMIT 500`,
+          [conversationId, tenantId]
+        );
+        return json({ conversation: conversation.rows[0], messages: messages.rows });
+      }
+
       if (request.method === "GET" && path === "/v1/me") {
         return json({
           status: "ok",
@@ -180,12 +223,35 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const permissions = toolPermissionsForRole(authContext.role);
         if (!permissions.includes("memory.read")) return json({ error: "forbidden", message: "Membership role does not grant memory.read" }, 403);
         const body = await readJson(request);
-        if (!Array.isArray(body?.messages) || body.messages.length < 1 || body.messages.length > 30 ||
-            body.messages.some(message => !message || !["user", "assistant"].includes(message.role) ||
-              typeof message.content !== "string" || !message.content.trim() || message.content.length > 12000)) {
-          return json({ error: "invalid_agent_messages", message: "messages must contain 1–30 user/assistant text messages." }, 400);
+        if (typeof body?.conversation_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.conversation_id) ||
+            typeof body?.message !== "string" || !body.message.trim() || body.message.length > 12000) {
+          return json({ error: "invalid_agent_request", message: "conversation_id and a non-empty message of at most 12000 characters are required." }, 400);
         }
-        if (!env.OPENAI_API_KEY) return json({ error: "model_not_configured", message: "The model provider is not configured for this environment." }, 503);
+        const ownedConversation = await tenantPool.query(
+          `SELECT id FROM dumich_conversations WHERE id = $1 AND tenant_id = $2 AND actor_id = $3`,
+          [body.conversation_id, tenantId, actor]
+        );
+        if (!ownedConversation.rows[0]) return json({ error: "conversation_not_found" }, 404);
+        const priorMessages = await tenantPool.query(
+          `SELECT role, content FROM dumich_conversation_messages
+            WHERE conversation_id = $1 AND tenant_id = $2 ORDER BY id DESC LIMIT 29`,
+          [body.conversation_id, tenantId]
+        );
+        const conversationMessages = priorMessages.rows.reverse();
+        conversationMessages.push({ role: "user", content: body.message.trim() });
+        await tenantPool.query(
+          `INSERT INTO dumich_conversation_messages
+             (conversation_id, tenant_id, actor_id, role, content, trace_id)
+           VALUES ($1, $2, $3, 'user', $4, $5)`,
+          [body.conversation_id, tenantId, actor, body.message.trim(), traceId]
+        );
+        await tenantPool.query(
+          `UPDATE dumich_conversations SET updated_at = NOW(),
+             title = CASE WHEN title = 'Новый диалог' THEN LEFT($3, 80) ELSE title END
+           WHERE id = $1 AND tenant_id = $2`,
+          [body.conversation_id, tenantId, body.message.trim()]
+        );
+        if (!env.OPENAI_API_KEY) return json({ error: "model_not_configured", trace_id: traceId, message: "The model provider is not configured for this environment." }, 503);
 
         const providers = new ProviderRegistry().register("openai", createOpenAIProvider({
           apiKey: () => env.OPENAI_API_KEY,
@@ -233,12 +299,20 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const result = await runtime.runAgent({
           tenantId,
           providerId: "openai",
-          messages: [systemMessage, ...body.messages],
+          messages: [systemMessage, ...conversationMessages],
           permissions,
           actor,
           traceId,
           maxSteps: 4
         });
+        if (result.response?.text) {
+          await tenantPool.query(
+            `INSERT INTO dumich_conversation_messages
+               (conversation_id, tenant_id, actor_id, role, content, trace_id)
+             VALUES ($1, $2, $3, 'assistant', $4, $5)`,
+            [body.conversation_id, tenantId, actor, result.response.text, traceId]
+          );
+        }
         await audit.write({
           tenantId, type: "agent.request", at: clock(), actor,
           outcome: result.status,

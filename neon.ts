@@ -1,6 +1,9 @@
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({
+  // Managed Better Auth is required for the browser to obtain a user JWT.
+  // Neon injects NEON_AUTH_BASE_URL and NEON_AUTH_JWKS_URL into Functions.
+  auth: true,
   functions: {
     dumraufapi: {
       name: "DUMRAUF API",
