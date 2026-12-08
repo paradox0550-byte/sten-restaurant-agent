@@ -17,8 +17,7 @@ createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     let pathname = decodeURIComponent(url.pathname);
-    if (pathname === "/" || pathname === "/home" || pathname === "/alex" ||
-        /^\/(objects|operations|finance|people|tasks|analytics|knowledge|integrations|settings)$/.test(pathname)) {
+    if (pathname === "/" || !extname(pathname)) {
       pathname = "/frontend/index.html";
     } else if (pathname === "/frontend" || pathname === "/frontend/") {
       pathname = "/frontend/index.html";
