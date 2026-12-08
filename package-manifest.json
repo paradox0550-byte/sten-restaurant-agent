@@ -368,6 +368,7 @@
     "evals/stage-13-golden-cases.json",
     "evals/stage-13-holdout-baseline.json",
     "evals/stage-13-retrieval-baseline.json",
+    "frontend/404.html",
     "frontend/app.js",
     "frontend/index.html",
     "frontend/preview-server.mjs",
