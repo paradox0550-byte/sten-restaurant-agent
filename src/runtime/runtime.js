@@ -100,7 +100,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     return { status, providerId, memory: memoryContext, toolResults, response };
   }
 
-  async function runAgent({ tenantId, providerId, messages = [], permissions = [], approvedToolCalls = [], pendingToolCalls = [], memoryReads = [], maxSteps = 8 } = {}) {
+  async function runAgent({ tenantId, providerId, messages = [], permissions = [], approvedToolCalls = [], pendingToolCalls = [], memoryReads = [], maxSteps = 8, traceId = null, actor = null } = {}) {
     const tenant = requireTenantId(tenantId);
     validateRunInput({ messages, toolCalls: pendingToolCalls, memoryReads, approvedToolCalls, permissions, maxSteps });
     validateAgentToolCalls(pendingToolCalls);
@@ -110,6 +110,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     let totalToolCalls = 0;
     const allToolResults = [];
     let lastResponse = null;
+    await audit.write({ tenantId: tenant, actor, type: "agent.request_received", at: clock(), outcome: "started", metadata: { trace_id: traceId, provider: providerId, message_count: transcript.length, permission_count: permissions.length } });
 
     // Resume a human-approved action before asking the model to plan another step.
     if (pendingToolCalls.length) {
@@ -130,10 +131,20 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     }
 
     for (let step = 1; step <= maxSteps; step += 1) {
-      lastResponse = await provider.complete({ tenantId: tenant, messages: structuredClone(transcript), memory: memoryContext, availableTools: tools.describe(), step, maxSteps });
+      await audit.write({ tenantId: tenant, actor, type: "agent.model.request", at: clock(), outcome: "started", metadata: { trace_id: traceId, provider: providerId, step, max_steps: maxSteps } });
+      try {
+        lastResponse = await provider.complete({ tenantId: tenant, messages: structuredClone(transcript), memory: memoryContext, availableTools: tools.describe(), step, maxSteps });
+      } catch (error) {
+        await audit.write({ tenantId: tenant, actor, type: "agent.model.error", at: clock(), outcome: "error", metadata: { trace_id: traceId, provider: providerId, step, code: error?.code ?? "MODEL_REQUEST_FAILED" } });
+        throw error;
+      }
       const generatedCalls = lastResponse?.toolCalls ?? lastResponse?.tool_calls ?? [];
       if (!Array.isArray(generatedCalls)) throw new RuntimeError("PROVIDER_TOOL_CALLS_INVALID", "Provider toolCalls must be an array.");
       validateAgentToolCalls(generatedCalls);
+      await audit.write({ tenantId: tenant, actor, type: "agent.model.response", at: clock(), outcome: "received", metadata: { trace_id: traceId, provider: providerId, step, tool_call_count: generatedCalls.length, has_text: typeof lastResponse?.text === "string" && lastResponse.text.length > 0 } });
+      for (const call of generatedCalls) {
+        await audit.write({ tenantId: tenant, actor, type: "agent.tool_call_proposed", at: clock(), outcome: "proposed_by_model", metadata: { trace_id: traceId, provider: providerId, step, tool: call.name, call_id: call.id, argument_keys: Object.keys(call.args ?? {}) } });
+      }
       if (generatedCalls.length === 0) {
         await audit.write({ tenantId: tenant, type: "agent.completed", at: clock(), outcome: "success", metadata: { provider: providerId, steps: step, toolCount: totalToolCalls } });
         return { status: "completed", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
