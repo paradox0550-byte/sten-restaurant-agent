@@ -2,7 +2,7 @@ name: Neon Preview Branch for Pull Requests
 
 on:
   pull_request:
-    types: [opened, reopened, closed]
+    types: [opened, reopened, synchronize, closed]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   create_neon_branch:
     name: Create Neon preview branch
-    if: github.event.action == 'opened' || github.event.action == 'reopened'
+    if: (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Set branch expiration (14 days)
