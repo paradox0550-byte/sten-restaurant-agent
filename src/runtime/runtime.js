@@ -44,7 +44,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     return context;
   }
 
-  async function executeCalls({ tenantId, toolCalls, permissions, approvedToolCalls }) {
+  async function executeCalls({ tenantId, toolCalls, permissions, approvedToolCalls, actor = null }) {
     const results = [];
     const descriptions = tools.describe();
     for (const call of toolCalls) {
@@ -64,7 +64,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
           const consumed = await approvalStore.consume({ tenantId, fingerprint: approvalFingerprint(request) });
           if (!consumed) {
             results.push({ id, name: call.name, status: "error", error: { code: "TOOL_APPROVAL_REPLAYED", message: "This approval has already been consumed; request a new approval." } });
-            await audit.write({ tenantId, type: "tool.approval_replayed", at: clock(), outcome: "error", metadata: { tool: call.name, callId: id } });
+            await audit.write({ tenantId, actor, type: "tool.approval_replayed", at: clock(), outcome: "error", metadata: { tool: call.name, callId: id } });
             continue;
           }
         }
@@ -77,12 +77,12 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
           error: { code: error.code ?? "TOOL_EXECUTION_FAILED", message: error.message },
           ...(awaitingApproval ? { approvalRequest: request } : {})
         });
-        await audit.write({ tenantId, type: awaitingApproval ? "tool.approval_required" : "tool.execution", at: clock(), outcome: status, metadata: { tool: call?.name ?? null, callId: id, code: error.code ?? "TOOL_EXECUTION_FAILED" } });
+        await audit.write({ tenantId, actor, type: awaitingApproval ? "tool.approval_required" : "tool.execution", at: clock(), outcome: status, metadata: { tool: call?.name ?? null, callId: id, code: error.code ?? "TOOL_EXECUTION_FAILED" } });
         continue;
       }
       // Keep audit failures outside the tool-execution catch: a side effect may already have happened.
       results.push({ id, name: call.name, status: "success", result });
-      await audit.write({ tenantId, type: "tool.execution", at: clock(), outcome: "success", metadata: { tool: call.name, callId: id, approved } });
+      await audit.write({ tenantId, actor, type: "tool.execution", at: clock(), outcome: "success", metadata: { tool: call.name, callId: id, approved } });
     }
     return results;
   }
@@ -114,7 +114,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
 
     // Resume a human-approved action before asking the model to plan another step.
     if (pendingToolCalls.length) {
-      const resumed = await executeCalls({ tenantId: tenant, toolCalls: pendingToolCalls, permissions, approvedToolCalls });
+      const resumed = await executeCalls({ tenantId: tenant, toolCalls: pendingToolCalls, permissions, approvedToolCalls, actor });
       totalToolCalls += pendingToolCalls.length;
       allToolResults.push(...resumed);
       const pending = resumed.filter(item => item.status === "awaiting_approval");
@@ -157,7 +157,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
       transcript.push(lastResponse.message && typeof lastResponse.message === "object"
         ? structuredClone(lastResponse.message)
         : { role: "assistant", content: typeof lastResponse.text === "string" ? lastResponse.text : "" });
-      const results = await executeCalls({ tenantId: tenant, toolCalls: generatedCalls, permissions, approvedToolCalls });
+      const results = await executeCalls({ tenantId: tenant, toolCalls: generatedCalls, permissions, approvedToolCalls, actor });
       allToolResults.push(...results);
       const pending = results.filter(item => item.status === "awaiting_approval");
       // Preserve provider-neutral tool results and OpenAI's required tool_call_id association.
