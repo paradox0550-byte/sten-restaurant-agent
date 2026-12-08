@@ -164,7 +164,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         return json({ conversation: result.rows[0] }, 201);
       }
 
-      const conversationMatch = /^\\/v1\\/conversations\\/([0-9a-f-]{36})$/.exec(path);
+      const conversationMatch = /^\/v1\/conversations\/([0-9a-f-]{36})$/.exec(path);
       if (request.method === "GET" && conversationMatch) {
         const conversationId = conversationMatch[1];
         const conversation = await tenantPool.query(
