@@ -11,6 +11,7 @@
   --dg-text-muted: #6B7280;
   --dg-green: #67D9A8;
   --dg-green-soft: rgba(103, 217, 168, .12);
+  --dg-accent-border: rgba(103, 217, 168, .28);
   --dg-warning: #E0A526;
   --dg-warning-soft: rgba(224, 165, 38, .12);
   --dg-critical: #D9534F;
