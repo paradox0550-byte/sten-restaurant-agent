@@ -5,6 +5,7 @@ Stage 6 provides a provider-neutral execution boundary over the STEN methodology
 
 ## Modules
 - `src/runtime/provider-registry.js` — register and resolve provider adapters implementing `complete(request)`.
+- `src/runtime/openai-provider.js` — OpenAI Chat Completions adapter; maps Runtime tool calls and results to the provider wire format.
 - `src/runtime/tool-registry.js` — register tools; execution requires explicit per-call permission, schema validation and (by default) explicit approval.
 - `src/runtime/tenant-memory.js` — development/test in-memory adapter, namespaced by tenantId. Replace before production.
 - `src/runtime/audit.js` — development/test audit sink, tenant-filtered; records event metadata, not tool argument payloads.
@@ -48,6 +49,9 @@ The included `InMemoryApprovalStore` shares replay protection only among runtime
 - Tool schema validation is a safety boundary, not a substitute for business-rule validation, authorization at the resource layer, or idempotency in downstream systems.
 - Consequential external systems should accept idempotency keys and enforce authorization independently. The runtime cannot guarantee exactly-once external side effects if a process crashes after a remote action succeeds but before the host records the result.
 - Provider errors propagate to the host. Tool errors are returned per call and audited. Missing memory remains explicit as `not_found`, not an empty factual record.
+
+## OpenAI host integration
+The authenticated `POST /v1/agent/run` route now creates the existing provider-neutral Runtime with the OpenAI adapter, tenant-scoped PostgreSQL memory/audit and durable approval store. The host derives tenant identity from the verified API token or Neon Auth membership and currently grants only the read-only `memory.read` tool. The model may select that tool; tool writes and external side effects remain unavailable until a separate authenticated approval/resume workflow is implemented. The host generates a `trace_id` and adds it to Runtime audit metadata. Client-supplied tenant IDs, permissions, system messages and tool definitions are not accepted.
 
 ## Stage 6 acceptance scope
 CI covers provider injection, tenant-required operations, permission-gated tools, default approval gates, exact-payload matching, one-time approval replay protection across runtime instances sharing an approval store, bounded agent loops, pause/resume, argument validation, tenant memory isolation, copy boundaries, audit tenant filtering and provider error propagation. Passing these tests verifies this runtime foundation; it is not production security certification, durable deployment or live provider connectivity.
