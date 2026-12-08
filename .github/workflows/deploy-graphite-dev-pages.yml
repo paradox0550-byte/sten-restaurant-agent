@@ -1,0 +1,70 @@
+name: DUMICH Graphite — Main Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "design-system/**"
+      - "app-shell/**"
+      - ".github/workflows/deploy-graphite-dev-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dumich-graphite-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Assemble static Graphite UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site/design-system
+          cp frontend/index.html _site/index.html
+          cp frontend/app.js _site/app.js
+          cp frontend/styles.css _site/styles.css
+          cp frontend/404.html _site/404.html
+          cp design-system/tokens.css design-system/components.css design-system/responsive.css _site/design-system/
+          # Custom domain serves from the root path; keep app-base-path as "/".
+          test -s _site/index.html
+          test -s _site/app.js
+          test -s _site/styles.css
+          test -s _site/404.html
+          test -s _site/design-system/tokens.css
+          if [ -n "${{ steps.pages.outputs.cname || '' }}" ]; then
+            printf '%s\n' "${{ steps.pages.outputs.cname }}" > _site/CNAME
+          fi
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy Main Graphite to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
