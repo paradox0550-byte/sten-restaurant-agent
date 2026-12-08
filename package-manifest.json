@@ -89,6 +89,8 @@
     "multi_parent_cross_domain_knowledge_links",
     "nine_block_machine_readable_claim_inventory",
     "nine_standalone_source_grounded_restaurant_management_method_prototypes",
+    "openai_agent_runtime_memory_read_tool_cycle",
+    "openai_chat_completions_provider_adapter",
     "operational_record_templates",
     "optional_embedding_adapter_contract",
     "optional_semantic_conflict_detector_contract",
@@ -148,8 +150,7 @@
     "tenant_scoped_memory_adapter",
     "tenant_scoped_uploaded_xlsx_import_adapter",
     "yougile_mcp_streamable_http_tools",
-    "yougile_read_only_task_verification_tools",
-    "openai_chat_completions_provider_adapter"
+    "yougile_read_only_task_verification_tools"
   ],
   "not_claimed": [
     "automated_compliance_certification",
