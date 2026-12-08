@@ -1,0 +1,182 @@
+{
+  "schema_version": "1.0",
+  "product": "DUMICH AI",
+  "shell": "DUMICH Graphite Intelligence",
+  "default_route": "/home",
+  "breakpoints": {
+    "mobile": "360-767px",
+    "tablet": "768-1023px",
+    "desktop": ">=1024px"
+  },
+  "routes": [
+    {
+      "id": "home",
+      "path": "/home",
+      "label": "Главная",
+      "purpose": "Общая картина бизнеса",
+      "icon": "layout-dashboard",
+      "mobile_primary": true
+    },
+    {
+      "id": "alex",
+      "path": "/alex",
+      "label": "ALEX AI",
+      "purpose": "Интеллектуальный помощник",
+      "icon": "sparkles",
+      "mobile_primary": true,
+      "entry_points": [
+        "home.alex_panel",
+        "global_navigation"
+      ]
+    },
+    {
+      "id": "objects",
+      "path": "/objects",
+      "label": "Объекты",
+      "purpose": "Управление ресторанами",
+      "icon": "store",
+      "mobile_primary": true
+    },
+    {
+      "id": "operations",
+      "path": "/operations",
+      "label": "Операционный контроль",
+      "purpose": "Аудиты и стандарты",
+      "icon": "clipboard-check",
+      "mobile_primary": false,
+      "mobile_group": "more"
+    },
+    {
+      "id": "finance",
+      "path": "/finance",
+      "label": "Финансы",
+      "purpose": "Выручка, расходы, прибыль",
+      "icon": "wallet",
+      "mobile_primary": false,
+      "mobile_group": "more"
+    },
+    {
+      "id": "people",
+      "path": "/people",
+      "label": "Персонал",
+      "purpose": "Сотрудники и руководители",
+      "icon": "users",
+      "mobile_primary": false,
+      "mobile_group": "more"
+    },
+    {
+      "id": "tasks",
+      "path": "/tasks",
+      "label": "Задачи",
+      "purpose": "Контроль исполнения",
+      "icon": "list-checks",
+      "mobile_primary": true
+    },
+    {
+      "id": "analytics",
+      "path": "/analytics",
+      "label": "Аналитика",
+      "purpose": "Показатели и динамика",
+      "icon": "chart-no-axes-combined",
+      "mobile_primary": true
+    },
+    {
+      "id": "knowledge",
+      "path": "/knowledge",
+      "label": "База знаний",
+      "purpose": "Регламенты и документы",
+      "icon": "book-open",
+      "mobile_primary": false,
+      "mobile_group": "more"
+    },
+    {
+      "id": "integrations",
+      "path": "/integrations",
+      "label": "Интеграции",
+      "purpose": "iiko, YouGile и другие системы",
+      "icon": "plug",
+      "mobile_primary": false,
+      "mobile_group": "more"
+    },
+    {
+      "id": "settings",
+      "path": "/settings",
+      "label": "Настройки",
+      "purpose": "Пользователи и доступы",
+      "icon": "settings",
+      "mobile_primary": false,
+      "mobile_group": "more"
+    }
+  ],
+  "account": {
+    "profile_path": "/settings/profile",
+    "settings_path": "/settings",
+    "placement": [
+      "desktop.sidebar.bottom",
+      "desktop.topbar",
+      "tablet.drawer.footer",
+      "mobile.more"
+    ]
+  },
+  "mobile_navigation": {
+    "fixed": true,
+    "safe_area_inset_bottom": true,
+    "primary_routes": [
+      "home",
+      "alex",
+      "objects",
+      "tasks",
+      "analytics"
+    ],
+    "more_route": "/more",
+    "more_contains": [
+      "operations",
+      "finance",
+      "people",
+      "knowledge",
+      "integrations",
+      "settings"
+    ]
+  },
+  "tablet_navigation": {
+    "mode": "collapsible_sidebar_or_drawer",
+    "persistent_topbar": true,
+    "active_route_indicator": true
+  },
+  "desktop_navigation": {
+    "mode": "persistent_sidebar",
+    "width_px": 264,
+    "topbar": true
+  },
+  "shared_shell": [
+    "Sidebar",
+    "TabletNavigation",
+    "MobileNavigation",
+    "Topbar",
+    "WorkspaceHeader",
+    "Breadcrumbs",
+    "ObjectContextSelector",
+    "DateContextSelector",
+    "SystemStatus",
+    "ProfileMenu",
+    "PageContainer",
+    "ToastRegion",
+    "ModalLayer"
+  ],
+  "shared_states": [
+    "loading",
+    "empty",
+    "error",
+    "forbidden",
+    "not_connected",
+    "ready"
+  ],
+  "route_rules": {
+    "one_route_registry_for_all_devices": true,
+    "preserve_route_on_viewport_change": true,
+    "alex_contextual_entry_preserves_current_section": true,
+    "unknown_route": "not_found",
+    "no_business_logic_in_this_stage": true,
+    "no_backend_or_auth_changes": true
+  }
+}
