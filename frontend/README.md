@@ -1,23 +1,28 @@
 # DUMICH Graphite Intelligence — frontend
 
-This is a dependency-free browser interface for the DUMICH AI app shell.
+## Local preview
 
-## Run locally
-
-From the repository root, start a static HTTP server:
+Requires Node.js 18 or newer. From the repository root:
 
 ```bash
-python3 -m http.server 4173
+node frontend/preview-server.mjs
 ```
 
-Open `http://localhost:4173/frontend/`.
+Open `http://127.0.0.1:4173/`. The preview server serves the frontend and shared design-system files and falls back to the app shell for the approved client-side routes, so refreshing a route also works.
 
-The interface currently implements:
+To use another port:
+
+```bash
+PORT=8080 node frontend/preview-server.mjs
+```
+
+## Current scope
+
 - Responsive dashboard shell for desktop, tablet and mobile.
 - Canonical navigation labels and paths from the approved app-shell architecture.
 - ALEX workspace layout with explicit unavailable states for chat, history and files.
 - Empty states for all business metrics and operational data.
 
-No API, authentication, business data, agent execution or external integrations are connected. This frontend intentionally does not generate demo KPI values or simulated ALEX replies.
+No API, authentication, business data, agent execution or external integrations are connected. The interface does not generate demo KPI values or simulated ALEX replies.
 
-The app uses the shared styles in `design-system/` and adds only layout-specific styles in `frontend/styles.css`.
+The app uses the shared styles in `design-system/` and adds layout-specific styles in `frontend/styles.css`.
