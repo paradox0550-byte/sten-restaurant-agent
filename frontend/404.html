@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>DUMICH AI</title></head>
+<body style="background:#0A0B0C;color:#F3F5F7;font:16px system-ui;padding:24px">
+<p>Открываем DUMICH AI…</p>
+<script>
+  const base = "__BASE_PATH__";
+  const prefix = base.endsWith("/") ? base : base + "/";
+  const pathname = location.pathname.startsWith(prefix) ? location.pathname.slice(prefix.length) : "";
+  const route = "/" + pathname.replace(/^\/+/, "");
+  const target = prefix + "?route=" + encodeURIComponent(route || "/home") + location.hash;
+  location.replace(target);
+</script>
+</body></html>

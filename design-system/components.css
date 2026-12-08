@@ -1,0 +1,68 @@
+/* DUMICH Graphite Intelligence — shared component primitives.
+   Components inherit all colors, type, geometry and spacing from tokens.css. */
+.dg-card {
+  min-width: 0; padding: var(--dg-card-padding);
+  color: var(--dg-text); background: var(--dg-surface-1);
+  border: 1px solid var(--dg-border); border-radius: var(--dg-radius-card);
+  box-shadow: var(--dg-shadow-card);
+}
+.dg-card--raised { background: var(--dg-surface-2); }
+.dg-card--interactive { transition: background-color .16s ease, border-color .16s ease; }
+.dg-card--interactive:hover { background: var(--dg-surface-active); border-color: var(--dg-border-strong); }
+.dg-button {
+  display: inline-flex; min-height: var(--dg-control-height); align-items: center;
+  justify-content: center; gap: 8px; padding: 0 16px;
+  border: 1px solid var(--dg-border-strong); border-radius: var(--dg-radius-control);
+  background: var(--dg-surface-2); color: var(--dg-text);
+  font: 600 14px/1 var(--dg-font-body); cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, opacity .16s ease;
+}
+.dg-button:hover { background: var(--dg-surface-active); }
+.dg-button:disabled { opacity: .45; cursor: not-allowed; }
+.dg-button--primary { color: #0A0B0C; background: var(--dg-green); border-color: var(--dg-green); }
+.dg-button--primary:hover { background: #7BE2B6; }
+.dg-button--quiet { background: transparent; border-color: transparent; }
+.dg-field {
+  width: 100%; min-height: var(--dg-control-height); padding: 10px 12px;
+  color: var(--dg-text); background: var(--dg-surface-2);
+  border: 1px solid var(--dg-border-strong); border-radius: var(--dg-radius-control);
+  font: 14px var(--dg-font-body);
+}
+.dg-field::placeholder { color: var(--dg-text-muted); }
+.dg-field:focus { border-color: var(--dg-green); outline: none; box-shadow: var(--dg-focus-ring); }
+.dg-kpi { display: grid; gap: 8px; }
+.dg-kpi__label { color: var(--dg-text-secondary); font-size: 13px; }
+.dg-kpi__value { color: var(--dg-text); font-size: 28px; font-weight: 700; line-height: 1.15; }
+.dg-kpi__delta { color: var(--dg-text-secondary); font-size: 12px; }
+.dg-status {
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  padding: 4px 9px; border: 1px solid var(--dg-border);
+  border-radius: 999px; color: var(--dg-text-secondary);
+  background: var(--dg-surface-2); font: 600 12px/1.35 var(--dg-font-body);
+}
+.dg-status--success { color: var(--dg-green); background: var(--dg-green-soft); }
+.dg-status--warning { color: var(--dg-warning); background: var(--dg-warning-soft); }
+.dg-status--critical { color: var(--dg-critical); background: var(--dg-critical-soft); }
+.dg-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--dg-border); border-radius: var(--dg-radius-card); }
+.dg-table { width: 100%; border-collapse: collapse; color: var(--dg-text); font-size: 13px; }
+.dg-table th, .dg-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--dg-border); }
+.dg-table th { color: var(--dg-text-secondary); background: var(--dg-surface-2); font-weight: 600; }
+.dg-table tr:last-child td { border-bottom: 0; }
+.dg-notice { padding: 12px 14px; border: 1px solid var(--dg-border); border-radius: var(--dg-radius-sm); background: var(--dg-surface-2); }
+.dg-notice--warning { border-left: 3px solid var(--dg-warning); }
+.dg-notice--critical { border-left: 3px solid var(--dg-critical); }
+.dg-task { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--dg-border); }
+.dg-task:last-child { border-bottom: 0; }
+.dg-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.68); }
+.dg-modal { width: min(100%, 560px); max-height: min(88vh, 760px); overflow: auto; padding: 24px; background: var(--dg-surface-1); border: 1px solid var(--dg-border-strong); border-radius: var(--dg-radius-panel); box-shadow: var(--dg-shadow-overlay); }
+.dg-icon { display: inline-grid; place-items: center; flex: 0 0 auto; color: currentColor; }
+.dg-muted { color: var(--dg-text-secondary); }
+.dg-numeric { font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .dg-kpi__value { font-size: 24px; }
+  .dg-modal { padding: 16px; border-radius: var(--dg-radius-card); }
+  .dg-table { min-width: 560px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
