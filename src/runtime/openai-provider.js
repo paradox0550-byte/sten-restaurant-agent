@@ -7,11 +7,11 @@ import { RuntimeError } from "./errors.js";
  */
 export function createOpenAIProvider({
   apiKey = () => process.env.OPENAI_API_KEY,
-  model = () => process.env.OPENAI_MODEL || "gpt-4o-mini",
+  model = () => process.env.OPENAI_MODEL || "gpt-5.4-mini",
   baseUrl = "https://api.openai.com/v1",
   fetchImpl = globalThis.fetch,
   timeoutMs = 30000,
-  maxTokens = 2000
+  maxTokens = 1800
 } = {}) {
   if (typeof fetchImpl !== "function") throw new TypeError("fetch implementation is required");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000) {
