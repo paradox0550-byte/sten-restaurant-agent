@@ -81,11 +81,11 @@ test("acceptance: memory.read is denied when the trusted permission is absent", 
 
 test("acceptance: provider failure is traced and propagated without fabricating an answer", async () => {
   const audit = new InMemoryAuditSink();
-  const { runtime } = makeRuntime({ audit, complete: async () => { throw Object.assign(new Error("provider unavailable"), { code: "MODEL_PROVIDER_ERROR" }); } });
+  const { runtime } = makeRuntime({ audit, complete: async () => { throw Object.assign(new Error("provider unavailable"), { code: "MODEL_PROVIDER_ERROR", details: { httpStatus: 429, providerCode: "insufficient_quota" } }); } });
   await assert.rejects(() => runtime.runAgent({ tenantId: "org-a", providerId: "mock", traceId: "provider-failure-trace" }), /provider unavailable/);
   const events = audit.list({ tenantId: "org-a" }).filter(event => event.metadata?.trace_id === "provider-failure-trace");
   assert.ok(events.some(event => event.type === "agent.model.request"));
-  assert.ok(events.some(event => event.type === "agent.model.error" && event.metadata.code === "MODEL_PROVIDER_ERROR"));
+  assert.ok(events.some(event => event.type === "agent.model.error" && event.metadata.code === "MODEL_PROVIDER_ERROR" && event.metadata.provider_http_status === 429 && event.metadata.provider_error_code === "insufficient_quota"));
 });
 
 test("acceptance: model conversation history retains assistant tool call and tool result for the next turn", async () => {
