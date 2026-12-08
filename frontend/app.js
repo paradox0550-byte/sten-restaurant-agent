@@ -14,7 +14,7 @@ const NAV = [
 const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
-const appUrl = path => `${BASE_PATH}${String(path).replace(/^\\/+/, "")}`;
+const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}`;
 function readRoute() {
   const params = new URLSearchParams(location.search);
   const redirected = params.get("route");
