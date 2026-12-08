@@ -69,8 +69,8 @@ function dashboard() {
     <section class="kpi-grid" aria-label="Ключевые показатели">
       ${emptyKpi("ВЫРУЧКА", "Финансовые данные не подключены.", "wallet")}
       ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Нет данных для расчёта.", "chart")}
-      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых событий.", "alert", "kpi-card--warning")}
-      ${emptyKpi("КРИТИЧЕСКИЕ", "Нет подтверждённых событий.", "alert", "kpi-card--critical")}
+      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых событий.", "alert")}
+      ${emptyKpi("КРИТИЧЕСКИЕ", "Нет подтверждённых событий.", "alert")}
     </section>
     <section class="dashboard-grid">
       ${alexFeature()}
