@@ -8,7 +8,7 @@ import { PostgresApprovalStore } from "./postgres-approval-store.js";
  * The host owns the pool lifecycle and must pass a TLS-enabled pool
  * configured from its secret DATABASE_URL.
  */
-export function createPostgresStenRuntime({ providers, tools, pool, clock } = {}) {
+export function createPostgresStenRuntime({ providers, tools, pool, audit, clock } = {}) {
   if (!pool || typeof pool.query !== "function") {
     throw new TypeError("A PostgreSQL-compatible pool is required");
   }
@@ -16,7 +16,7 @@ export function createPostgresStenRuntime({ providers, tools, pool, clock } = {}
     providers,
     tools,
     memory: new PostgresTenantMemory({ pool }),
-    audit: new PostgresAuditSink({ pool }),
+    audit: audit ?? new PostgresAuditSink({ pool }),
     approvalStore: new PostgresApprovalStore({ pool }),
     ...(clock ? { clock } : {})
   });
