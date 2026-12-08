@@ -149,7 +149,10 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
       const results = await executeCalls({ tenantId: tenant, toolCalls: generatedCalls, permissions, approvedToolCalls });
       allToolResults.push(...results);
       const pending = results.filter(item => item.status === "awaiting_approval");
-      transcript.push({ role: "tool", content: JSON.stringify(results) });
+      // Preserve provider-neutral tool results and OpenAI's required tool_call_id association.
+      for (const result of results) {
+        transcript.push({ role: "tool", tool_call_id: result.id, name: result.name, content: JSON.stringify(result) });
+      }
       if (pending.length) {
         await audit.write({ tenantId: tenant, type: "agent.paused_for_approval", at: clock(), outcome: "awaiting_approval", metadata: { provider: providerId, step, pendingCount: pending.length } });
         return {
