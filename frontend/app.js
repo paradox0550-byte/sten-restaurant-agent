@@ -126,7 +126,7 @@ function navigate(path) {
  history.pushState({}, "", path);
  searchOpen = noticeOpen = profileOpen = moreOpen = false;
  render();
- window.scrollTo({top:0, behavior:"instant"});
+ window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
  const route = event.target.closest("[data-route]");
