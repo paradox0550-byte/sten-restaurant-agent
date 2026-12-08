@@ -169,9 +169,12 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
               key: { type: "string", minLength: 1, maxLength: 160 }
             }
           },
-          execute: ({ namespace, key, tenantId: toolTenantId }) => memory.get({
-            tenantId: toolTenantId, namespace, key
-          })
+          execute: ({ namespace, key, tenantId: toolTenantId }) => {
+            if (!validKey(namespace) || !validKey(key)) {
+              throw Object.assign(new Error("namespace and key must be non-empty strings of at most 160 characters"), { code: "INVALID_MEMORY_KEY" });
+            }
+            return memory.get({ tenantId: toolTenantId, namespace, key });
+          }
         });
         const runtime = createStenRuntime({
           providers,
