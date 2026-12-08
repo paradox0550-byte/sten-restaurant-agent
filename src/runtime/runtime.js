@@ -146,11 +146,11 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
         await audit.write({ tenantId: tenant, actor, type: "agent.tool_call_proposed", at: clock(), outcome: "proposed_by_model", metadata: { trace_id: traceId, provider: providerId, step, tool: call.name, call_id: call.id, argument_keys: Object.keys(call.args ?? {}) } });
       }
       if (generatedCalls.length === 0) {
-        await audit.write({ tenantId: tenant, type: "agent.completed", at: clock(), outcome: "success", metadata: { provider: providerId, steps: step, toolCount: totalToolCalls } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.completed", at: clock(), outcome: "success", metadata: { provider: providerId, steps: step, toolCount: totalToolCalls, trace_id: traceId } });
         return { status: "completed", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
       }
       if (totalToolCalls + generatedCalls.length > 40) {
-        await audit.write({ tenantId: tenant, type: "agent.tool_call_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, limit: 40, attemptedTotal: totalToolCalls + generatedCalls.length } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.tool_call_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, limit: 40, attemptedTotal: totalToolCalls + generatedCalls.length, trace_id: traceId } });
         return { status: "max_tool_calls_reached", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
       }
       totalToolCalls += generatedCalls.length;
@@ -165,7 +165,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
         transcript.push({ role: "tool", tool_call_id: result.id, name: result.name, content: JSON.stringify(result) });
       }
       if (pending.length) {
-        await audit.write({ tenantId: tenant, type: "agent.paused_for_approval", at: clock(), outcome: "awaiting_approval", metadata: { provider: providerId, step, pendingCount: pending.length } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.paused_for_approval", at: clock(), outcome: "awaiting_approval", metadata: { provider: providerId, step, pendingCount: pending.length, trace_id: traceId } });
         return {
           status: "awaiting_approval", providerId, steps: step, memory: memoryContext,
           toolResults: allToolResults, pendingToolCalls: generatedCalls.filter(call => pending.some(item => item.id === callId(call))),
@@ -176,7 +176,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
         return { status: "needs_attention", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
       }
     }
-    await audit.write({ tenantId: tenant, type: "agent.step_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, maxSteps, toolCount: totalToolCalls } });
+    await audit.write({ tenantId: tenant, actor, type: "agent.step_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, maxSteps, toolCount: totalToolCalls, trace_id: traceId } });
     return { status: "max_steps_reached", providerId, steps: maxSteps, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
   }
 
