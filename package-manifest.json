@@ -401,6 +401,7 @@
     "frontend/README.md",
     "frontend/app.js",
     "frontend/index.html",
+    "frontend/neon-integration.js",
     "frontend/styles.css",
     "functions/dumrauf-api.mjs",
     "knowledge/coverage/horeca-coverage.json",

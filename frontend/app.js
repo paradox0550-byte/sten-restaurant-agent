@@ -1,3 +1,4 @@
+import { mountNeonIntegration } from "./neon-integration.js";
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
   { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
@@ -178,3 +179,4 @@ document.addEventListener("input", event => {
 });
 window.addEventListener("popstate", () => { activePath = readRoute(); render(); });
 render();
+mountNeonIntegration();
