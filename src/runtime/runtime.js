@@ -135,7 +135,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
       try {
         lastResponse = await provider.complete({ tenantId: tenant, messages: structuredClone(transcript), memory: memoryContext, availableTools: tools.describe(), step, maxSteps });
       } catch (error) {
-        await audit.write({ tenantId: tenant, actor, type: "agent.model.error", at: clock(), outcome: "error", metadata: { trace_id: traceId, provider: providerId, step, code: error?.code ?? "MODEL_REQUEST_FAILED" } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.model.error", at: clock(), outcome: "error", metadata: { trace_id: traceId, provider: providerId, step, code: error?.code ?? "MODEL_REQUEST_FAILED", provider_http_status: error?.details?.httpStatus ?? null, provider_error_code: error?.details?.providerCode ?? null } });
         throw error;
       }
       const generatedCalls = lastResponse?.toolCalls ?? lastResponse?.tool_calls ?? [];
