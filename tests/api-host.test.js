@@ -62,3 +62,52 @@ test("rejects invalid analysis payloads and oversized bodies", async () => {
   const oversized = new Request("https://api.example/v1/core/analyze", { method: "POST", headers: { authorization: "Bearer " + env.DUMRAUF_API_TOKEN }, body: "x".repeat(1_000_001) });
   assert.equal((await handler(oversized)).status, 413);
 });
+
+
+test("agent API derives tenant, actor and tool grants on the server and returns trace id", async () => {
+  const pool = fakePool();
+  const originalFetch = globalThis.fetch;
+  const providerRequests = [];
+  let turn = 0;
+  globalThis.fetch = async (url, options) => {
+    const payload = JSON.parse(options.body);
+    providerRequests.push(payload);
+    turn++;
+    const message = turn === 1
+      ? { role: "assistant", content: null, tool_calls: [{ id: "api-memory-1", type: "function", function: { name: "memory.read", arguments: '{"namespace":"profile","key":"restaurant"}' } }] }
+      : { role: "assistant", content: "No saved restaurant fact was found." };
+    return new Response(JSON.stringify({ choices: [{ message, finish_reason: turn === 1 ? "tool_calls" : "stop" }] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const handler = createDumraufApiHandler({ pool, env: { ...env, OPENAI_API_KEY: "test-openai-key" } });
+    const response = await handler(request("/v1/agent/run", {
+      method: "POST",
+      body: {
+        tenantId: "attacker-tenant",
+        actor: "attacker-actor",
+        permissions: ["task.create", "admin"],
+        messages: [{ role: "user", content: "What restaurant profile is saved?" }]
+      }
+    }));
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.match(payload.trace_id, /^[0-9a-f-]{36}$/);
+    assert.equal(payload.toolResults[0].name, "memory.read");
+    assert.equal(payload.toolResults[0].status, "success");
+    assert.equal(payload.toolResults[0].result.status, "not_found");
+    assert.deepEqual(providerRequests[0].tools.map(tool => tool.function.name), ["memory.read"]);
+    const auditCalls = pool.calls.filter(call => call.sql.includes("INSERT INTO dumrauf_runtime_audit"));
+    assert.ok(auditCalls.length >= 4);
+    for (const call of auditCalls) {
+      assert.equal(call.values[0], "tenant-main");
+      assert.equal(call.values[3], "api-token");
+      const metadata = JSON.parse(call.values[5]);
+      assert.equal(metadata.trace_id, payload.trace_id);
+      assert.equal(metadata.organization_id, "tenant-main");
+    }
+    assert.equal(pool.calls.some(call => call.values.includes("attacker-tenant")), false);
+    assert.equal(pool.calls.some(call => call.values.includes("attacker-actor")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
