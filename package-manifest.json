@@ -148,7 +148,8 @@
     "tenant_scoped_memory_adapter",
     "tenant_scoped_uploaded_xlsx_import_adapter",
     "yougile_mcp_streamable_http_tools",
-    "yougile_read_only_task_verification_tools"
+    "yougile_read_only_task_verification_tools",
+    "openai_chat_completions_provider_adapter"
   ],
   "not_claimed": [
     "automated_compliance_certification",
@@ -556,6 +557,7 @@
     "src/runtime/errors.js",
     "src/runtime/index.js",
     "src/runtime/knowledge-capture.js",
+    "src/runtime/openai-provider.js",
     "src/runtime/postgres-approval-store.js",
     "src/runtime/postgres-audit.js",
     "src/runtime/postgres-memory.js",
@@ -584,7 +586,6 @@
     "src/writing/review.js",
     "src/writing/tasks.js",
     "tests/api-host.test.js",
-    "tests/neon-auth.test.js",
     "tests/daily-monitor.test.js",
     "tests/director-calendar.test.js",
     "tests/evidence.test.js",
@@ -599,6 +600,8 @@
     "tests/loyalty-normalize.test.js",
     "tests/management-methodologies.test.js",
     "tests/multihop-evaluation.test.js",
+    "tests/neon-auth.test.js",
+    "tests/openai-provider.test.js",
     "tests/postgres-runtime.test.js",
     "tests/procedure-library-hierarchy.test.js",
     "tests/procedures-depth.test.js",
