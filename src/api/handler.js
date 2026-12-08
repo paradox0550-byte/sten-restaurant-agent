@@ -6,7 +6,7 @@ import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
-import { ProviderRegistry, ToolRegistry, createPostgresStenRuntime } from "../runtime/index.js";
+import { ProviderRegistry, ToolRegistry, createStenRuntime, PostgresApprovalStore } from "../runtime/index.js";
 import { createOpenAIProvider } from "../runtime/openai-provider.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -173,12 +173,13 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
             tenantId: toolTenantId, namespace, key
           })
         });
-        const runtime = createPostgresStenRuntime({
+        const runtime = createStenRuntime({
           providers,
           tools,
-          pool: tenantPool,
-          clock,
-          audit: runtimeAudit
+          memory,
+          audit: runtimeAudit,
+          approvalStore: new PostgresApprovalStore({ pool: tenantPool }),
+          clock
         });
         const permissions = ["memory.read"];
         await runtimeAudit.write({
