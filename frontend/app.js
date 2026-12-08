@@ -35,6 +35,7 @@ function sidebar() {
 }
 function topbar() {
   return `<header class="topbar">
+    <a class="mobile-brand" href="/home" data-route="/home" aria-label="DUMICH AI — Главная"><span class="brand-mark">D</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span></a>
     <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
       ${statusPill()}
@@ -47,13 +48,13 @@ function topbar() {
     <div class="popover profile-popover" id="profile-popover" hidden><b>Профиль аккаунта</b><a href="/settings" data-route="/settings">Настройки</a><span>Управление доступом появится после подключения авторизации.</span></div>
   </header>`;
 }
-function emptyKpi(label, description, glyph = "database") {
-  return `<article class="card kpi-card"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">Нет данных</div><p>${description}</p><span class="source-note">Источник данных не подключён</span></article>`;
+function emptyKpi(label, description, glyph = "database", state = "") {
+  return `<article class="card kpi-card ${state}"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">—</div><p>${description}</p><span class="source-note">Нет данных</span></article>`;
 }
 function alexFeature() {
   return `<section class="card alex-feature">
     <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
-    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag"><i></i> Интерфейс готов</span></div>
+    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Ожидает подключения</span></div>
     <p>Единое рабочее пространство для анализа, управленческих решений и контроля исполнения.</p>
     <a class="outline-button" href="/alex" data-route="/alex">Открыть ALEX ${icon("arrow")}</a></div>
   </section>`;
@@ -61,14 +62,14 @@ function alexFeature() {
 function dashboard() {
   return `<main class="workspace">
     <section class="welcome-row">
-      <div>${pageTitle("Добрый день.", "ОБЩИЙ ОБЗОР")}<p class="welcome-subtitle">Здесь будет собрана подтверждённая картина вашего бизнеса.</p></div>
-      <div class="context-controls"><button class="context-select" disabled>${icon("building")}<span>Объекты не подключены</span>${icon("chevron")}</button><button class="context-select date-select" disabled>${icon("calendar")}<span id="today-context"></span></button></div>
+      <div>${pageTitle("Добрый день.", "ОБЩИЙ ОБЗОР")}<p class="welcome-subtitle">Вот что происходит в вашем бизнесе сегодня.</p></div>
+      <div class="context-controls"><button class="context-select" disabled>${icon("building")}<span>Все объекты</span>${icon("chevron")}</button><button class="context-select date-select" disabled>${icon("calendar")}<span id="today-context"></span></button></div>
     </section>
     <section class="kpi-grid" aria-label="Ключевые показатели">
-      ${emptyKpi("ВЫРУЧКА", "Финансовые данные появятся после подключения источника.", "wallet")}
-      ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Расчёт будет доступен после загрузки проверенных показателей.", "chart")}
-      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых данных о предупреждениях.", "alert")}
-      ${emptyKpi("КРИТИЧЕСКИЕ СИТУАЦИИ", "Критические события отобразятся после подключения контроля.", "alert")}
+      ${emptyKpi("ВЫРУЧКА", "Финансовые данные не подключены.", "wallet")}
+      ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Нет данных для расчёта.", "chart")}
+      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых событий.", "alert", "kpi-card--warning")}
+      ${emptyKpi("КРИТИЧЕСКИЕ", "Нет подтверждённых событий.", "alert", "kpi-card--critical")}
     </section>
     <section class="dashboard-grid">
       ${alexFeature()}
