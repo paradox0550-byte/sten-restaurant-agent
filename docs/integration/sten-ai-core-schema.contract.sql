@@ -161,7 +161,7 @@ CREATE TABLE dumich_contract.memory_facts (
   updated_at timestamptz NOT NULL,
   UNIQUE (tenant_id, object_id, fact_id),
   FOREIGN KEY (tenant_id, audit_event_id)
-    REFERENCES dumich_contract.audit_events (tenant_id, event_id),
+    REFERENCES dumich_contract.document_access_audit_events (tenant_id, event_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id)
     REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id, source_version_id)
@@ -230,6 +230,32 @@ CREATE TABLE dumich_contract.task_links (
 );
 
 
+-- Dedicated append-only document-read audit. tenant_id/actor_id are nullable
+-- only for pre-authentication failures such as invalid JWT audience (C4).
+CREATE TABLE dumich_contract.document_access_audit_events (
+  event_id uuid PRIMARY KEY,
+  tenant_id uuid,
+  object_id uuid,
+  actor_id uuid,
+  action text NOT NULL CHECK (action IN ('document.list','document.read','document.access_denied')),
+  resource_type text NOT NULL CHECK (resource_type IN ('document','document_collection')),
+  resource_id uuid,
+  outcome text NOT NULL CHECK (outcome IN ('success','denied')),
+  decision_code text,
+  correlation_id uuid NOT NULL,
+  metadata_redacted jsonb NOT NULL DEFAULT '{}'::jsonb,
+  occurred_at timestamptz NOT NULL,
+  UNIQUE (tenant_id, event_id),
+  CHECK (jsonb_typeof(metadata_redacted) = 'object'),
+  CHECK (metadata_redacted - ARRAY['request_id','route','document_id','object_id','decision_code','permission','classification','http_status','redaction_applied','source_adapter','core_document_id']::text[] = '{}'::jsonb),
+  CHECK ((tenant_id IS NOT NULL AND actor_id IS NOT NULL) OR
+         (tenant_id IS NULL AND actor_id IS NULL AND action = 'document.access_denied' AND outcome = 'denied'))
+);
+CREATE INDEX document_access_audit_tenant_time_idx
+  ON dumich_contract.document_access_audit_events (tenant_id, occurred_at DESC);
+CREATE INDEX document_access_audit_resource_time_idx
+  ON dumich_contract.document_access_audit_events (tenant_id, resource_type, resource_id, occurred_at DESC);
+
 -- CONTRACT_ONLY document ACL grants. Design SQL only; not a deployable migration.
 CREATE TABLE dumich_contract.document_access_grants (
   grant_id uuid PRIMARY KEY,
@@ -260,10 +286,10 @@ CREATE INDEX document_access_grants_lookup_idx
   WHERE revoked_at IS NULL;
 COMMENT ON TABLE dumich_contract.document_access_grants IS
   'CONTRACT_ONLY ACL grants. Missing grant is deny; expired/revoked grants are deny.';
-COMMENT ON COLUMN dumich_contract.audit_events.action IS
-  'Step 2A document events only: document.list, document.read, document.access_denied.';
-COMMENT ON COLUMN dumich_contract.audit_events.metadata_redacted IS
-  'Allowlist: request_id, route, document_id, object_id, decision_code, permission, classification, http_status, redaction_applied, source_adapter, core_document_id. Never store body, tokens, secrets, storage_key, signed URL, PII values or financial values.';
+COMMENT ON TABLE dumich_contract.document_access_audit_events IS
+  'Append-only document read audit. Null tenant/actor permitted only for pre-authentication denied events such as invalid audience; never trust unverified JWT claims.';
+COMMENT ON COLUMN dumich_contract.document_access_audit_events.metadata_redacted IS
+  'Allowlist-only. No body, tokens, secrets, storage_key, signed URL, PII values or financial values.';
 
 -- Required production controls (NOT implemented by this contract file):
 -- 1) Enable RLS on every tenant-owned table and FORCE ROW LEVEL SECURITY.
