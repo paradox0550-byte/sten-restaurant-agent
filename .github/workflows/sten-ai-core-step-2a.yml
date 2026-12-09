@@ -1,0 +1,38 @@
+name: STEN AI Core Step 2A contract
+on:
+  pull_request:
+    branches: [dev-dumich-1-0-5]
+    paths:
+      - "docs/integration/step-2a-document-access.contract.sql"
+      - "docs/integration/STEP_2A_DOCUMENT_ACCESS_AUDIT_RU.md"
+      - "providers/chatgpt/actions.openapi.yaml"
+      - "src/core/security/document-acl-resolver.contract.d.ts"
+      - "tests/sql/**"
+      - "tests/polymorphic-resource-reference.test.js"
+      - ".github/workflows/sten-ai-core-step-2a.yml"
+permissions:
+  contents: read
+jobs:
+  sql-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: step2a_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d step2a_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Verify append-only privileges and deny UPDATE/DELETE
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d step2a_test -v ON_ERROR_STOP=1 -f tests/sql/step-2a-append-only.test.sql
