@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const root = new URL("../", import.meta.url);
+const registry = JSON.parse(readFileSync(new URL("app-shell/navigation.json", root), "utf8"));
+const appSource = readFileSync(new URL("frontend/app.js", root), "utf8");
+const html = readFileSync(new URL("frontend/index.html", root), "utf8");
+
+test("navigation registry is the single source of truth", () => {
+  assert.match(appSource, /app-shell\/navigation\.json/);
+  assert.match(appSource, /registry\.routes\.map/);
+  assert.doesNotMatch(appSource, /const NAV\s*=\s*\[/);
+  assert.doesNotMatch(appSource, /const MOBILE\s*=\s*\[/);
+});
+
+test("route registry has unique canonical IDs and paths", () => {
+  const ids = registry.routes.map(route => route.id);
+  const paths = registry.routes.map(route => route.path);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(new Set(paths).size, paths.length);
+  assert.ok(paths.includes(registry.default_route));
+  assert.equal(registry.routes.length, 11);
+});
+
+test("mobile navigation references only registered routes", () => {
+  const ids = new Set(registry.routes.map(route => route.id));
+  for (const id of registry.mobile_navigation.primary_routes) assert.ok(ids.has(id), `Unknown mobile route: ${id}`);
+  for (const id of registry.mobile_navigation.more_contains) assert.ok(ids.has(id), `Unknown More route: ${id}`);
+});
+
+test("every route icon exists in the single application HTML sprite", () => {
+  for (const route of registry.routes) {
+    assert.match(html, new RegExp(`<symbol id="i-${route.icon}"\\b`), `Missing icon ${route.icon} for ${route.id}`);
+  }
+});
+
+test("frontend contains no independent route definitions", () => {
+  const staticPaths = [...appSource.matchAll(/path:\s*["'](\/[a-z-]+)["']/g)].map(match => match[1]);
+  assert.deepEqual(staticPaths, []);
+});
