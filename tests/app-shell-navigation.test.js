@@ -67,3 +67,30 @@ test("all 11 canonical routes are wired to a concrete screen", () => {
   }
   assert.doesNotMatch(appSource, /placeholderPage/);
 });
+
+test("workspace records persist locally and remain isolated by tenant/user scope", async () => {
+  const previousStorage = globalThis.localStorage;
+  const previousFormData = globalThis.FormData;
+  const values = new Map();
+  globalThis.localStorage = {
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, value); }
+  };
+  globalThis.FormData = class {
+    get(name) { return ({name:"Тестовый объект",city:"Сочи",format:"Ресторан",manager:"Руководитель",status:"Работает"})[name] || ""; }
+  };
+  try {
+    const { handleWorkspaceSubmit, renderWorkspace } = await import("../frontend/workspaces.js");
+    const event = {
+      target: {id:"workspace-record-form",dataset:{wsRoute:"objects"}},
+      preventDefault() {}
+    };
+    handleWorkspaceSubmit(event, {scope:"tenant-A:user-A",render(){}});
+    assert.match(renderWorkspace("objects",{scope:"tenant-A:user-A"}), /Тестовый объект/);
+    assert.doesNotMatch(renderWorkspace("objects",{scope:"tenant-B:user-B"}), /Тестовый объект/);
+  } finally {
+    if (previousStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+    globalThis.FormData = previousFormData;
+  }
+});
