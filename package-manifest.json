@@ -384,6 +384,7 @@
     "frontend/index.html",
     "frontend/preview-server.mjs",
     "frontend/styles.css",
+    "frontend/workspaces.js",
     "functions/dumrauf-api.mjs",
     "knowledge/coverage/horeca-coverage.json",
     "knowledge/evidence/claims.json",
