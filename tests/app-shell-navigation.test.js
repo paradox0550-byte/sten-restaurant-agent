@@ -44,6 +44,7 @@ test("every route icon exists in the single application HTML sprite", () => {
 test("frontend contains no independent route definitions", () => {
   const staticPaths = [...appSource.matchAll(/path:\s*["'](\/[a-z-]+)["']/g)].map(match => match[1]);
   assert.deepEqual(staticPaths, []);
+  assert.equal([...appSource.matchAll(/["']\/(?:home|alex|objects|operations|finance|people|tasks|analytics|knowledge|integrations|settings)["']/g)].length, 0, "Canonical paths must come from navigation.json");
 });
 
 test("business routes render real local workspaces rather than placeholders", async () => {
