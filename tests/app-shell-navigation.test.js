@@ -123,5 +123,5 @@ test("workspace search and overdue filter hide non-matching records", async () =
   target.matches=selector=>selector==="[data-ws-status-filter]";
   assert.equal(handleWorkspaceFilter({target}),true);
   assert.deepEqual(cards.map(card=>card.hidden),[false,true,true]);
-  assert.equal(empty.hidden,false);
+  assert.equal(empty.hidden,true);
 });
