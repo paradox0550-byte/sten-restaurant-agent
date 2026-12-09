@@ -6,6 +6,12 @@ const root = new URL("../", import.meta.url);
 const registry = JSON.parse(readFileSync(new URL("app-shell/navigation.json", root), "utf8"));
 const appSource = readFileSync(new URL("frontend/app.js", root), "utf8");
 const html = readFileSync(new URL("frontend/index.html", root), "utf8");
+const notFound = readFileSync(new URL("frontend/404.html", root), "utf8");
+
+test("404 redirect uses the custom-domain root and no unresolved template", () => {
+  assert.doesNotMatch(notFound, /__BASE_PATH__/);
+  assert.match(notFound, /const base = "\/";/);
+});
 
 test("navigation registry is the single source of truth", () => {
   assert.match(appSource, /app-shell\/navigation\.json/);
