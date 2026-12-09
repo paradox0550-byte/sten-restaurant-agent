@@ -66,7 +66,7 @@ The plugin must not accept client-supplied tenant identity as authority. Tenant 
 
 ## 4. OpenAPI contract additions
 
-Canonical proposed contract: `providers/chatgpt/actions.openapi.yaml` (version `1.2.0-contract`). The contract defines all 24 requested operations:
+Canonical proposed contract: `providers/chatgpt/actions.openapi.yaml` (version `1.2.0-contract`). The contract defines all 25 requested operations (plus GET /v1/tasks for listing):
 - Documents: GET/POST `/v1/documents`; GET/PATCH `/v1/documents/{documentId}`; GET/POST `/versions`; GET `/versions/{versionId}`; POST `/confirm-overwrite`; GET `/history`; POST `/restore-version`.
 - Artifacts: POST `/v1/artifacts/generate`; GET `/v1/artifacts/{artifactId}`; GET `/v1/documents/{documentId}/artifacts`.
 - Memory: GET/POST `/v1/memory/facts`; PATCH `/v1/memory/facts/{factId}`; POST `/confirm`; POST `/reject`; GET `/provenance`.
@@ -193,3 +193,67 @@ Compliance is **NOT_CERTIFIED**; legal basis, retention and cross-border transfe
 ## 11. Next implementation task
 
 Implement **one vertical slice first: authenticated `GET /v1/documents` + `GET /v1/documents/{documentId}` with short-lived actor JWT, tenant/object/RBAC checks, classification filtering and append-only read audit**. Do not implement file mutation or artifact generation until read isolation tests pass. Do not deploy the contract SQL as a migration. Keep existing API/runtime production deployment untouched until a separate reviewed implementation PR is approved.
+
+
+## 12. SQL hardening review before migration
+
+This is a migration design gate, not permission to deploy the SQL contract.
+
+### A. Constraints and indexes
+- [ ] fact_provenance.confidence is NULL only when not supplied; otherwise it must be in the inclusive range 0..1.
+- [ ] memory_facts.confidence remains an explicit enum; confirmed requires confirmer and timestamp.
+- [ ] Audit indexes cover tenant/object chronology, tenant/resource chronology and tenant/actor chronology.
+- [ ] memory_facts_supersedes_idx covers non-null supersedes links; its FK is tenant/object scoped.
+- [ ] tasks.source is a required JSON object; resource_refs, when present, must be an array resolved by Core.
+
+### B. Deferrable document/version cycle
+- [ ] Keep documents_current_version_fk DEFERRABLE INITIALLY DEFERRED.
+- [ ] Run tests/sql/document-version-deferrable-cycle.sql against an isolated PostgreSQL database after applying the schema there.
+- [ ] Verify SET CONSTRAINTS ... IMMEDIATE succeeds and fixtures are rolled back.
+- [ ] Static Node checks do not substitute for executing this PostgreSQL integration test.
+
+### C. Core validation of polymorphic references
+- [ ] Use src/core/security/polymorphic-resource-reference.js for tasks.source.resource_refs and task_links.
+- [ ] Every resolver binds tenant_id + object_id + resource_id and enforces actor ACL.
+- [ ] Never interpolate resource_type as a table name or SQL fragment.
+- [ ] Unknown types, missing resolvers, missing IDs and cross-tenant/object references fail closed.
+- [ ] Wire this helper into eventual service entrypoints before persistence. Until wired, it is not a complete enforcement boundary.
+
+### D. RLS migration block — REQUIRED, NOT IMPLEMENTED
+- [ ] Enable and FORCE ROW LEVEL SECURITY on every tenant-owned table.
+- [ ] Define SELECT/INSERT/UPDATE/DELETE policies using verified transaction-local JWT claims only.
+- [ ] Set and clear tenant_id, actor_id, roles and object membership context transactionally; test pooled-connection reset.
+- [ ] Add negative tests for cross-tenant, cross-object, role escalation and service-role bypass.
+- [ ] Verify table owners, migration role and background workers cannot bypass intended policies.
+
+### E. Append-only migration block — REQUIRED, NOT IMPLEMENTED
+- [ ] Deny UPDATE/DELETE on document_versions and audit_events for application roles.
+- [ ] Add triggers or privileges that reject mutation/deletion; corrections create new rows/events.
+- [ ] Keep overwrite confirmations one-use and immutable after consumption.
+- [ ] Restore creates a new version and audit event; historical bytes/rows are never rewritten.
+- [ ] Test direct SQL attempts, not only API-layer restrictions.
+
+### F. Signed-URL migration/storage block — REQUIRED, NOT IMPLEMENTED
+- [ ] Buckets remain private; no public ACL or permanent object URL.
+- [ ] Issue resource-specific signed URLs only after Core RBAC/object/classification checks.
+- [ ] Enforce short TTL, HTTPS, content disposition/type and no-store/no-cache where supported.
+- [ ] Audit URL issuance and download/access events without persisting the signed URL itself.
+- [ ] Verify checksums; scan/quarantine uploads; test expired, replayed and cross-tenant URL denial.
+- [ ] Storage keys remain opaque; never expose bucket paths to ChatGPT.
+
+### G. Release gate
+- [ ] Run Node contract/unit suite and package-manifest validation.
+- [ ] Run PostgreSQL deferrable-cycle test on a disposable DB.
+- [ ] Run Core polymorphic-reference unit and integration tests.
+- [ ] Run RLS, append-only, signed-URL and tenant/object isolation tests.
+- [ ] No migration, endpoint deployment or plugin release until all required checks are green and reviewed.
+
+## 13. Skill source drift audit — release BLOCKED
+
+Compared exact Git trees:
+- Installed 1.0.7 source revision: 1ed3dd39cd5e6a10ff6bd0cf1bd16b436167a4dd.
+- Current Dev catalog: dev-dumich-1-0-5.
+
+The source commit has 29 skill directories: 28 core plus optional yougile. Dev has 28 directories: 27 core plus optional yougile. The sole core delta is marketing-report-analysis: present in the 1.0.7 source commit, absent from Dev. That source commit adds its SKILL.md and changes the declared core count from 27 to 28. No other skill-directory name differs.
+
+Release decision: BLOCKED until the owner decides to backport the exact source skill into Dev or intentionally retire it and publish a consistent count. Do not silently drop, rewrite or publish it in this task. This audit compares tracked skill paths/names; it does not assert semantic equivalence of every skill file.
