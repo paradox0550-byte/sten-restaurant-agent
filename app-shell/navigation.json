@@ -14,8 +14,7 @@
       "path": "/home",
       "label": "Главная",
       "purpose": "Общая картина бизнеса",
-      "icon": "home",
-      "mobile_primary": true
+      "icon": "home"
     },
     {
       "id": "alex",
@@ -23,7 +22,6 @@
       "label": "ALEX AI",
       "purpose": "Интеллектуальный помощник",
       "icon": "spark",
-      "mobile_primary": true,
       "entry_points": [
         "home.alex_panel",
         "global_navigation"
@@ -34,83 +32,66 @@
       "path": "/objects",
       "label": "Объекты",
       "purpose": "Управление ресторанами",
-      "icon": "building",
-      "mobile_primary": true
+      "icon": "building"
     },
     {
       "id": "operations",
       "path": "/operations",
       "label": "Операционный контроль",
       "purpose": "Аудиты и стандарты",
-      "icon": "clipboard",
-      "mobile_primary": false,
-      "mobile_group": "more"
+      "icon": "clipboard"
     },
     {
       "id": "finance",
       "path": "/finance",
       "label": "Финансы",
       "purpose": "Выручка, расходы, прибыль",
-      "icon": "wallet",
-      "mobile_primary": false,
-      "mobile_group": "more"
+      "icon": "wallet"
     },
     {
       "id": "people",
       "path": "/people",
       "label": "Персонал",
       "purpose": "Сотрудники и руководители",
-      "icon": "users",
-      "mobile_primary": false,
-      "mobile_group": "more"
+      "icon": "users"
     },
     {
       "id": "tasks",
       "path": "/tasks",
       "label": "Задачи",
       "purpose": "Контроль исполнения",
-      "icon": "check",
-      "mobile_primary": true
+      "icon": "check"
     },
     {
       "id": "analytics",
       "path": "/analytics",
       "label": "Аналитика",
       "purpose": "Показатели и динамика",
-      "icon": "chart",
-      "mobile_primary": true
+      "icon": "chart"
     },
     {
       "id": "knowledge",
       "path": "/knowledge",
       "label": "База знаний",
       "purpose": "Регламенты и документы",
-      "icon": "book",
-      "mobile_primary": false,
-      "mobile_group": "more"
+      "icon": "book"
     },
     {
       "id": "integrations",
       "path": "/integrations",
       "label": "Интеграции",
       "purpose": "iiko, YouGile и другие системы",
-      "icon": "link",
-      "mobile_primary": false,
-      "mobile_group": "more"
+      "icon": "link"
     },
     {
       "id": "settings",
       "path": "/settings",
       "label": "Настройки",
       "purpose": "Пользователи и доступы",
-      "icon": "settings",
-      "mobile_primary": false,
-      "mobile_group": "more"
+      "icon": "settings"
     }
   ],
   "account": {
-    "profile_path": "/settings",
-    "settings_path": "/settings",
     "placement": [
       "desktop.sidebar.bottom",
       "desktop.topbar",
@@ -127,15 +108,6 @@
       "objects",
       "tasks",
       "analytics"
-    ],
-    "more_route": "/more",
-    "more_contains": [
-      "operations",
-      "finance",
-      "people",
-      "knowledge",
-      "integrations",
-      "settings"
     ]
   },
   "tablet_navigation": {
