@@ -26,7 +26,13 @@ test("route registry has unique canonical IDs and paths", () => {
 test("mobile navigation references only registered routes", () => {
   const ids = new Set(registry.routes.map(route => route.id));
   for (const id of registry.mobile_navigation.primary_routes) assert.ok(ids.has(id), `Unknown mobile route: ${id}`);
-  for (const id of registry.mobile_navigation.more_contains) assert.ok(ids.has(id), `Unknown More route: ${id}`);
+  assert.equal(new Set(registry.mobile_navigation.primary_routes).size, registry.mobile_navigation.primary_routes.length);
+  assert.ok(registry.routes.some(route => !registry.mobile_navigation.primary_routes.includes(route.id)), "More drawer should be derived from non-primary routes");
+  for (const route of registry.routes) {
+    assert.equal(Object.hasOwn(route, "mobile_primary"), false, "Do not duplicate primary navigation flags");
+    assert.equal(Object.hasOwn(route, "mobile_group"), false, "Do not duplicate mobile grouping metadata");
+  }
+  assert.equal(Object.hasOwn(registry.mobile_navigation, "more_contains"), false, "More drawer is derived from the primary route list");
 });
 
 test("every route icon exists in the single application HTML sprite", () => {
