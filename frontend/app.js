@@ -27,6 +27,10 @@ try {
     mobile: primaryRouteIds.has(route.id)
   }));
   MOBILE = [...primaryRoutes, "more"];
+  const ROUTE_PATHS = Object.fromEntries(NAV.map(route => [route.id, route.path]));
+  var HOME_PATH = ROUTE_PATHS.home;
+  var ALEX_PATH = ROUTE_PATHS.alex;
+  var SETTINGS_PATH = ROUTE_PATHS.settings;
   for (const route of NAV) {
     if (!document.getElementById(`i-${route.icon}`)) throw new Error(`Missing SVG icon symbol for route: ${route.id}`);
   }
@@ -40,16 +44,15 @@ function readRoute() {
   const params = new URLSearchParams(location.search);
   const redirected = params.get("route");
   if (redirected) {
-    const route = NAV.some(item => item.path === redirected) ? redirected : "/home";
+    const route = NAV.some(item => item.path === redirected) ? redirected : HOME_PATH;
     history.replaceState({}, "", appUrl(route));
     return route;
   }
   let path = location.pathname;
   if (BASE_PATH !== "/" && path.startsWith(BASE_PATH)) path = "/" + path.slice(BASE_PATH.length);
-  return path === "/" ? "/home" : path;
+  return path === "/" ? HOME_PATH : path;
 }
 let activePath = readRoute();
-let searchOpen = false;
 let noticeOpen = false;
 let profileOpen = false;
 let moreOpen = false;
@@ -157,7 +160,7 @@ async function restoreSession() {
   authBusy = false;
   authReady = true;
   render();
-  if (authSession?.user && activePath === "/alex") loadConversations();
+  if (authSession?.user && activePath === ALEX_PATH) loadConversations();
 }
 async function loadConversations() {
   conversationsLoading = true;
@@ -218,7 +221,7 @@ const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") =
 
 function sidebar() {
   return `<aside class="sidebar">
-    <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная">
+    <a class="brand" href="${appUrl(HOME_PATH)}" data-route="${HOME_PATH}" aria-label="DUMICH AI — Главная">
       <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span>
     </a>
     <nav class="side-nav" aria-label="Основная навигация">${NAV.map(n => navItem(n)).join("")}</nav>
@@ -227,7 +230,7 @@ function sidebar() {
 }
 function topbar() {
   return `<header class="topbar">
-    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span></a>
+    <a class="mobile-brand" href="${appUrl(HOME_PATH)}" data-route="${HOME_PATH}" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span></a>
     <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
       ${statusPill()}
@@ -237,7 +240,7 @@ function topbar() {
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
-    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
+    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl(SETTINGS_PATH)}" data-route="${SETTINGS_PATH}">Настройки</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
 function memoryPage() {
@@ -313,16 +316,16 @@ function render() {
    app.innerHTML = authScreen();
    return;
  }
- const content = activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : renderWorkspace(activePath.slice(1), workspaceContext());
+ const content = activePath === ALEX_PATH ? alexPage() : activePath === SETTINGS_PATH ? memoryPage() : renderWorkspace(activePath.slice(1), workspaceContext());
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
 }
 function navigate(path) {
  activePath = NAV.some(n => n.path === path) ? path : "/not-found";
  history.pushState({}, "", appUrl(path));
- searchOpen = noticeOpen = profileOpen = moreOpen = false;
+ noticeOpen = profileOpen = moreOpen = false;
  render();
- if (activePath === "/alex") loadConversations();
+ if (activePath === ALEX_PATH) loadConversations();
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
@@ -419,5 +422,5 @@ document.addEventListener("input", event => {
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });
-window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); });
+window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === ALEX_PATH && authSession?.user) loadConversations(); });
 restoreSession();
