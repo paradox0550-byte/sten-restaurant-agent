@@ -277,9 +277,6 @@ function alexPage() {
   </section>
  </main>`;
 }
-function placeholderPage(item) {
- return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
-}
 function mobileNav() {
  const items = MOBILE.map(id => {
    if (id === "more") return `<button class="mobile-nav-item ${moreOpen ? "is-active" : ""}" data-action="more">${icon("menu")}<span>Ещё</span></button>`;
@@ -313,7 +310,6 @@ function render() {
    app.innerHTML = authScreen();
    return;
  }
- const item = NAV.find(n => n.path === activePath);
  const content = activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : renderWorkspace(activePath.slice(1), workspaceContext());
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
