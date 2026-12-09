@@ -40,15 +40,15 @@ function read(scope) {
     return value && typeof value === "object" && !Array.isArray(value) ? value : {};
   } catch (error) {
     notice = "Локальное хранилище недоступно: " + error.message;
-    return fallbackStore;
+    return fallbackStore[key(scope)] || {};
   }
 }
 function write(scope, store) {
-  fallbackStore = store;
   try {
     localStorage.setItem(key(scope), JSON.stringify(store));
     notice = "Сохранено в этом браузере. На сервер данные не отправлялись.";
   } catch (error) {
+    fallbackStore[key(scope)] = store;
     notice = "Не удалось сохранить в браузере: " + error.message;
   }
 }
