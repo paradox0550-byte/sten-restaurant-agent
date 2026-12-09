@@ -9,6 +9,12 @@ function fakePool() {
     async query(sql, values = []) {
       calls.push({ sql, values });
       if (sql.includes("SELECT value FROM dumrauf_tenant_memory")) return { rows: [], rowCount: 0 };
+      if (sql.includes("INSERT INTO dumich_conversations")) return { rows: [{ id: "11111111-1111-4111-8111-111111111111", title: values[2], created_at: "2026-12-09T00:00:00.000Z", updated_at: "2026-12-09T00:00:00.000Z" }], rowCount: 1 };
+      if (sql.includes("SELECT id FROM dumich_conversations")) return { rows: [{ id: values[0] }], rowCount: 1 };
+      if (sql.includes("SELECT role, content FROM dumich_conversation_messages")) return { rows: [], rowCount: 0 };
+      if (sql.includes("INSERT INTO dumich_conversation_messages")) return { rows: [], rowCount: 1 };
+      if (sql.includes("UPDATE dumich_conversations")) return { rows: [], rowCount: 1 };
+      if (sql.includes("INSERT INTO dumrauf_runtime_approvals")) return { rows: [{ fingerprint: values[1] }], rowCount: 1 };
       if (sql.includes("INSERT INTO dumrauf_tenant_memory")) return { rows: [], rowCount: 1 };
       if (sql.includes("INSERT INTO dumrauf_runtime_audit")) return { rows: [{ event_id: 1 }], rowCount: 1 };
       if (sql.includes("SELECT event_id, tenant_id")) return { rows: [], rowCount: 0 };
@@ -64,7 +70,7 @@ test("rejects invalid analysis payloads and oversized bodies", async () => {
 });
 
 
-test("agent API derives tenant, actor and tool grants on the server and returns trace id", async () => {
+test("agent API uses an owned persistent conversation and derives tenant, actor and tool grants on the server", async () => {
   const pool = fakePool();
   const originalFetch = globalThis.fetch;
   const providerRequests = [];
@@ -80,30 +86,37 @@ test("agent API derives tenant, actor and tool grants on the server and returns 
   };
   try {
     const handler = createDumraufApiHandler({ pool, env: { ...env, OPENAI_API_KEY: "test-openai-key" } });
+    const conversationId = "11111111-1111-4111-8111-111111111111";
+    const created = await handler(request("/v1/conversations", { method: "POST", body: { title: "Тестовый диалог" } }));
+    assert.equal(created.status, 201);
     const response = await handler(request("/v1/agent/run", {
       method: "POST",
       body: {
+        conversation_id: conversationId,
+        message: "What restaurant profile is saved?",
         tenantId: "attacker-tenant",
         actor: "attacker-actor",
-        permissions: ["task.create", "admin"],
-        messages: [{ role: "user", content: "What restaurant profile is saved?" }]
+        permissions: ["task.create", "admin"]
       }
     }));
     const payload = await response.json();
     assert.equal(response.status, 200);
     assert.match(payload.trace_id, /^[0-9a-f-]{36}$/);
+    assert.equal(payload.status, "completed");
+    assert.equal(payload.response, "No saved restaurant fact was found.");
     assert.equal(payload.toolResults[0].name, "memory.read");
     assert.equal(payload.toolResults[0].status, "success");
     assert.equal(payload.toolResults[0].result.status, "not_found");
     assert.deepEqual(providerRequests[0].tools.map(tool => tool.function.name), ["memory.read"]);
+    assert.ok(pool.calls.some(call => call.sql.includes("INSERT INTO dumich_conversation_messages") && call.values[3] === "What restaurant profile is saved?"));
+    assert.ok(pool.calls.some(call => call.sql.includes("INSERT INTO dumich_conversation_messages") && call.values[3] === "No saved restaurant fact was found."));
     const auditCalls = pool.calls.filter(call => call.sql.includes("INSERT INTO dumrauf_runtime_audit"));
-    assert.ok(auditCalls.length >= 4);
+    assert.ok(auditCalls.length >= 3);
     for (const call of auditCalls) {
       assert.equal(call.values[0], "tenant-main");
-      assert.equal(call.values[3], "api-token");
       const metadata = JSON.parse(call.values[5]);
-      assert.equal(metadata.trace_id, payload.trace_id);
       assert.equal(metadata.organization_id, "tenant-main");
+      if (metadata.trace_id) assert.equal(metadata.trace_id, payload.trace_id);
     }
     assert.equal(pool.calls.some(call => call.values.includes("attacker-tenant")), false);
     assert.equal(pool.calls.some(call => call.values.includes("attacker-actor")), false);

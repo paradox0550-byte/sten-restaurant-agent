@@ -44,6 +44,13 @@
   <div id="app" class="app-root">
     <div class="boot-state">DUMICH AI <span>Загрузка интерфейса…</span></div>
   </div>
+  <script>
+    // Public endpoints only. No API keys, database URLs, or service tokens belong in this file.
+    window.DUMICH_CONFIG = Object.freeze({
+      apiBaseUrl: "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech",
+      neonAuthBaseUrl: "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"
+    });
+  </script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
