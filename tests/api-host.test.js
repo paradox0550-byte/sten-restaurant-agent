@@ -124,3 +124,30 @@ test("agent API uses an owned persistent conversation and derives tenant, actor 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("agent API reports provider quota exhaustion as a retryable service error with trace id", async () => {
+  const pool = fakePool();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    error: { code: "credit_balance_exhausted", message: "insufficient credits" }
+  }), { status: 429, headers: { "content-type": "application/json" } });
+  try {
+    const handler = createDumraufApiHandler({ pool, env: { ...env, OPENAI_API_KEY: "test-openai-key" } });
+    const conversationId = "11111111-1111-4111-8111-111111111111";
+    const response = await handler(request("/v1/agent/run", {
+      method: "POST",
+      body: { conversation_id: conversationId, message: "Проверь сохранённую память" }
+    }));
+    const payload = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(payload.error, "model_provider_unavailable");
+    assert.match(payload.message, /credit balance is exhausted/i);
+    assert.match(payload.trace_id, /^[0-9a-f-]{36}$/);
+    const errorAudit = pool.calls.find(call => call.sql.includes("INSERT INTO dumrauf_runtime_audit") && JSON.parse(call.values[5]).code === "MODEL_PROVIDER_ERROR");
+    assert.ok(errorAudit);
+    assert.equal(JSON.parse(errorAudit.values[5]).trace_id, payload.trace_id);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
