@@ -1,232 +1,1010 @@
 openapi: 3.1.0
 info:
-  title: DUMRAUF Intelligence API
-  version: 1.1.0
+  title: DUMICH Core Documents, Memory and Work API
+  version: 1.2.0-contract
   description: >-
-    Authenticated DUMRAUF Core, tenant memory, audit and YouGile preparation API.
-    Task creation is deliberately excluded from model-facing actions; final execution
-    must be performed by a trusted approval host that holds the separate approval secret.
+    CONTRACT_ONLY. Thin ChatGPT adapter contract. DUMICH Core remains the only
+    authority for identity, tenant/object authorization, memory, documents,
+    artifacts, task drafts, calculations, methodology and audit. No endpoint
+    described here is claimed to be deployed until implemented and acceptance-tested.
 servers:
-  - url: https://YOUR_DEPLOYED_DUMRAUF_API_HOST
-    description: Deployed Neon production function
+  - url: https://YOUR_DEPLOYED_DUMICH_CORE_HOST
+    description: CONTRACT_ONLY - replace only after a verified deployment
 security:
   - bearerAuth: []
+tags:
+  - name: Documents
+  - name: Artifacts
+  - name: Memory
+  - name: Tasks
+  - name: Audit
 paths:
-  /v1/health:
+  /v1/documents:
     get:
-      operationId: getHealth
-      summary: Check DUMRAUF API and database health
-      responses:
-        "200":
-          description: API and database are available
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status: { type: string }
-                  service: { type: string }
-                  core: { type: string }
-                  database: { type: string }
-                  checkedAt: { type: string, format: date-time }
-        "401": { description: Unauthorized }
-        "503": { description: Database is not configured }
-  /v1/core/analyze:
-    post:
-      operationId: analyzeRestaurant
-      summary: Run a structured analysis through the DUMRAUF Intelligence Core
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [query]
-              properties:
-                query: { type: string, minLength: 1, maxLength: 4000 }
-                profile: { type: object, additionalProperties: true }
-                knowledge: { type: array, items: { type: object } }
-                registry: { type: object, additionalProperties: true }
-                proofs: { type: array, items: { type: object } }
-                claims: { type: object }
-                requiredInputs: { type: array, items: { type: string } }
-                providedInputs: { type: object, additionalProperties: true }
-                facts: { type: array, items: { type: object } }
-                hypotheses: { type: array, items: { type: object } }
-                causalLinks: { type: array, items: { type: object } }
-                decisionScenarios: { type: array, items: { type: object } }
-                financialInputs: { type: object, additionalProperties: true }
-                requiredFinancialMetrics: { type: array, items: { type: string } }
-                pnlInput: { type: object, additionalProperties: true }
-                payrollRows: { type: array, items: { type: object } }
-                payrollOptions: { type: object, additionalProperties: true }
-                varianceInput: { type: object, additionalProperties: true }
-                varianceActionRules: { type: object, additionalProperties: true }
-                dailyOperationsInput: { type: object, additionalProperties: true }
-                actions: { type: array, items: { type: object } }
-                limit: { type: integer, minimum: 1, maximum: 50 }
-      responses:
-        "200": { description: DUMRAUF Core analysis result }
-        "400": { description: Invalid analysis request }
-        "401": { description: Unauthorized }
-  /v1/memory:
-    get:
-      operationId: readMemory
-      summary: Read a tenant-scoped DUMRAUF memory item
+      tags: [Documents]
+      operationId: listDocuments
+      summary: List documents visible to the authenticated actor
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_document_acl
+      x-audit: read_document_list
       parameters:
         - in: query
-          name: namespace
-          required: true
-          schema: { type: string, maxLength: 160 }
+          name: object_id
+          schema: { type: string }
         - in: query
-          name: key
-          required: true
-          schema: { type: string, maxLength: 160 }
-      responses:
-        "200": { description: Memory item or not_found }
-        "400": { description: Invalid memory key }
-        "401": { description: Unauthorized }
-    post:
-      operationId: writeMemory
-      summary: Store a tenant-scoped DUMRAUF memory item
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [namespace, key, value]
-              properties:
-                namespace: { type: string, maxLength: 160 }
-                key: { type: string, maxLength: 160 }
-                value: {}
-      responses:
-        "201": { description: Memory stored }
-        "400": { description: Invalid memory payload }
-        "401": { description: Unauthorized }
-  /v1/audit:
-    get:
-      operationId: listAuditEvents
-      summary: List recent DUMRAUF audit events for the authenticated tenant
-      parameters:
+          name: folder_id
+          schema: { type: string }
+        - in: query
+          name: classification
+          schema: { type: string, enum: [public, internal, confidential, restricted] }
+        - in: query
+          name: cursor
+          schema: { type: string }
         - in: query
           name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
-      responses:
-        "200": { description: Audit events }
-        "400": { description: Invalid limit }
-        "401": { description: Unauthorized }
-  /v1/yougile/projects:
-    get:
-      operationId: listYouGileProjects
-      summary: List projects available to the connected YouGile account
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
       responses:
         "200":
-          description: YouGile projects
+          description: Authorized document metadata only
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  projects: { type: array, items: { type: object, additionalProperties: true } }
-        "401": { description: Unauthorized }
-        "503": { description: YouGile integration is not configured }
-  /v1/yougile/boards:
-    get:
-      operationId: listYouGileBoards
-      summary: List boards available to the connected YouGile account
-      responses:
-        "200":
-          description: YouGile boards
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  boards: { type: array, items: { type: object, additionalProperties: true } }
-        "401": { description: Unauthorized }
-        "503": { description: YouGile integration is not configured }
-  /v1/yougile/columns:
-    get:
-      operationId: listYouGileColumns
-      summary: List columns for a YouGile board
-      parameters:
-        - in: query
-          name: boardId
-          required: true
-          schema: { type: string, minLength: 1 }
-      responses:
-        "200":
-          description: Board columns
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  columns: { type: array, items: { type: object, additionalProperties: true } }
-        "400": { description: boardId is required }
-        "401": { description: Unauthorized }
-  /v1/yougile/users:
-    get:
-      operationId: listYouGileUsers
-      summary: List YouGile users for task assignment
-      responses:
-        "200":
-          description: YouGile users
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  users: { type: array, items: { type: object, additionalProperties: true } }
-        "401": { description: Unauthorized }
-  /v1/yougile/tasks/prepare:
+              schema: { $ref: '#/components/schemas/DocumentList' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
     post:
-      operationId: prepareYouGileTask
-      summary: Prepare and persist a YouGile task draft for explicit human approval; does not create the task
+      tags: [Documents]
+      operationId: createDocument
+      summary: Create a document record and first immutable version
+      x-required-roles: [owner, administrator, director, manager, document_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_write_acl
+      x-audit: create_document_and_version
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [projectId, boardId, columnId, title]
-              properties:
-                projectId: { type: string, minLength: 1 }
-                boardId: { type: string, minLength: 1 }
-                columnId: { type: string, minLength: 1 }
-                title: { type: string, minLength: 1, maxLength: 500 }
-                description: { type: string, maxLength: 10000 }
-                assigned: { type: array, items: { type: string } }
-                deadline:
-                  type: object
-                  additionalProperties: true
+            schema: { $ref: '#/components/schemas/DocumentCreate' }
       responses:
         "201":
-          description: Persisted task draft awaiting human confirmation; no YouGile task has been created
+          description: Document metadata and first version created
           content:
             application/json:
-              schema:
-                type: object
-                required: [approvalId, status, destination, task, fingerprint, expiresAt, confirmationRequired]
-                properties:
-                  approvalId: { type: string }
-                  status: { type: string, enum: [awaiting_human_confirmation] }
-                  destination: { type: object, additionalProperties: true }
-                  task: { type: object, additionalProperties: true }
-                  fingerprint: { type: string }
-                  expiresAt: { type: string, format: date-time }
-                  confirmationRequired: { type: boolean, const: true }
-                  instruction: { type: string }
-        "400": { description: Invalid task draft }
-        "401": { description: Unauthorized }
-        "503": { description: YouGile integration or database is not configured }
+              schema: { $ref: '#/components/schemas/DocumentEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /v1/documents/{documentId}:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      summary: Get authorized metadata and current version reference
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: read_document_metadata
+      responses:
+        "200":
+          description: Document metadata; binary content is retrieved through a short-lived authorized URL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Documents]
+      operationId: patchDocument
+      summary: Update mutable metadata only; never overwrite version bytes
+      x-required-roles: [owner, administrator, director, document_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: update_document_metadata
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DocumentPatch' }
+      responses:
+        "200":
+          description: Updated metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/documents/{documentId}/versions:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [Documents]
+      operationId: listDocumentVersions
+      summary: List immutable versions
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: list_document_versions
+      responses:
+        "200":
+          description: Version metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Documents]
+      operationId: createDocumentVersion
+      summary: Append a new immutable version; overwrite confirmation required when replacing an original/current file
+      x-required-roles: [owner, administrator, director, document_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: create_immutable_document_version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VersionCreate' }
+      responses:
+        "201":
+          description: New immutable version appended
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /v1/documents/{documentId}/versions/{versionId}:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [Documents]
+      operationId: getDocumentVersion
+      summary: Get immutable version metadata and authorized short-lived download URL
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: read_document_version
+      responses:
+        "200":
+          description: Version metadata and short-lived URL if permitted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/documents/{documentId}/confirm-overwrite:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    post:
+      tags: [Documents]
+      operationId: confirmDocumentOverwrite
+      summary: Issue a one-use, short-lived confirmation bound to actor, target and hashes
+      x-required-roles: [owner, administrator, document_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl_and_original_owner_policy
+      x-audit: confirm_overwrite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OverwriteConfirmationRequest' }
+      responses:
+        "201":
+          description: Confirmation token; it authorizes only the exact proposed operation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OverwriteConfirmation' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /v1/documents/{documentId}/history:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [Documents]
+      operationId: getDocumentHistory
+      summary: Get document change history
+      x-required-roles: [owner, administrator, director, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: read_document_history
+      responses:
+        "200":
+          description: Ordered history entries
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistoryList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/documents/{documentId}/restore-version:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    post:
+      tags: [Documents]
+      operationId: restoreDocumentVersion
+      summary: Restore by appending a new version copied from an immutable historical version
+      x-required-roles: [owner, administrator, director]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: restore_document_version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RestoreVersionRequest' }
+      responses:
+        "201":
+          description: New current version created; historical version remains immutable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /v1/documents/{documentId}/artifacts:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [Artifacts]
+      operationId: listDocumentArtifacts
+      summary: List generated artifacts linked to a document
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: list_document_artifacts
+      responses:
+        "200":
+          description: Artifact metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArtifactList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/artifacts/generate:
+    post:
+      tags: [Artifacts]
+      operationId: generateArtifact
+      summary: Generate a document artifact in Core from authorized source references
+      x-required-roles: [owner, administrator, director, manager, finance, hr, document_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: all_source_refs_and_target_folder_must_be_authorized
+      x-audit: generate_artifact_and_record_sources
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArtifactGenerate' }
+      responses:
+        "202":
+          description: Generation accepted; status is queued or processing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArtifactEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "422": { $ref: '#/components/responses/Unprocessable' }
+  /v1/artifacts/{artifactId}:
+    parameters:
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      tags: [Artifacts]
+      operationId: getArtifact
+      summary: Get artifact status and authorized short-lived download URL
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: artifact_acl
+      x-audit: read_artifact_metadata_or_download
+      responses:
+        "200":
+          description: Artifact metadata; signed URL is short-lived and scoped
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArtifactEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/memory/facts:
+    get:
+      tags: [Memory]
+      operationId: listMemoryFacts
+      summary: Query authorized tenant/object facts
+      x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, memory_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_fact_access_policy
+      x-audit: read_memory_facts
+      parameters:
+        - in: query
+          name: object_id
+          schema: { type: string }
+        - in: query
+          name: type
+          schema: { type: string }
+        - in: query
+          name: period
+          schema: { type: string }
+        - in: query
+          name: confidence
+          schema: { type: string, enum: [confirmed, draft, inferred, rejected, not_specified] }
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Authorized fact records with provenance references
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FactList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Memory]
+      operationId: createMemoryFact
+      summary: Create a draft fact; confirmed facts require a separate confirmation operation
+      x-required-roles: [owner, administrator, director, manager, memory_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_fact_access_policy
+      x-audit: create_memory_fact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactCreate' }
+      responses:
+        "201":
+          description: Draft fact created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FactEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /v1/memory/facts/{factId}:
+    parameters:
+      - $ref: '#/components/parameters/FactId'
+    patch:
+      tags: [Memory]
+      operationId: patchMemoryFact
+      summary: Revise a fact by appending a new revision or superseding fact; no silent mutation of confirmed history
+      x-required-roles: [owner, administrator, director, memory_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: fact_access_policy
+      x-audit: revise_memory_fact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactPatch' }
+      responses:
+        "200":
+          description: Revised fact envelope
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FactEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/memory/facts/{factId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/FactId'
+    post:
+      tags: [Memory]
+      operationId: confirmMemoryFact
+      summary: Confirm a draft fact with evidence and explicit actor
+      x-required-roles: [owner, administrator, director, fact_approver]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: fact_access_policy
+      x-audit: confirm_memory_fact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactDecision' }
+      responses:
+        "200":
+          description: Fact confirmed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FactEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /v1/memory/facts/{factId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/FactId'
+    post:
+      tags: [Memory]
+      operationId: rejectMemoryFact
+      summary: Reject a proposed fact with reason
+      x-required-roles: [owner, administrator, director, fact_approver]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: fact_access_policy
+      x-audit: reject_memory_fact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FactDecision' }
+      responses:
+        "200":
+          description: Fact rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FactEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/memory/facts/{factId}/provenance:
+    parameters:
+      - $ref: '#/components/parameters/FactId'
+    get:
+      tags: [Memory]
+      operationId: getMemoryFactProvenance
+      summary: Read provenance chain for a fact
+      x-required-roles: [owner, administrator, director, manager, auditor, memory_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: fact_access_policy_and_source_document_acl
+      x-audit: read_fact_provenance
+      responses:
+        "200":
+          description: Source document, version, extraction and confirmation lineage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProvenanceList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/tasks/prepare:
+    post:
+      tags: [Tasks]
+      operationId: prepareTask
+      summary: Create a task draft in Core; no external assignment or notification
+      x-required-roles: [owner, administrator, director, manager, task_preparer]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_task_acl
+      x-audit: prepare_task_draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskPrepare' }
+      responses:
+        "201":
+          description: Draft task with stable task ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+    get:
+      tags: [Tasks]
+      operationId: listPreparedTasks
+      summary: List task drafts visible to the actor
+      x-required-roles: [owner, administrator, director, manager, task_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_task_acl
+      x-audit: read_task_list
+      parameters:
+        - in: query
+          name: object_id
+          schema: { type: string }
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Task draft list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /v1/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      tags: [Tasks]
+      operationId: getTask
+      summary: Get task draft and its source links
+      x-required-roles: [owner, administrator, director, manager, task_reader]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: task_acl
+      x-audit: read_task
+      responses:
+        "200":
+          description: Task draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Tasks]
+      operationId: patchTask
+      summary: Update a task draft; execution remains approval-gated
+      x-required-roles: [owner, administrator, director, manager, task_editor]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: task_acl
+      x-audit: update_task_draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskPatch' }
+      responses:
+        "200":
+          description: Updated task draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /v1/audit/events:
+    get:
+      tags: [Audit]
+      operationId: listAuditEventsV2
+      summary: Query tenant/object audit events
+      x-required-roles: [owner, administrator, auditor, compliance_officer]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: requested_object_must_be_in_actor_scope
+      x-audit: audit_read_audit
+      parameters:
+        - in: query
+          name: object_id
+          schema: { type: string }
+        - in: query
+          name: actor_id
+          schema: { type: string }
+        - in: query
+          name: action
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Append-only audit events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /v1/documents/{documentId}/audit:
+    parameters:
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [Audit]
+      operationId: getDocumentAudit
+      summary: Read audit events for a document
+      x-required-roles: [owner, administrator, auditor, compliance_officer]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: document_acl
+      x-audit: read_document_audit
+      responses:
+        "200":
+          description: Document audit events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /v1/memory/facts/{factId}/audit:
+    parameters:
+      - $ref: '#/components/parameters/FactId'
+    get:
+      tags: [Audit]
+      operationId: getFactAudit
+      summary: Read audit events for a memory fact
+      x-required-roles: [owner, administrator, auditor, compliance_officer]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: fact_access_policy
+      x-audit: read_fact_audit
+      responses:
+        "200":
+          description: Fact audit events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: DUMRAUF API token
+      bearerFormat: short-lived user access JWT; audience dumich-core; never a plugin-wide shared secret
+  parameters:
+    DocumentId: { in: path, name: documentId, required: true, schema: { type: string, minLength: 1 } }
+    VersionId: { in: path, name: versionId, required: true, schema: { type: string, minLength: 1 } }
+    ArtifactId: { in: path, name: artifactId, required: true, schema: { type: string, minLength: 1 } }
+    FactId: { in: path, name: factId, required: true, schema: { type: string, minLength: 1 } }
+    TaskId: { in: path, name: taskId, required: true, schema: { type: string, minLength: 1 } }
+  schemas:
+    Classification:
+      type: string
+      enum: [public, internal, confidential, restricted]
+    ApplicabilityStatus:
+      type: string
+      enum: [not_specified, clarification_required, cannot_determine_applicability, specialist_check_required]
+    DocumentCreate:
+      type: object
+      additionalProperties: false
+      required: [object_id, title, mime_type, classification, folder_id, content_ref]
+      properties:
+        object_id: { type: string }
+        folder_id: { type: string }
+        title: { type: string, minLength: 1, maxLength: 500 }
+        description: { type: string, maxLength: 5000 }
+        mime_type: { type: string }
+        classification: { $ref: '#/components/schemas/Classification' }
+        content_ref: { type: string, description: One-time upload intent or Core-issued staging reference; never a public URL }
+        source_document_id: { type: string }
+        overwrite_confirmation_id: { type: string }
+        metadata: { type: object, additionalProperties: true }
+    DocumentPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title: { type: string, maxLength: 500 }
+        description: { type: string, maxLength: 5000 }
+        folder_id: { type: string }
+        classification: { $ref: '#/components/schemas/Classification' }
+        metadata: { type: object, additionalProperties: true }
+    Document:
+      type: object
+      required: [document_id, tenant_id, object_id, title, classification, current_version_id, created_at, updated_at]
+      properties:
+        document_id: { type: string }
+        tenant_id: { type: string }
+        object_id: { type: string }
+        title: { type: string }
+        folder_id: { type: string }
+        classification: { $ref: '#/components/schemas/Classification' }
+        current_version_id: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        metadata: { type: object, additionalProperties: true }
+    DocumentEnvelope:
+      type: object
+      required: [document, permissions]
+      properties:
+        document: { $ref: '#/components/schemas/Document' }
+        current_version: { $ref: '#/components/schemas/Version' }
+        permissions: { type: array, items: { type: string } }
+    DocumentList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Document' } }
+        next_cursor: { type: string }
+    VersionCreate:
+      type: object
+      additionalProperties: false
+      required: [content_ref, mime_type, checksum_sha256, change_reason]
+      properties:
+        content_ref: { type: string }
+        mime_type: { type: string }
+        checksum_sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        change_reason: { type: string, minLength: 1, maxLength: 2000 }
+        overwrite_confirmation_id: { type: string }
+        expected_current_version_id: { type: string }
+    RestoreVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [source_version_id, reason]
+      properties:
+        source_version_id: { type: string }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    Version:
+      type: object
+      required: [version_id, document_id, version_number, checksum_sha256, storage_state, created_at]
+      properties:
+        version_id: { type: string }
+        document_id: { type: string }
+        version_number: { type: integer, minimum: 1 }
+        checksum_sha256: { type: string }
+        mime_type: { type: string }
+        byte_size: { type: integer, minimum: 0 }
+        storage_state: { type: string, enum: [stored, quarantined, deleted_by_retention, not_specified] }
+        created_at: { type: string, format: date-time }
+        download_url: { type: string, format: uri, description: Short-lived URL; omitted if not authorized }
+    VersionEnvelope:
+      type: object
+      required: [version]
+      properties:
+        version: { $ref: '#/components/schemas/Version' }
+    VersionList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Version' } }
+    OverwriteConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required: [target_version_id, proposed_checksum_sha256, reason, diff_summary]
+      properties:
+        target_version_id: { type: string }
+        proposed_checksum_sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+        diff_summary: { type: string, minLength: 1, maxLength: 5000 }
+    OverwriteConfirmation:
+      type: object
+      required: [confirmation_id, user_id, confirmed_at, expires_at, single_use]
+      properties:
+        confirmation_id: { type: string }
+        user_id: { type: string }
+        confirmed_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        target_version_id: { type: string }
+        proposed_checksum_sha256: { type: string }
+        diff_hash: { type: string }
+        reason: { type: string }
+        single_use: { type: boolean, const: true }
+    HistoryList:
+      type: object
+      properties:
+        items: { type: array, items: { type: object, additionalProperties: true } }
+    ArtifactGenerate:
+      type: object
+      additionalProperties: false
+      required: [object_id, format, title, source_refs, generation_skill]
+      properties:
+        object_id: { type: string }
+        target_folder_id: { type: string }
+        source_refs: { type: array, minItems: 1, items: { type: object, required: [kind, id], properties: { kind: { type: string, enum: [document_version, memory_fact, task, report_input] }, id: { type: string } } } }
+        format: { type: string, enum: [docx, xlsx, pdf, csv] }
+        title: { type: string, minLength: 1, maxLength: 500 }
+        generation_skill: { type: string }
+        parameters: { type: object, additionalProperties: true }
+        include_source_appendix: { type: boolean, default: true }
+        idempotency_key: { type: string, minLength: 16, maxLength: 128 }
+    Artifact:
+      type: object
+      required: [artifact_id, tenant_id, object_id, format, status, created_at]
+      properties:
+        artifact_id: { type: string }
+        document_id: { type: string }
+        version_id: { type: string }
+        tenant_id: { type: string }
+        object_id: { type: string }
+        format: { type: string, enum: [docx, xlsx, pdf, csv] }
+        storage_key: { type: string }
+        checksum_sha256: { type: string }
+        generated_by_skill: { type: string }
+        source_fact_ids: { type: array, items: { type: string } }
+        status: { type: string, enum: [queued, processing, ready, failed, quarantined] }
+        created_at: { type: string, format: date-time }
+        download_url: { type: string, format: uri, description: Short-lived signed URL }
+    ArtifactEnvelope:
+      type: object
+      properties:
+        artifact: { $ref: '#/components/schemas/Artifact' }
+    ArtifactList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Artifact' } }
+    FactCreate:
+      type: object
+      additionalProperties: false
+      required: [object_id, type, statement, confidence, data_classification, access_policy]
+      properties:
+        object_id: { type: string }
+        type: { type: string }
+        statement: { type: string, minLength: 1, maxLength: 5000 }
+        value: {}
+        unit: { type: string }
+        period: { type: object, additionalProperties: true }
+        source_document_id: { type: string }
+        source_version_id: { type: string }
+        confidence: { type: string, enum: [draft, inferred, not_specified] }
+        applicability_status: { $ref: '#/components/schemas/ApplicabilityStatus' }
+        data_classification: { $ref: '#/components/schemas/Classification' }
+        access_policy: { type: object, additionalProperties: true }
+    FactPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        statement: { type: string, maxLength: 5000 }
+        value: {}
+        unit: { type: string }
+        period: { type: object, additionalProperties: true }
+        confidence: { type: string, enum: [draft, inferred, not_specified] }
+        applicability_status: { $ref: '#/components/schemas/ApplicabilityStatus' }
+        data_classification: { $ref: '#/components/schemas/Classification' }
+        access_policy: { type: object, additionalProperties: true }
+        supersedes_fact_id: { type: string }
+    FactDecision:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+        evidence_refs: { type: array, items: { type: string } }
+    Fact:
+      type: object
+      required: [fact_id, tenant_id, object_id, type, statement, confidence, created_by, created_at, data_classification, access_policy]
+      properties:
+        fact_id: { type: string }
+        tenant_id: { type: string }
+        object_id: { type: string }
+        type: { type: string }
+        statement: { type: string }
+        value: {}
+        unit: { type: string }
+        period: { type: object, additionalProperties: true }
+        source_document_id: { type: string }
+        source_version_id: { type: string }
+        confidence: { type: string, enum: [confirmed, draft, inferred, rejected, not_specified] }
+        applicability_status: { $ref: '#/components/schemas/ApplicabilityStatus' }
+        created_by: { type: string }
+        confirmed_by: { type: string }
+        confirmed_at: { type: string, format: date-time }
+        supersedes_fact_id: { type: string }
+        audit_event_id: { type: string }
+        data_classification: { $ref: '#/components/schemas/Classification' }
+        access_policy: { type: object, additionalProperties: true }
+    FactEnvelope:
+      type: object
+      properties:
+        fact: { $ref: '#/components/schemas/Fact' }
+    FactList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Fact' } }
+        next_cursor: { type: string }
+    ProvenanceList:
+      type: object
+      properties:
+        items: { type: array, items: { type: object, additionalProperties: true } }
+    TaskPrepare:
+      type: object
+      additionalProperties: false
+      required: [object_id, title, description, owner_role, verification_metric, source_refs]
+      properties:
+        object_id: { type: string }
+        title: { type: string, minLength: 1, maxLength: 500 }
+        description: { type: string, maxLength: 10000 }
+        owner_role: { type: string }
+        assignee_user_id: { type: string }
+        due_at: { type: string, format: date-time }
+        priority: { type: string, enum: [low, normal, high, critical] }
+        verification_metric: { type: string }
+        source_refs: { type: array, items: { type: object, required: [kind, id], properties: { kind: { type: string }, id: { type: string } } } }
+        approval_required: { type: boolean, const: true }
+    TaskPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title: { type: string, maxLength: 500 }
+        description: { type: string, maxLength: 10000 }
+        owner_role: { type: string }
+        assignee_user_id: { type: string }
+        due_at: { type: string, format: date-time }
+        priority: { type: string, enum: [low, normal, high, critical] }
+        verification_metric: { type: string }
+        status: { type: string, enum: [proposed, needs_completion, awaiting_approval, approved, rejected, cancelled] }
+    Task:
+      type: object
+      required: [task_id, tenant_id, object_id, title, status, created_by, created_at]
+      properties:
+        task_id: { type: string }
+        tenant_id: { type: string }
+        object_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        owner_role: { type: string }
+        assignee_user_id: { type: string }
+        due_at: { type: string, format: date-time }
+        priority: { type: string }
+        verification_metric: { type: string }
+        status: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        source_refs: { type: array, items: { type: object, additionalProperties: true } }
+    TaskEnvelope:
+      type: object
+      properties:
+        task: { $ref: '#/components/schemas/Task' }
+    TaskList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Task' } }
+    AuditEvent:
+      type: object
+      required: [event_id, tenant_id, actor_id, action, occurred_at, outcome]
+      properties:
+        event_id: { type: string }
+        tenant_id: { type: string }
+        object_id: { type: string }
+        actor_id: { type: string }
+        action: { type: string }
+        resource_type: { type: string }
+        resource_id: { type: string }
+        classification: { $ref: '#/components/schemas/Classification' }
+        occurred_at: { type: string, format: date-time }
+        outcome: { type: string, enum: [success, denied, failed] }
+        correlation_id: { type: string }
+        metadata: { type: object, additionalProperties: true }
+    AuditList:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        next_cursor: { type: string }
+    Error:
+      type: object
+      required: [code, message, correlation_id]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        correlation_id: { type: string }
+        field_errors: { type: array, items: { type: object, additionalProperties: true } }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing, expired or invalid user access token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Role, tenant, object or classification policy denies access
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found in the actor's authorized scope
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Stale version, missing overwrite confirmation, duplicate idempotency key or state conflict
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unprocessable:
+      description: Missing required inputs, incompatible periods or applicability cannot be established
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
