@@ -249,7 +249,9 @@ CREATE TABLE dumich_contract.document_access_audit_events (
   CHECK (jsonb_typeof(metadata_redacted) = 'object'),
   CHECK (metadata_redacted - ARRAY['request_id','route','document_id','object_id','decision_code','permission','classification','http_status','redaction_applied','source_adapter','core_document_id']::text[] = '{}'::jsonb),
   CHECK ((tenant_id IS NOT NULL AND actor_id IS NOT NULL) OR
-         (tenant_id IS NULL AND actor_id IS NULL AND action = 'document.access_denied' AND outcome = 'denied'))
+         (tenant_id IS NULL AND actor_id IS NULL AND action = 'document.access_denied' AND outcome = 'denied')),
+  CHECK ((action = 'document.access_denied' AND outcome = 'denied') OR
+         (action IN ('document.list','document.read') AND outcome = 'success'))
 );
 CREATE INDEX document_access_audit_tenant_time_idx
   ON dumich_contract.document_access_audit_events (tenant_id, occurred_at DESC);
