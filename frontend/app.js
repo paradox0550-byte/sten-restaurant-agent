@@ -1,4 +1,3 @@
-import { mountNeonIntegration } from "./neon-integration.js";
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
   { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
@@ -179,5 +178,19 @@ document.addEventListener("input", event => {
  box.hidden = false;
 });
 window.addEventListener("popstate", () => { activePath = readRoute(); render(); });
+
+// Render the application shell before loading the optional authentication SDK.
+// A slow or unavailable third-party CDN must never block the first screen.
 render();
-mountNeonIntegration();
+void import("./neon-integration.js")
+  .then(({ mountNeonIntegration }) => mountNeonIntegration())
+  .catch(error => {
+    const panel = document.querySelector(".chat-panel");
+    if (!panel) return;
+    const widget = document.createElement("section");
+    widget.className = "neon-widget";
+    widget.setAttribute("role", "alert");
+    widget.innerHTML = '<div class="neon-kicker">ALEX · ПОДКЛЮЧЕНИЕ</div><h2>Интерфейс готов</h2><p>Модуль защищённой авторизации пока недоступен. Основная оболочка продолжает работать. Обновите страницу позже.</p>';
+    panel.appendChild(widget);
+    console.error("[DUMICH] Neon integration failed to load", error);
+  });
