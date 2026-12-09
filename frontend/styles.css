@@ -360,7 +360,7 @@ html, body { max-width:100%; overflow-x:clip; }
 .workspace-empty b{color:var(--dg-text);font-size:13px}
 .workspace-empty p{margin:0;font-size:11px;line-height:1.55}
 .workspace-empty a{color:var(--dg-green);font-size:11px;text-decoration:none}
-.analytics-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.analytics-kpi-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}
 .analytics-kpi-grid>.card{display:grid;gap:10px}
 .analytics-kpi-grid span{color:var(--dg-text-secondary);font-size:9px;letter-spacing:.5px}
 .analytics-kpi-grid b{font:700 clamp(18px,2vw,25px) var(--dg-font-heading);overflow-wrap:anywhere}

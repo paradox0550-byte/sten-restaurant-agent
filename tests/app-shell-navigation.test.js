@@ -53,7 +53,12 @@ test("business routes render real local workspaces rather than placeholders", as
     const html = renderWorkspace(route, { scope: "test-tenant" });
     assert.ok(html.includes("<main"), `Route did not render a page: ${route}`);
     assert.doesNotMatch(html, /Страница не найдена|Функциональность ещё не реализована/);
-    if (!["home", "analytics"].includes(route)) assert.match(html, /workspace-record-form/);
+    if (!["home", "analytics"].includes(route)) {
+      assert.match(html, /workspace-record-form/);
+      assert.match(html, /data-ws-search/);
+      assert.match(html, /data-ws-action="export"/);
+    }
+    if (["tasks", "operations"].includes(route)) assert.match(html, /data-ws-status-filter/);
   }
   assert.match(appSource, /renderWorkspace/);
   assert.doesNotMatch(appSource, /placeholderPage/);
