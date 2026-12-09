@@ -63,3 +63,36 @@ test("SQL contract labels itself non-deployable and defines required controls", 
   assert.match(design, /Append-only migration block/);
   assert.ok(design.includes("Signed-URL migration/storage block"));
 });
+
+test("Step 2A: ACL grant schema and fail-closed fields", () => {
+  for (const field of ["scope", "principal_type", "principal_id", "permission", "classification_max", "expires_at", "revoked_at", "created_by", "audit_event_id"]) assert.ok(sql.includes(field));
+  assert.match(sql, /CREATE TABLE dumich_contract\.document_access_grants/);
+  assert.match(sql, /scope IN \('tenant','object','document'\)/);
+  assert.match(sql, /document\.list','document\.read/);
+  assert.match(sql, /Missing grant is deny/);
+});
+test("Step 2A: only the two document GET operations require Core JWT audience and resolver", () => {
+  const a=spec.indexOf("  /v1/documents:\n"), b=spec.indexOf("  /v1/documents/{documentId}:\n");
+  const ae=spec.indexOf("\n  /",a+4), be=spec.indexOf("\n  /",b+4);
+  const list=spec.slice(a,ae).split("    post:")[0], detail=spec.slice(b,be).split("    patch:")[0];
+  for (const section of [list,detail]) {
+    assert.match(section,/coreDocumentJwt/); assert.match(section,/x-required-jwt-audience: dumich-core/);
+    assert.match(section,/x-reject-legacy-dumrauf-api-token: true/);
+    assert.match(section,/DocumentAclResolver\.resolveDocumentAccess/);
+    assert.match(section,/x-missing-classification: deny_not_public/); assert.match(section,/x-missing-acl: deny/);
+  }
+});
+test("Step 2A: append-only audit allowlist and prohibited values are specified", () => {
+  const p=readFileSync(new URL("../docs/integration/DOCUMENT_ACCESS_POLICY_CONTRACT_RU.md",import.meta.url),"utf8");
+  for (const e of ["document.list","document.read","document.access_denied"]) assert.ok(p.includes(e));
+  for (const v of ["document bodies","JWTs/access tokens/API tokens","secrets","storage_key","personal-data values","financial amounts/values"]) assert.ok(p.includes(v));
+  assert.match(p,/append-only/i);
+});
+test("Step 2A: resolver is interface-only and C1-C5 are defined", () => {
+  const r=readFileSync(new URL("../src/core/security/document-acl-resolver.contract.d.ts",import.meta.url),"utf8");
+  assert.match(r,/export interface DocumentAclResolver/); assert.match(r,/resolveDocumentAccess/); assert.match(r,/CONTRACT_ONLY/);
+  const p=readFileSync(new URL("../docs/integration/DOCUMENT_ACCESS_POLICY_CONTRACT_RU.md",import.meta.url),"utf8");
+  for (const id of ["C1","C2","C3","C4","C5"]) assert.ok(p.includes("| "+id+" |"));
+  for (const code of ["404","403","401","200"]) assert.ok(p.includes(code));
+  assert.ok(p.includes("same canonical document_id"));
+});
