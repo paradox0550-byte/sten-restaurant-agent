@@ -87,15 +87,22 @@ jobs:
             conversation_id: $conversation_id,
             message: ("For this live integration test, call memory.read with namespace acceptance and key " + $key + ". Then tell me whether the result status is not_found. Do not guess.")
           }')
-          response=$(curl --fail-with-body --silent --show-error \
+          http_status=$(curl --silent --show-error -o /tmp/agent-response.json -w "%{http_code}" \
             -H "Authorization: Bearer $DUMRAUF_API_TOKEN" \
             -H "Content-Type: application/json" \
             --data "$payload" \
             "$DUMRAUF_API_URL/v1/agent/run")
-          echo "$response" | jq -e '
-            .status == "completed" and
-            (.trace_id | type == "string" and length > 0) and
-            any(.toolResults[]?; .name == "memory.read" and .status == "success" and .result.status == "not_found")
-          '
-          echo "Live OpenAI Runtime verified: model-selected memory.read executed and its tool result returned. Trace ID:"
-          echo "$response" | jq -r '.trace_id'
+          response=$(cat /tmp/agent-response.json)
+          if [ "$http_status" = "200" ]; then
+            echo "$response" | jq -e '
+              .status == "completed" and
+              (.trace_id | type == "string" and length > 0) and
+              any(.toolResults[]?; .name == "memory.read" and .status == "success" and .result.status == "not_found")
+            '
+            echo "Live OpenAI Runtime verified: model-selected memory.read executed and its tool result returned. Trace ID:"
+            echo "$response" | jq -r '.trace_id'
+          else
+            echo "$response" | jq '{error, message, trace_id}'
+            echo "::error::Live OpenAI Runtime acceptance failed with HTTP $http_status. Check the API billing/quota and retry."
+            exit 1
+          fi
