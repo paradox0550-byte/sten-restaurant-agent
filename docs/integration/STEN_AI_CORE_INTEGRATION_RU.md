@@ -257,3 +257,8 @@ Compared exact Git trees:
 The source commit has 29 skill directories: 28 core plus optional yougile. Dev has 28 directories: 27 core plus optional yougile. The sole core delta is marketing-report-analysis: present in the 1.0.7 source commit, absent from Dev. That source commit adds its SKILL.md and changes the declared core count from 27 to 28. No other skill-directory name differs.
 
 Release decision: BLOCKED until the owner decides to backport the exact source skill into Dev or intentionally retire it and publish a consistent count. Do not silently drop, rewrite or publish it in this task. This audit compares tracked skill paths/names; it does not assert semantic equivalence of every skill file.
+
+
+## Step 2A — document read authorization contract
+
+See `DOCUMENT_ACCESS_POLICY_CONTRACT_RU.md`. Only GET /v1/documents and GET /v1/documents/{documentId} require the dumich-core JWT audience and Core ACL resolver boundary. This remains CONTRACT_ONLY: no server routes, storage adapter, RLS rollout or release. C1–C5 are acceptance definitions, not passed tests.
