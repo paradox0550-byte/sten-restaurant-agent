@@ -53,6 +53,12 @@ let memoryResult = null;
 let memoryError = "";
 let memoryBusy = false;
 
+function withTimeout(promise, milliseconds, message) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(message)), milliseconds))
+  ]);
+}
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -111,7 +117,11 @@ async function restoreSession() {
     return;
   }
   try {
-    const result = await authClient.getSession();
+    const result = await withTimeout(
+      authClient.getSession(),
+      4000,
+      "Neon Auth не ответил вовремя. Проверьте подключение и повторите вход."
+    );
     authSession = result?.data?.session || result?.data || null;
     if (authSession?.user) {
       const me = await apiRequest("/v1/me");
