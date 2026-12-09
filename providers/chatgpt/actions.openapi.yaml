@@ -22,7 +22,7 @@ paths:
       x-reject-legacy-dumrauf-api-token: true
       x-core-resolver: DocumentAclResolver.resolveDocumentAccess
       x-audit-events: [document.list, document.access_denied]
-      x-audit-reason-codes: [DOCUMENT_LIST_ALLOWED, DOCUMENT_ACCESS_DENIED]
+      x-audit-reason-codes: [DOCUMENT_LIST_ALLOWED, DOCUMENT_ACCESS_DENIED, INVALID_CORE_TOKEN, INVALID_TOKEN_AUDIENCE]
       responses:
         "200": { description: Authorized metadata only }
         "401": { description: Missing, invalid or wrong-audience Core JWT }
@@ -37,7 +37,7 @@ paths:
       x-reject-legacy-dumrauf-api-token: true
       x-core-resolver: DocumentAclResolver.resolveDocumentAccess
       x-audit-events: [document.read, document.access_denied]
-      x-audit-reason-codes: [DOCUMENT_READ_ALLOWED, DOCUMENT_NOT_FOUND_OR_NOT_ACCESSIBLE, DOCUMENT_ACCESS_DENIED]
+      x-audit-reason-codes: [DOCUMENT_READ_ALLOWED, DOCUMENT_NOT_FOUND_OR_NOT_ACCESSIBLE, DOCUMENT_ACCESS_DENIED, INVALID_CORE_TOKEN, INVALID_TOKEN_AUDIENCE]
       parameters:
         - in: path
           name: id
