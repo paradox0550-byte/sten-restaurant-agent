@@ -43,6 +43,12 @@ jobs:
           cp frontend/neon-integration.js _site/neon-integration.js
           cp frontend/styles.css _site/styles.css
           cp frontend/404.html _site/404.html
+          # The custom domain is served from /. Never publish the 404 template token literally.
+          sed -i 's|__BASE_PATH__|/|g' _site/404.html
+          if grep -q '__BASE_PATH__' _site/404.html; then
+            echo 'Unresolved __BASE_PATH__ token in Pages 404 artifact' >&2
+            exit 1
+          fi
           cp design-system/tokens.css design-system/components.css design-system/responsive.css _site/design-system/
           # Custom domain serves from the root path; keep app-base-path as "/".
           node --check frontend/app.js
