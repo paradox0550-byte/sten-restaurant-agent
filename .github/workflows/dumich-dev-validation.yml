@@ -29,5 +29,9 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - name: Validate frontend JavaScript syntax
+        run: |
+          node --check frontend/app.js
+          node --check frontend/preview-server.mjs
       - run: npm run validate:package
       - run: npm run scan:secrets
