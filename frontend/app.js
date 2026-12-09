@@ -124,7 +124,7 @@ async function restoreSession() {
       if (!session?.user) return { session: null, me: null };
       const me = await apiRequest("/v1/me");
       return { session, me };
-    })(), 6000, "Neon Auth или DUMICH API не ответил за 6 секунд. Проверьте соединение и повторите вход.");
+    })(), 3500, "Neon Auth или DUMICH API не ответил за 3,5 секунды. Проверьте соединение и повторите вход.");
     authSession = restored.session;
     currentUser = restored.me?.user ?? null;
     currentOrganization = restored.me?.organization ?? null;
