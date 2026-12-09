@@ -17,9 +17,9 @@ Checks are conjunctive. Broader grants cannot bypass classification restrictions
 `dumich_contract.document_access_grants` records scope, tenant/object/document selectors, principal type/id, permission (`document.list` or `document.read`), classification_max, expires_at, revoked_at, created_by and audit_event_id. Tenant scope has no object/document IDs; object scope has object only; document scope has both.
 
 ## Append-only audit and redaction
-Only these Step 2A actions are allowed: `document.list`, `document.read`, `document.access_denied`. Cross-tenant non-enumerating 404s and invalid JWT audience emit `document.access_denied`.
+Only these Step 2A actions are allowed: `document.list`, `document.read`, `document.access_denied`. Cross-tenant non-enumerating 404s and invalid JWT audience emit `document.access_denied`. Invalid audience is recorded with NULL tenant_id/actor_id because no claims from that token are trusted.
 
-Audit is append-only. metadata_redacted is allowlist-only: request/correlation ID, route, safe document/object IDs, decision code, permission, classification, HTTP status, redaction flag, source adapter and Core document ID. Actor is only a pseudonymous Core subject ID in its dedicated field.
+Audit is append-only in `dumich_contract.document_access_audit_events`. For authenticated events, tenant_id and actor_id come only from verified Core context. For pre-authentication failures such as C4 invalid audience, tenant_id and actor_id are NULL; do not infer either from unverified JWT claims. That special null-identity case is allowed only for `document.access_denied` with outcome `denied`. metadata_redacted is allowlist-only: request/correlation ID, route, safe document/object IDs, decision code, permission, classification, HTTP status, redaction flag, source adapter and Core document ID. Actor is only a pseudonymous Core subject ID in its dedicated field.
 
 Never write document bodies/excerpts, JWTs/access tokens/API tokens, secrets, storage_key, signed URLs, personal-data values, HR/personnel values, payroll details, or financial amounts/values. Never copy raw request/response payloads into audit metadata.
 
