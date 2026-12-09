@@ -1,0 +1,31 @@
+name: DUMICH UI consolidation validation
+
+on:
+  push:
+    branches:
+      - "refactor/**"
+  pull_request:
+    branches:
+      - dev-dumich-1-0-5
+    paths:
+      - "frontend/**"
+      - "app-shell/**"
+      - "design-system/**"
+      - "tests/app-shell-navigation.test.js"
+      - ".github/workflows/dumich-ui-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ui-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate frontend syntax
+        run: node --check frontend/app.js
+      - name: Validate single navigation registry
+        run: node --test tests/app-shell-navigation.test.js
