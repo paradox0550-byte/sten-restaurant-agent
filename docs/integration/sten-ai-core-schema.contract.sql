@@ -78,7 +78,9 @@ CREATE TABLE dumich_contract.overwrite_confirmations (
   consumed_at timestamptz,
   UNIQUE (tenant_id, confirmation_id),
   FOREIGN KEY (tenant_id, object_id, document_id)
-    REFERENCES dumich_contract.documents (tenant_id, object_id, document_id)
+    REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
+  FOREIGN KEY (tenant_id, object_id, document_id, target_version_id)
+    REFERENCES dumich_contract.document_versions (tenant_id, object_id, document_id, version_id)
 );
 
 CREATE TABLE dumich_contract.document_artifacts (
@@ -125,7 +127,8 @@ CREATE TABLE dumich_contract.audit_events (
   outcome text NOT NULL CHECK (outcome IN ('success','denied','failed')),
   correlation_id uuid NOT NULL,
   metadata_redacted jsonb NOT NULL DEFAULT '{}'::jsonb,
-  occurred_at timestamptz NOT NULL
+  occurred_at timestamptz NOT NULL,
+  UNIQUE (tenant_id, event_id)
 );
 CREATE INDEX audit_events_scope_time_idx
   ON dumich_contract.audit_events (tenant_id, object_id, occurred_at DESC);
@@ -152,6 +155,9 @@ CREATE TABLE dumich_contract.memory_facts (
   access_policy jsonb NOT NULL,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
+  UNIQUE (tenant_id, object_id, fact_id),
+  FOREIGN KEY (tenant_id, audit_event_id)
+    REFERENCES dumich_contract.audit_events (tenant_id, event_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id)
     REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id, source_version_id)
@@ -174,7 +180,9 @@ CREATE TABLE dumich_contract.fact_provenance (
   locator jsonb,
   extraction_method text NOT NULL,
   confidence numeric(5,4),
-  created_at timestamptz NOT NULL
+  created_at timestamptz NOT NULL,
+  FOREIGN KEY (tenant_id, object_id, fact_id)
+    REFERENCES dumich_contract.memory_facts (tenant_id, object_id, fact_id)
 );
 
 CREATE TABLE dumich_contract.tasks (
@@ -193,7 +201,8 @@ CREATE TABLE dumich_contract.tasks (
   approved_by uuid,
   approved_at timestamptz,
   created_at timestamptz NOT NULL,
-  updated_at timestamptz NOT NULL
+  updated_at timestamptz NOT NULL,
+  UNIQUE (tenant_id, object_id, task_id)
 );
 
 CREATE TABLE dumich_contract.task_links (
@@ -205,7 +214,9 @@ CREATE TABLE dumich_contract.task_links (
   resource_id uuid NOT NULL,
   relation text NOT NULL,
   created_at timestamptz NOT NULL,
-  UNIQUE (tenant_id, task_id, resource_type, resource_id, relation)
+  UNIQUE (tenant_id, task_id, resource_type, resource_id, relation),
+  FOREIGN KEY (tenant_id, object_id, task_id)
+    REFERENCES dumich_contract.tasks (tenant_id, object_id, task_id)
 );
 
 -- Required production controls (NOT implemented by this contract file):
