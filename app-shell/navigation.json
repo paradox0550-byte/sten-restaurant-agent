@@ -109,7 +109,7 @@
     }
   ],
   "account": {
-    "profile_path": "/settings/profile",
+    "profile_path": "/settings",
     "settings_path": "/settings",
     "placement": [
       "desktop.sidebar.bottom",
@@ -150,18 +150,11 @@
   },
   "shared_shell": [
     "Sidebar",
-    "TabletNavigation",
-    "MobileNavigation",
     "Topbar",
-    "WorkspaceHeader",
-    "Breadcrumbs",
-    "ObjectContextSelector",
-    "DateContextSelector",
-    "SystemStatus",
+    "MobileNavigation",
     "ProfileMenu",
-    "PageContainer",
-    "ToastRegion",
-    "ModalLayer"
+    "Search",
+    "PageContainer"
   ],
   "shared_states": [
     "loading",
@@ -176,7 +169,8 @@
     "preserve_route_on_viewport_change": true,
     "alex_contextual_entry_preserves_current_section": true,
     "unknown_route": "not_found",
-    "no_business_logic_in_this_stage": true,
-    "no_backend_or_auth_changes": true
+    "no_backend_or_auth_changes": true,
+    "local_browser_workspaces": true,
+    "no_server_sync_for_local_workspaces": true
   }
 }
