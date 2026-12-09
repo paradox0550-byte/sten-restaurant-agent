@@ -117,21 +117,20 @@ async function restoreSession() {
     return;
   }
   try {
-    const result = await withTimeout(
-      authClient.getSession(),
-      4000,
-      "Neon Auth не ответил вовремя. Проверьте подключение и повторите вход."
-    );
-    authSession = result?.data?.session || result?.data || null;
-    if (authSession?.user) {
+    const restored = await withTimeout((async () => {
+      const result = await authClient.getSession();
+      const session = result?.data?.session || result?.data || null;
+      if (!session?.user) return { session: null, me: null };
       const me = await apiRequest("/v1/me");
-      currentUser = me.user;
-      currentOrganization = me.organization;
-    } else {
-      authSession = null;
-    }
+      return { session, me };
+    })(), 6000, "Neon Auth или DUMICH API не ответил за 6 секунд. Проверьте соединение и повторите вход.");
+    authSession = restored.session;
+    currentUser = restored.me?.user ?? null;
+    currentOrganization = restored.me?.organization ?? null;
   } catch (error) {
     authSession = null;
+    currentUser = null;
+    currentOrganization = null;
     authError = error.message || "Не удалось восстановить сессию.";
   }
   authBusy = false;
