@@ -33,6 +33,6 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Run Core integration contract tests
-        run: node --test tests/sten-ai-core-contract.test.js
+        run: node --test tests/sten-ai-core-contract.test.js tests/polymorphic-resource-reference.test.js
       - name: Validate source package manifest
         run: npm run validate:package
