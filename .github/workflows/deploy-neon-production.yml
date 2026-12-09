@@ -36,6 +36,8 @@ jobs:
           YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
           DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NEON_AUTH_ISSUER: ${{ secrets.NEON_AUTH_ISSUER }}
+          NEON_AUTH_JWKS_URL: ${{ secrets.NEON_AUTH_JWKS_URL }}
         run: |
           test -n "$NEON_API_KEY" || (echo "Missing NEON_API_KEY repository secret" && exit 1)
           test -n "$DUMRAUF_API_TOKEN" || (echo "Missing DUMRAUF_API_TOKEN repository secret" && exit 1)
@@ -43,6 +45,8 @@ jobs:
           test -n "$YOUGILE_API_KEY" || (echo "Missing YOUGILE_API_KEY repository secret" && exit 1)
           test -n "$DUMRAUF_YOUGILE_APPROVAL_TOKEN" || (echo "Missing DUMRAUF_YOUGILE_APPROVAL_TOKEN repository secret" && exit 1)
           test -n "$OPENAI_API_KEY" || (echo "Missing OPENAI_API_KEY repository secret" && exit 1)
+          test -n "$NEON_AUTH_ISSUER" || (echo "Missing NEON_AUTH_ISSUER repository secret" && exit 1)
+          test -n "$NEON_AUTH_JWKS_URL" || (echo "Missing NEON_AUTH_JWKS_URL repository secret" && exit 1)
 
       - name: Deploy to Neon production
         env:
@@ -52,6 +56,8 @@ jobs:
           YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
           DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NEON_AUTH_ISSUER: ${{ secrets.NEON_AUTH_ISSUER }}
+          NEON_AUTH_JWKS_URL: ${{ secrets.NEON_AUTH_JWKS_URL }}
         run: npx --yes neon@latest deploy --project-id rough-cherry-52252655 --branch Agent --yes --no-env-pull
       
       - name: Verify live ALEX agent and model-selected memory.read
