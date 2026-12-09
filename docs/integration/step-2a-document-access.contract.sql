@@ -64,7 +64,10 @@ CREATE INDEX document_access_allowlist_lookup_idx
   WHERE revoked_at IS NULL;
 
 -- Privilege boundary for the application role. Tables are owned by a separate
--- migration/owner role. No UPDATE/DELETE grants are issued here.
+-- migration/owner role. Explicitly revoke mutation privileges, then grant only
+-- SELECT/INSERT. No UPDATE/DELETE grants are issued here.
+REVOKE UPDATE, DELETE ON dumich_contract.audit_events FROM dumich_application;
+REVOKE UPDATE, DELETE ON dumich_contract.document_versions FROM dumich_application;
 GRANT SELECT, INSERT ON dumich_contract.audit_events TO dumich_application;
 GRANT SELECT, INSERT ON dumich_contract.document_versions TO dumich_application;
 
