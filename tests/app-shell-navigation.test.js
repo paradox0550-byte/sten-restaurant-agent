@@ -57,11 +57,17 @@ test("business routes render real local workspaces rather than placeholders", as
   }
   assert.match(appSource, /renderWorkspace/);
   assert.doesNotMatch(appSource, /placeholderPage/);
+  const workspaceSource = readFileSync(new URL("../frontend/workspaces.js", import.meta.url), "utf8");
+  assert.doesNotMatch(workspaceSource, /["']\/(?:home|alex|objects|operations|finance|people|tasks|analytics|knowledge|integrations|settings)["']/);
+  assert.match(workspaceSource, /data-ws-search/);
+  assert.match(workspaceSource, /data-ws-action="export"/);
+  assert.match(workspaceSource, /handleWorkspaceFilter/);
+
 });
 
 test("all 11 canonical routes are wired to a concrete screen", () => {
-  assert.match(appSource, /activePath === "\/alex" \? alexPage\(\)/);
-  assert.match(appSource, /activePath === "\/settings" \? memoryPage\(\)/);
+  assert.match(appSource, /activePath === ALEX_PATH \? alexPage\(\)/);
+  assert.match(appSource, /activePath === SETTINGS_PATH \? memoryPage\(\)/);
   for (const route of ["home", "objects", "operations", "finance", "people", "tasks", "analytics", "knowledge", "integrations"]) {
     assert.match(appSource, /renderWorkspace\(activePath\.slice\(1\)/);
   }

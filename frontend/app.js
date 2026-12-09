@@ -1,5 +1,5 @@
 import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
-import { renderWorkspace, handleWorkspaceClick, handleWorkspaceSubmit } from "./workspaces.js";
+import { renderWorkspace, handleWorkspaceClick, handleWorkspaceSubmit, handleWorkspaceFilter } from "./workspaces.js";
 
 // The app-shell registry is the single source of truth for routes and navigation.
 const app = document.querySelector("#app");
@@ -50,7 +50,7 @@ function readRoute() {
   }
   let path = location.pathname;
   if (BASE_PATH !== "/" && path.startsWith(BASE_PATH)) path = "/" + path.slice(BASE_PATH.length);
-  return path === "/" ? HOME_PATH : path;
+  return path === "/" ? HOME_PATH : (NAV.some(item => item.path === path) ? path : null);
 }
 let activePath = readRoute();
 let noticeOpen = false;
@@ -302,7 +302,8 @@ function setDates() {
 }
 function workspaceContext() {
   return {
-    route: activePath.slice(1),
+    route: activePath ? activePath.slice(1) : "",
+    paths: Object.fromEntries(NAV.map(item => [item.id, item.path])),
     scope: [currentOrganization?.id || "no-organization", currentUser?.id || authSession?.user?.id || authSession?.user?.email || "local-user"].join(":"),
     render
   };
@@ -316,12 +317,12 @@ function render() {
    app.innerHTML = authScreen();
    return;
  }
- const content = activePath === ALEX_PATH ? alexPage() : activePath === SETTINGS_PATH ? memoryPage() : renderWorkspace(activePath.slice(1), workspaceContext());
+ const content = activePath === ALEX_PATH ? alexPage() : activePath === SETTINGS_PATH ? memoryPage() : activePath ? renderWorkspace(activePath.slice(1), workspaceContext()) : '<main class="workspace"><section class="card placeholder-card"><h1>Страница не найдена</h1><p>Такого раздела нет в реестре приложения.</p></section></main>';
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
 }
 function navigate(path) {
- activePath = NAV.some(n => n.path === path) ? path : "/not-found";
+ activePath = NAV.some(n => n.path === path) ? path : null;
  history.pushState({}, "", appUrl(path));
  noticeOpen = profileOpen = moreOpen = false;
  render();
@@ -414,6 +415,7 @@ document.addEventListener("submit", async event => {
  }
 });
 document.addEventListener("input", event => {
+ if (handleWorkspaceFilter(event)) return;
  if (event.target.id !== "global-search") return;
  const q = event.target.value.trim().toLocaleLowerCase("ru");
  const box = document.querySelector("#search-results");
@@ -422,5 +424,6 @@ document.addEventListener("input", event => {
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });
+document.addEventListener("change", event => { handleWorkspaceFilter(event); });
 window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === ALEX_PATH && authSession?.user) loadConversations(); });
 restoreSession();
