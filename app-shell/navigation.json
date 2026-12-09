@@ -91,15 +91,6 @@
       "icon": "settings"
     }
   ],
-  "account": {
-    "settings_route_id": "settings",
-    "placement": [
-      "desktop.sidebar.bottom",
-      "desktop.topbar",
-      "tablet.sidebar.bottom",
-      "mobile.more"
-    ]
-  },
   "mobile_navigation": {
     "fixed": true,
     "safe_area_inset_bottom": true,
