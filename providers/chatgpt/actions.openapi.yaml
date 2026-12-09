@@ -7,7 +7,7 @@ info:
     Task creation is deliberately excluded from model-facing actions; final execution
     must be performed by a trusted approval host that holds the separate approval secret.
 servers:
-  - url: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+  - url: https://YOUR_DEPLOYED_DUMRAUF_API_HOST
     description: Deployed Neon production function
 security:
   - bearerAuth: []
