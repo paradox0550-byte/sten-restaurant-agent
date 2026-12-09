@@ -29,3 +29,19 @@ CREATE TABLE IF NOT EXISTS dumich_conversation_messages (
 
 CREATE INDEX IF NOT EXISTS dumich_conversation_messages_recent
   ON dumich_conversation_messages (tenant_id, conversation_id, id);
+
+-- Enforce tenant isolation for conversation data at the database boundary.
+-- The API sets app.tenant_id inside each short-lived transaction.
+ALTER TABLE dumich_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_conversations FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON dumich_conversations;
+CREATE POLICY tenant_isolation ON dumich_conversations
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+
+ALTER TABLE dumich_conversation_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_conversation_messages FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON dumich_conversation_messages;
+CREATE POLICY tenant_isolation ON dumich_conversation_messages
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
