@@ -92,10 +92,11 @@
     }
   ],
   "account": {
+    "settings_route_id": "settings",
     "placement": [
       "desktop.sidebar.bottom",
       "desktop.topbar",
-      "tablet.drawer.footer",
+      "tablet.sidebar.bottom",
       "mobile.more"
     ]
   },
