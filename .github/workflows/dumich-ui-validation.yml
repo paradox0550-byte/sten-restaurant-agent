@@ -29,3 +29,5 @@ jobs:
         run: node --check frontend/app.js
       - name: Validate single navigation registry
         run: node --test tests/app-shell-navigation.test.js
+      - name: Validate source package manifest
+        run: npm run validate:package
