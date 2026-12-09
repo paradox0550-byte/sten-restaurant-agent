@@ -16,9 +16,15 @@ function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 }
 async function token() {
-  const result = await auth.token();
-  if (result?.error || !result?.data?.token) throw new Error(result?.error?.message || "Neon Auth не выдал access token");
-  return result.data.token;
+  // Use the signed API JWT exposed by the active Neon Auth session.
+  // The client does not provide a separate auth.token() method.
+  const result = await auth.getSession();
+  if (result?.error) throw new Error(result.error.message || "Не удалось получить сессию Neon Auth");
+  const accessToken = result?.data?.session?.token;
+  if (typeof accessToken !== "string" || !accessToken) {
+    throw new Error("Neon Auth не выдал access token для текущей сессии");
+  }
+  return accessToken;
 }
 async function api(path, options = {}) {
   const accessToken = await token();
