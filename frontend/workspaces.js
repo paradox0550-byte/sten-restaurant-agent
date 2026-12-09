@@ -104,9 +104,9 @@ function home(scope, paths) {
 }
 export function renderWorkspace(route, context) {
   const scope=context && context.scope || "local";
+  if (editing && editing.route!==route) editing=null;
   if (route==="home") return home(scope,context && context.paths || {});
   if (route==="analytics") return analytics(scope,context && context.paths || {});
-  if (editing && editing.route!==route) editing=null;
   const def=defs[route];
   if (!def) return '<main class="workspace"><section class="card placeholder-card"><h1>Страница не найдена</h1><p>Маршрут отсутствует в реестре.</p></section></main>';
   const list=records(route,scope);

@@ -371,6 +371,7 @@ html, body { max-width:100%; overflow-x:clip; }
 .integration-card h2{margin:5px 0 0;font:700 17px var(--dg-font-heading)}
 .integration-card .subtle-button{margin-top:auto}
 .workspace-disclaimer{color:var(--dg-text-muted);font-size:10px;line-height:1.5}
+@media(min-width:901px) and (max-width:1200px){.analytics-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){.integration-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:767px){
  .workspace-form-card{padding:16px}
