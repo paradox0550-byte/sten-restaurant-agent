@@ -1,4 +1,5 @@
 import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
+import { renderWorkspace, handleWorkspaceClick, handleWorkspaceSubmit } from "./workspaces.js";
 
 // The app-shell registry is the single source of truth for routes and navigation.
 const app = document.querySelector("#app");
@@ -236,40 +237,6 @@ function topbar() {
     <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
-function emptyKpi(label, description, glyph = "database", state = "") {
-  return `<article class="card kpi-card ${state}"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">—</div><p>${description}</p><span class="source-note">Нет данных</span></article>`;
-}
-function alexFeature() {
-  return `<section class="card alex-feature">
-    <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
-    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Ожидает подключения</span></div>
-    <p>Единое рабочее пространство для анализа, управленческих решений и контроля исполнения.</p>
-    <a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть ALEX ${icon("arrow")}</a></div>
-  </section>`;
-}
-function dashboard() {
-  return `<main class="workspace">
-    <section class="welcome-row">
-      <div>${pageTitle("Добрый день.", "ОБЩИЙ ОБЗОР")}<p class="welcome-subtitle">Вот что происходит в вашем бизнесе сегодня.</p></div>
-      <div class="context-controls"><button class="context-select" disabled>${icon("building")}<span>Все объекты</span>${icon("chevron")}</button><button class="context-select date-select" disabled>${icon("calendar")}<span id="today-context"></span></button></div>
-    </section>
-    <section class="kpi-grid" aria-label="Ключевые показатели">
-      ${emptyKpi("ВЫРУЧКА", "Финансовые данные не подключены.", "wallet")}
-      ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Нет данных для расчёта.", "chart")}
-      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых событий.", "alert")}
-      ${emptyKpi("КРИТИЧЕСКИЕ", "Нет подтверждённых событий.", "alert")}
-    </section>
-    <section class="dashboard-grid">
-      ${alexFeature()}
-      <article class="card focus-card"><div class="section-head"><div><span class="eyebrow">КОНТРОЛЬ ИСПОЛНЕНИЯ</span><h2>Сегодня в фокусе</h2></div><span class="subtle-count">Нет данных</span></div><div class="empty-panel"><span class="empty-icon">${icon("check")}</span><b>Задачи пока не подключены</b><p>Здесь появятся поручения, сроки и вопросы, требующие вашего решения.</p><a href="${appUrl("/tasks")}" data-route="/tasks">Перейти к задачам ${icon("arrow")}</a></div></article>
-    </section>
-    <section class="lower-grid">
-      <article class="card analytics-card"><div class="section-head"><div><span class="eyebrow">ФИНАНСОВАЯ ДИНАМИКА</span><h2>Динамика выручки</h2></div><a href="${appUrl("/analytics")}" data-route="/analytics" class="text-link">Аналитика ${icon("arrow")}</a></div><div class="chart-empty"><div class="chart-grid-lines"><span></span><span></span><span></span><span></span></div><div class="chart-empty-message">${icon("chart")}<b>График появится после подключения данных</b><small>Нет подтверждённых значений за выбранный период</small></div></div></article>
-      <article class="card metrics-card"><div class="section-head"><div><span class="eyebrow">ОБЗОР БИЗНЕСА</span><h2>Ключевые показатели</h2></div></div><div class="metric-empty-list"><div><span>Себестоимость</span><b>—</b></div><div><span>Фонд оплаты труда</span><b>—</b></div><div><span>Средний чек</span><b>—</b></div><p>Показатели станут доступны после подключения финансовых источников.</p></div></article>
-    </section>
-    <footer class="workspace-footer">DUMICH AI <span>Нет источника — нет факта. Отсутствующие данные не считаются нулём.</span></footer>
-  </main>`;
-}
 function memoryPage() {
  return `<main class="workspace memory-workspace">
   ${pageTitle("Память организации", "УПРАВЛЕНИЕ ДАННЫМИ")}
@@ -330,6 +297,13 @@ function setDates() {
  if (a) a.textContent = date;
  if (b) b.textContent = date;
 }
+function workspaceContext() {
+  return {
+    route: activePath.slice(1),
+    scope: [currentOrganization?.id || "no-organization", currentUser?.id || authSession?.user?.id || authSession?.user?.email || "local-user"].join(":"),
+    render
+  };
+}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
@@ -340,7 +314,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : renderWorkspace(activePath.slice(1), workspaceContext());
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
 }
@@ -360,6 +334,7 @@ document.addEventListener("click", event => {
    render();
    return;
  }
+ if (handleWorkspaceClick(event, workspaceContext())) return;
  const conversationButton = event.target.closest("[data-conversation]");
  if (conversationButton) { loadConversation(conversationButton.dataset.conversation); return; }
  const route = event.target.closest("[data-route]");
@@ -393,6 +368,7 @@ document.addEventListener("click", event => {
  }
 });
 document.addEventListener("submit", async event => {
+ if (handleWorkspaceSubmit(event, workspaceContext())) return;
  if (event.target.id === "memory-form") {
    event.preventDefault();
    const form = event.target;
