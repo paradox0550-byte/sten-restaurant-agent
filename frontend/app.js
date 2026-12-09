@@ -124,6 +124,7 @@ async function restoreSession() {
     authSession = null;
     authError = error.message || "Не удалось восстановить сессию.";
   }
+  authBusy = false;
   authReady = true;
   render();
   if (authSession?.user && activePath === "/alex") loadConversations();
