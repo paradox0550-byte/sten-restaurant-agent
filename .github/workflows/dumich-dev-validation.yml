@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - dev-dumich-1-0-5
     paths:
       - "src/**"
       - "functions/**"
@@ -14,6 +15,11 @@ on:
       - "migrations/**"
       - "package.json"
       - "package-lock.json"
+      - "package-manifest.json"
+      - "providers/chatgpt/plugin-source/skills/**"
+      - "providers/chatgpt/plugin-source/README.md"
+      - "providers/chatgpt/plugin-source/plugin.json"
+      - "providers/chatgpt/plugin-source/.codex-plugin/plugin.json"
       - ".github/workflows/dumich-dev-validation.yml"
 
 permissions:

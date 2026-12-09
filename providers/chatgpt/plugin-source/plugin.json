@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sten-ai",
   "version": "1.0.5",
-  "description": "DUMICH AI — AI Management Partner. ALEX is the digital management colleague. HoReCa is the first specialist domain, supported by 27 specialized skills, evidence-led document and financial analysis, verified calculations and management workflows.",
+  "description": "DUMICH AI — AI Management Partner. ALEX is the digital management colleague. HoReCa is the first specialist domain, supported by 28 specialized skills, evidence-led document and financial analysis, verified calculations and management workflows.",
   "author": {
     "name": "Dumrauf Aleksander",
     "email": "paradox0550@gmail.com"
