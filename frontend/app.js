@@ -1,4 +1,4 @@
-import { createAuthClient } from "https://esm.sh/@neon/auth@0.8.2";
+import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
   { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
@@ -35,7 +35,8 @@ let profileOpen = false;
 let moreOpen = false;
 const CONFIG = window.DUMICH_CONFIG || {};
 const API_BASE = String(CONFIG.apiBaseUrl || "").replace(/\/$/, "");
-const authClient = CONFIG.neonAuthBaseUrl ? createAuthClient(CONFIG.neonAuthBaseUrl) : null;
+const neonAuth = CONFIG.neonAuthBaseUrl ? createInternalNeonAuth(CONFIG.neonAuthBaseUrl) : null;
+const authClient = neonAuth?.adapter || null;
 let authReady = false;
 let authSession = null;
 let authError = "";
@@ -85,7 +86,7 @@ function authScreen() {
 }
 async function apiRequest(path, options = {}) {
   if (!authClient || !API_BASE) throw new Error("Не настроено подключение к API или Neon Auth.");
-  const token = await authClient.getJWTToken?.();
+  const token = await neonAuth?.getJWTToken?.();
   if (!token) throw new Error("Сессия истекла. Войдите повторно.");
   const response = await fetch(API_BASE + path, {
     ...options,
