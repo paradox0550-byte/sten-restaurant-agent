@@ -76,11 +76,16 @@ jobs:
           set -euo pipefail
           test -n "$DUMRAUF_API_TOKEN" || (echo "Missing DUMRAUF_API_TOKEN repository secret" && exit 1)
           probe_key="live-probe-${GITHUB_RUN_ID}"
-          payload=$(jq -n --arg key "$probe_key" '{
-            messages: [{
-              role: "user",
-              content: ("For this live integration test, call memory.read with namespace acceptance and key " + $key + ". Then tell me whether the result status is not_found. Do not guess.")
-            }]
+          conversation_payload='{"title":"CI live acceptance"}'
+          conversation=$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $DUMRAUF_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$conversation_payload" \
+            "$DUMRAUF_API_URL/v1/conversations")
+          conversation_id=$(echo "$conversation" | jq -er '.conversation.id')
+          payload=$(jq -n --arg key "$probe_key" --arg conversation_id "$conversation_id" '{
+            conversation_id: $conversation_id,
+            message: ("For this live integration test, call memory.read with namespace acceptance and key " + $key + ". Then tell me whether the result status is not_found. Do not guess.")
           }')
           response=$(curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $DUMRAUF_API_TOKEN" \
