@@ -100,3 +100,28 @@ test("workspace records persist locally and remain isolated by tenant/user scope
     globalThis.FormData = previousFormData;
   }
 });
+
+test("workspace search and overdue filter hide non-matching records", async () => {
+  const { handleWorkspaceFilter } = await import("../frontend/workspaces.js");
+  const cards = [
+    {dataset:{searchText:"проверка кухни",status:"Открыто",due:"2020-01-01"},hidden:false},
+    {dataset:{searchText:"проверка кассы",status:"Закрыто",due:"2020-01-01"},hidden:false},
+    {dataset:{searchText:"ремонт зала",status:"В работе",due:"2099-01-01"},hidden:false}
+  ];
+  const empty = {hidden:true};
+  const search = {value:"кухни"};
+  const status = {value:"all"};
+  const section = {
+    querySelector(selector){return selector==="[data-ws-search]"?search:selector==="[data-ws-status-filter]"?status:empty;},
+    querySelectorAll(){return cards;}
+  };
+  const target = {matches(selector){return selector==="[data-ws-search]";},closest(){return section;}};
+  assert.equal(handleWorkspaceFilter({target}),true);
+  assert.deepEqual(cards.map(card=>card.hidden),[false,true,true]);
+  search.value="";
+  status.value="overdue";
+  target.matches=selector=>selector==="[data-ws-status-filter]";
+  assert.equal(handleWorkspaceFilter({target}),true);
+  assert.deepEqual(cards.map(card=>card.hidden),[false,true,true]);
+  assert.equal(empty.hidden,false);
+});
