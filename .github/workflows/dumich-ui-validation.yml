@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 22
       - name: Validate frontend syntax
-        run: node --check frontend/app.js
+        run: node --check frontend/app.js && node --check frontend/workspaces.js
       - name: Validate single navigation registry
         run: node --test tests/app-shell-navigation.test.js
       - name: Validate source package manifest
