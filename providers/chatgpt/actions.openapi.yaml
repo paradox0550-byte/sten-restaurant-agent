@@ -8,7 +8,7 @@ info:
     artifacts, task drafts, calculations, methodology and audit. No endpoint
     described here is claimed to be deployed until implemented and acceptance-tested.
 servers:
-  - url: https://YOUR_DEPLOYED_DUMICH_CORE_HOST
+  - url: https://YOUR_DEPLOYED_DUMRAUF_API_HOST
     description: CONTRACT_ONLY - replace only after a verified deployment
 security:
   - bearerAuth: []
