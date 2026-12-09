@@ -475,32 +475,10 @@ paths:
         "401": { $ref: '#/components/responses/Unauthorized' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
-  /v1/tasks/prepare:
-    post:
-      tags: [Tasks]
-      operationId: prepareTask
-      summary: Create a task draft in Core; no external assignment or notification
-      x-required-roles: [owner, administrator, director, manager, task_preparer]
-      x-tenant-scope: derived_from_verified_access_token
-      x-object-scope: object_membership_and_task_acl
-      x-audit: prepare_task_draft
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/TaskPrepare' }
-      responses:
-        "201":
-          description: Draft task with stable task ID
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TaskEnvelope' }
-        "400": { $ref: '#/components/responses/BadRequest' }
-        "401": { $ref: '#/components/responses/Unauthorized' }
-        "403": { $ref: '#/components/responses/Forbidden' }
+  /v1/tasks:
     get:
       tags: [Tasks]
-      operationId: listPreparedTasks
+      operationId: listTasks
       summary: List task drafts visible to the actor
       x-required-roles: [owner, administrator, director, manager, task_reader]
       x-tenant-scope: derived_from_verified_access_token
@@ -522,6 +500,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TaskList' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /v1/tasks/prepare:
+    post:
+      tags: [Tasks]
+      operationId: prepareTask
+      summary: Create a task draft in Core; no external assignment or notification
+      x-required-roles: [owner, administrator, director, manager, task_preparer]
+      x-tenant-scope: derived_from_verified_access_token
+      x-object-scope: object_membership_and_task_acl
+      x-audit: prepare_task_draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaskPrepare' }
+      responses:
+        "201":
+          description: Draft task with stable task ID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaskEnvelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
         "401": { $ref: '#/components/responses/Unauthorized' }
         "403": { $ref: '#/components/responses/Forbidden' }
   /v1/tasks/{taskId}:
