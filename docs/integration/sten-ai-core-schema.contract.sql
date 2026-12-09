@@ -229,6 +229,42 @@ CREATE TABLE dumich_contract.task_links (
     REFERENCES dumich_contract.tasks (tenant_id, object_id, task_id)
 );
 
+
+-- CONTRACT_ONLY document ACL grants. Design SQL only; not a deployable migration.
+CREATE TABLE dumich_contract.document_access_grants (
+  grant_id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  scope text NOT NULL CHECK (scope IN ('tenant','object','document')),
+  object_id uuid,
+  document_id uuid,
+  principal_type text NOT NULL CHECK (principal_type IN ('user','role','service')),
+  principal_id text NOT NULL CHECK (length(principal_id) BETWEEN 1 AND 200),
+  permission text NOT NULL CHECK (permission IN ('document.list','document.read')),
+  classification_max text NOT NULL CHECK (classification_max IN ('public','internal','confidential','restricted')),
+  expires_at timestamptz,
+  revoked_at timestamptz,
+  created_by uuid NOT NULL,
+  audit_event_id uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  FOREIGN KEY (tenant_id, audit_event_id) REFERENCES dumich_contract.audit_events (tenant_id, event_id),
+  FOREIGN KEY (tenant_id, object_id, document_id) REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
+  CHECK ((scope = 'tenant' AND object_id IS NULL AND document_id IS NULL) OR
+         (scope = 'object' AND object_id IS NOT NULL AND document_id IS NULL) OR
+         (scope = 'document' AND object_id IS NOT NULL AND document_id IS NOT NULL)),
+  CHECK (revoked_at IS NULL OR revoked_at >= created_at),
+  CHECK (expires_at IS NULL OR expires_at > created_at)
+);
+CREATE INDEX document_access_grants_lookup_idx
+  ON dumich_contract.document_access_grants
+    (tenant_id, scope, object_id, document_id, principal_type, principal_id, permission)
+  WHERE revoked_at IS NULL;
+COMMENT ON TABLE dumich_contract.document_access_grants IS
+  'CONTRACT_ONLY ACL grants. Missing grant is deny; expired/revoked grants are deny.';
+COMMENT ON COLUMN dumich_contract.audit_events.action IS
+  'Step 2A document events only: document.list, document.read, document.access_denied.';
+COMMENT ON COLUMN dumich_contract.audit_events.metadata_redacted IS
+  'Allowlist: request_id, route, document_id, object_id, decision_code, permission, classification, http_status, redaction_applied, source_adapter, core_document_id. Never store body, tokens, secrets, storage_key, signed URL, PII values or financial values.';
+
 -- Required production controls (NOT implemented by this contract file):
 -- 1) Enable RLS on every tenant-owned table and FORCE ROW LEVEL SECURITY.
 -- 2) Set tenant_id/user_id/roles only from verified Core JWT claims per transaction.
