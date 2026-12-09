@@ -20,6 +20,7 @@ on:
       - "docs/integration/**"
       - "tests/sten-ai-core-contract.test.js"
       - "package-manifest.json"
+      - "src/core/security/**"
 permissions:
   contents: read
 jobs:
