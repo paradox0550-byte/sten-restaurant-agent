@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { createDumraufApiHandler } from "../src/api/handler.js";
 
+// Deployment bundle marker: keep the current src/api and src/runtime dependency graph in sync.
 // A dedicated least-privilege app connection takes precedence over Neon's
 // auto-injected owner DATABASE_URL. Keep DATABASE_URL as a compatibility
 // fallback until the dev runtime secret is configured.
