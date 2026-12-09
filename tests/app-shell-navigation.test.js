@@ -39,3 +39,15 @@ test("frontend contains no independent route definitions", () => {
   const staticPaths = [...appSource.matchAll(/path:\s*["'](\/[a-z-]+)["']/g)].map(match => match[1]);
   assert.deepEqual(staticPaths, []);
 });
+
+test("business routes render real local workspaces rather than placeholders", async () => {
+  const { renderWorkspace } = await import("../frontend/workspaces.js");
+  for (const route of ["home", "objects", "operations", "finance", "people", "tasks", "analytics", "knowledge", "integrations"]) {
+    const html = renderWorkspace(route, { scope: "test-tenant" });
+    assert.ok(html.includes("<main"), `Route did not render a page: ${route}`);
+    assert.doesNotMatch(html, /Страница не найдена|Функциональность ещё не реализована/);
+    if (!["home", "analytics"].includes(route)) assert.match(html, /workspace-record-form/);
+  }
+  assert.match(appSource, /renderWorkspace/);
+  assert.doesNotMatch(appSource, /placeholderPage/);
+});
