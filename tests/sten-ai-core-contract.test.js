@@ -52,5 +52,14 @@ test("SQL contract labels itself non-deployable and defines required controls", 
   }
   assert.match(sql, /Enable RLS/);
   assert.match(design, /NOT_IMPLEMENTED/);
-  assert.match(design, /Missing is not zero/);
+  assert.match(design, /Missing input must remain missing/);
+  assert.match(sql, /confidence numeric\\(5,4\\) CHECK \\(confidence IS NULL OR confidence BETWEEN 0 AND 1\\)/);
+  assert.match(sql, /memory_facts_supersedes_idx/);
+  assert.match(sql, /audit_events_resource_time_idx/);
+  assert.match(sql, /audit_events_actor_time_idx/);
+  assert.match(sql, /source jsonb NOT NULL CHECK \\(jsonb_typeof\\(source\\) = 'object'\\)/);
+  assert.match(sql, /DEFERRABLE INITIALLY DEFERRED/);
+  assert.match(design, /RLS migration block/);
+  assert.match(design, /Append-only migration block/);
+  assert.match(design, /Signed-URL migration\\/storage block/);
 });
