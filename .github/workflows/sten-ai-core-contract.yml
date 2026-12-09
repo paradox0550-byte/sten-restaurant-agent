@@ -1,0 +1,35 @@
+name: DUMICH sten-ai Core contract validation
+on:
+  push:
+    branches:
+      - "integration/**"
+    paths:
+      - "providers/chatgpt/actions.openapi.yaml"
+      - "docs/integration/**"
+      - "tests/sten-ai-core-contract.test.js"
+      - "package-manifest.json"
+      - ".github/workflows/sten-ai-core-contract.yml"
+  pull_request:
+    branches:
+      - dev-dumich-1-0-5
+    paths:
+      - "providers/chatgpt/actions.openapi.yaml"
+      - "docs/integration/**"
+      - "tests/sten-ai-core-contract.test.js"
+      - "package-manifest.json"
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run Core integration contract tests
+        run: node --test tests/sten-ai-core-contract.test.js
+      - name: Validate source package manifest
+        run: npm run validate:package

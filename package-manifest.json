@@ -205,6 +205,7 @@
     ".github/workflows/neon-preview-branches.yml",
     ".github/workflows/publish-release-assets.yml",
     ".github/workflows/smoke-test-dumrauf-yougile.yml",
+    ".github/workflows/sten-ai-core-contract.yml",
     ".github/workflows/yougile-readonly-test.yml",
     ".gitignore",
     "DISCLAIMER.md",
