@@ -78,6 +78,7 @@ function validateAnalysisInput(body) {
 
 export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
   return async function handler(request) {
+    let activeTraceId = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
       allow: "GET, POST, OPTIONS",
       "access-control-allow-origin": "https://app.dumrauf.online",
@@ -220,6 +221,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
       if (request.method === "POST" && path === "/v1/agent/run") {
         const traceId = randomUUID();
+        activeTraceId = traceId;
         const permissions = toolPermissionsForRole(authContext.role);
         if (!permissions.includes("memory.read")) return json({ error: "forbidden", message: "Membership role does not grant memory.read" }, 403);
         const body = await readJson(request);
@@ -343,11 +345,22 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
       return json({ error: "not_found" }, 404);
     } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 500;
+      const modelUnavailable = ["MODEL_PROVIDER_ERROR", "MODEL_PROVIDER_TIMEOUT", "MODEL_API_KEY_MISSING", "MODEL_ID_MISSING"].includes(error?.code);
+      const status = Number.isInteger(error?.status) ? error.status : modelUnavailable ? 503 : 500;
+      const providerQuotaExhausted = error?.details?.providerCode === "credit_balance_exhausted" || error?.details?.httpStatus === 429;
       if (status >= 500) {
-        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR" } }); } catch {}
+        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR", ...(activeTraceId ? { trace_id: activeTraceId } : {}) } }); } catch {}
       }
-      return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}) }, status);
+      if (modelUnavailable) {
+        return json({
+          error: "model_provider_unavailable",
+          message: providerQuotaExhausted
+            ? "OpenAI API quota or credit balance is exhausted. Add API credits or configure a funded API key, then retry."
+            : "The AI provider is temporarily unavailable or not configured. Check the provider settings and retry.",
+          ...(activeTraceId ? { trace_id: activeTraceId } : {})
+        }, status);
+      }
+      return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}), ...(activeTraceId ? { trace_id: activeTraceId } : {}) }, status);
     }
   };
 }
