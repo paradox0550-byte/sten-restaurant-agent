@@ -40,13 +40,16 @@ jobs:
           mkdir -p _site/design-system _site/app-shell
           cp frontend/index.html _site/index.html
           cp frontend/app.js _site/app.js
+          cp frontend/workspaces.js _site/workspaces.js
           cp frontend/styles.css _site/styles.css
           cp frontend/404.html _site/404.html
           cp app-shell/navigation.json _site/app-shell/navigation.json
           cp design-system/tokens.css design-system/components.css design-system/responsive.css _site/design-system/
           node --check frontend/app.js
+          node --check frontend/workspaces.js
           test -s _site/index.html
           test -s _site/app.js
+          test -s _site/workspaces.js
           test -s _site/styles.css
           test -s _site/app-shell/navigation.json
           test -s _site/design-system/tokens.css
