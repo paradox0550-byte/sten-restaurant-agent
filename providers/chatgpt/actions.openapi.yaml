@@ -644,8 +644,195 @@ paths:
         "401": { $ref: '#/components/responses/Unauthorized' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Legacy API health check; deployment status must be verified separately
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      responses:
+        "200": { description: API health response }
+        "401": { description: Unauthorized }
+        "503": { description: Service unavailable }
+  /v1/core/analyze:
+    post:
+      operationId: analyzeRestaurant
+      summary: Existing structured analysis entry point through DUMICH Core
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      x-tenant-scope: legacy-token-tenant-binding-must-be-verified
+      x-object-scope: CONTRACT_ONLY
+      x-audit: analysis_request_and_result
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              required: [query]
+              properties:
+                query: { type: string, minLength: 1, maxLength: 4000 }
+                object_id: { type: string }
+                profile: { type: object, additionalProperties: true }
+                knowledge: { type: array, items: { type: object } }
+                registry: { type: object, additionalProperties: true }
+                proofs: { type: array, items: { type: object } }
+                claims: { type: object }
+                requiredInputs: { type: array, items: { type: string } }
+                providedInputs: { type: object, additionalProperties: true }
+                facts: { type: array, items: { type: object } }
+                hypotheses: { type: array, items: { type: object } }
+                causalLinks: { type: array, items: { type: object } }
+                decisionScenarios: { type: array, items: { type: object } }
+                financialInputs: { type: object, additionalProperties: true }
+                requiredFinancialMetrics: { type: array, items: { type: string } }
+                pnlInput: { type: object, additionalProperties: true }
+                payrollRows: { type: array, items: { type: object } }
+                payrollOptions: { type: object, additionalProperties: true }
+                varianceInput: { type: object, additionalProperties: true }
+                varianceActionRules: { type: object, additionalProperties: true }
+                dailyOperationsInput: { type: object, additionalProperties: true }
+                actions: { type: array, items: { type: object } }
+                limit: { type: integer, minimum: 1, maximum: 50 }
+      responses:
+        "200": { description: DUMICH Core analysis result }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /v1/memory:
+    get:
+      operationId: readMemory
+      summary: Legacy tenant-scoped key/value memory read; not typed fact memory
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      parameters:
+        - in: query
+          name: namespace
+          required: true
+          schema: { type: string, maxLength: 160 }
+        - in: query
+          name: key
+          required: true
+          schema: { type: string, maxLength: 160 }
+      responses:
+        "200": { description: Memory item or not_found }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+    post:
+      operationId: writeMemory
+      summary: Legacy tenant-scoped key/value memory write; not typed fact memory
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [namespace, key, value]
+              properties:
+                namespace: { type: string, maxLength: 160 }
+                key: { type: string, maxLength: 160 }
+                value: {}
+      responses:
+        "201": { description: Memory stored }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /v1/audit:
+    get:
+      operationId: listAuditEventsLegacy
+      summary: Legacy audit listing endpoint
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+      responses:
+        "200": { description: Legacy audit events }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /v1/yougile/projects:
+    get:
+      operationId: listYouGileProjects
+      summary: Existing YouGile project read
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      responses:
+        "200": { description: YouGile projects }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "503": { description: YouGile integration is not configured }
+  /v1/yougile/boards:
+    get:
+      operationId: listYouGileBoards
+      summary: Existing YouGile board read
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      responses:
+        "200": { description: YouGile boards }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "503": { description: YouGile integration is not configured }
+  /v1/yougile/columns:
+    get:
+      operationId: listYouGileColumns
+      summary: Existing YouGile board column read
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      parameters:
+        - in: query
+          name: boardId
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200": { description: Board columns }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /v1/yougile/users:
+    get:
+      operationId: listYouGileUsers
+      summary: Existing YouGile user read
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      responses:
+        "200": { description: YouGile users }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /v1/yougile/tasks/prepare:
+    post:
+      operationId: prepareYouGileTask
+      summary: Existing YouGile task draft preparation; does not execute task
+      security: [{ legacyBearerAuth: [] }]
+      x-status: existing-contract-preserved-not-verified
+      x-tenant-scope: legacy-token-tenant-binding-must-be-verified
+      x-object-scope: destination-project-board-authorization-must-be-verified
+      x-audit: prepare_yougile_task_draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [projectId, boardId, columnId, title]
+              properties:
+                projectId: { type: string, minLength: 1 }
+                boardId: { type: string, minLength: 1 }
+                columnId: { type: string, minLength: 1 }
+                title: { type: string, minLength: 1, maxLength: 500 }
+                description: { type: string, maxLength: 10000 }
+                assigned: { type: array, items: { type: string } }
+                deadline: { type: object, additionalProperties: true }
+      responses:
+        "201": { description: Persisted task draft awaiting human confirmation; no external task created }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "503": { description: YouGile integration or database is not configured }
 components:
   securitySchemes:
+    legacyBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: legacy DUMRAUF API token; temporary compatibility only, do not use for new ChatGPT integration
     bearerAuth:
       type: http
       scheme: bearer
