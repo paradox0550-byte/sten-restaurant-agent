@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dev-dumich-1-0-5
+      - "refactor/**"
     paths:
       - "frontend/**"
       - "design-system/**"
@@ -25,7 +26,7 @@ jobs:
       - name: Checkout Dev branch
         uses: actions/checkout@v4
         with:
-          ref: dev-dumich-1-0-5
+          ref: ${{ github.ref_name }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
