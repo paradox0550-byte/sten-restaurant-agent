@@ -7,6 +7,9 @@ on:
       - "providers/chatgpt/actions.openapi.yaml"
       - "docs/integration/**"
       - "tests/sten-ai-core-contract.test.js"
+      - "tests/polymorphic-resource-reference.test.js"
+      - "tests/sql/**"
+      - "src/core/security/**"
       - "package-manifest.json"
       - ".github/workflows/sten-ai-core-contract.yml"
   pull_request:
