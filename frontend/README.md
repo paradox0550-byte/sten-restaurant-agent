@@ -1,28 +1,43 @@
-# DUMICH Graphite Intelligence — frontend
+# DUMICH AI — единственное веб-приложение
 
-## Local preview
+Этот каталог содержит единственную веб-оболочку DUMICH AI. Отдельные страницы входа и альтернативные frontend-приложения не являются частью Dev-продукта.
 
-Requires Node.js 18 or newer. From the repository root:
+## Запуск локального preview
+
+Требуется Node.js 18 или новее. Из корня репозитория:
 
 ```bash
 node frontend/preview-server.mjs
 ```
 
-Open `http://127.0.0.1:4173/`. The preview server serves the frontend and shared design-system files and falls back to the app shell for the approved client-side routes, so refreshing a route also works.
+Откройте `http://127.0.0.1:4173/`. Preview-сервер обслуживает `frontend/`, общую дизайн-систему и реестр маршрутов `app-shell/navigation.json`. Обновление вложенного маршрута поддерживается серверным fallback.
 
-To use another port:
+Для другого порта:
 
 ```bash
 PORT=8080 node frontend/preview-server.mjs
 ```
 
-## Current scope
+## Архитектура
 
-- Responsive dashboard shell for desktop, tablet and mobile.
-- Canonical navigation labels and paths from the approved app-shell architecture.
-- ALEX workspace layout with explicit unavailable states for chat, history and files.
-- Empty states for all business metrics and operational data.
+- `app-shell/navigation.json` — единственный источник маршрутов, подписей, иконок и мобильной группировки.
+- `frontend/app.js` — единственный клиентский entry point; читает реестр маршрутов, строит навигацию и отображает экраны.
+- `frontend/index.html` — единственная HTML-точка входа.
+- `frontend/styles.css` и `design-system/` — общие стили и токены.
 
-No API, authentication, business data, agent execution or external integrations are connected. The interface does not generate demo KPI values or simulated ALEX replies.
+Не добавляйте второй массив маршрутов в JavaScript, отдельную страницу авторизации или параллельный frontend.
 
-The app uses the shared styles in `design-system/` and adds layout-specific styles in `frontend/styles.css`.
+## Фактический статус
+
+- Единая адаптивная оболочка: реализована.
+- Neon Auth и защищённые API-вызовы: присутствуют в Dev-коде, полноценная проверка в реальном браузере ещё требуется.
+- История диалогов: UI подключён к API-маршрутам создания, списка и чтения.
+- Память: UI ручного чтения/записи присутствует; автоматическое использование моделью не принято до отдельного теста.
+- ALEX: намеренно не подключён в этой фазе; не показывать фиктивные ответы.
+- Бизнес-разделы: пока каркасные экраны без подтверждённых источников данных и рабочих операций.
+
+## Публикация и безопасность
+
+Dev workflow собирает изолированный preview artifact и не развёртывает его в общий GitHub Pages production environment. Production-публикация остаётся отдельной операцией из Main.
+
+API, Neon deployment, Runtime, ключи и биллинг не являются частью frontend-консолидации и в этом изменении не меняются.
