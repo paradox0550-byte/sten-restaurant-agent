@@ -39,7 +39,7 @@ test("every operation has role, tenant, object and audit metadata", () => {
     assert.equal((modern.match(new RegExp("^      " + key, "gm")) || []).length, operations, key + " count mismatch");
   }
   for (const legacyPath of ["/v1/health", "/v1/core/analyze", "/v1/memory", "/v1/audit", "/v1/yougile/projects", "/v1/yougile/boards", "/v1/yougile/columns", "/v1/yougile/users", "/v1/yougile/tasks/prepare"]) {
-    assert.ok(spec.includes("\\n  " + legacyPath + ":"), "legacy endpoint removed: " + legacyPath);
+    assert.ok(spec.includes("\n  " + legacyPath + ":"), "legacy endpoint removed: " + legacyPath);
   }
   assert.match(spec, /CONTRACT_ONLY/);
   assert.match(spec, /short-lived user access JWT/);
