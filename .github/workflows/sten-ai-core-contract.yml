@@ -25,6 +25,22 @@ permissions:
 jobs:
   contract:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: dumich_contract_test
+          POSTGRES_USER: dumich_test
+          POSTGRES_PASSWORD: dumich_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dumich_test -d dumich_contract_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://dumich_test:dumich_test_only@localhost:5432/dumich_contract_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,5 +50,11 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Core integration contract tests
         run: node --test tests/sten-ai-core-contract.test.js tests/polymorphic-resource-reference.test.js
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply contract schema to disposable PostgreSQL
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/integration/sten-ai-core-schema.contract.sql
+      - name: Test deferrable document/version cycle
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/sql/document-version-deferrable-cycle.sql
       - name: Validate source package manifest
         run: npm run validate:package
