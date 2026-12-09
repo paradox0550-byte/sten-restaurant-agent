@@ -87,9 +87,9 @@ test("Step 2A: append-only audit allowlist and prohibited values are specified",
   for (const e of ["document.list","document.read","document.access_denied"]) assert.ok(p.includes(e));
   for (const v of ["document bodies","JWTs/access tokens/API tokens","secrets","storage_key","personal-data values","financial amounts/values"]) assert.ok(p.includes(v));
   assert.match(p,/append-only/i);
-  assert.match(sql,/CREATE TABLE dumich_contract\\.document_access_audit_events/);
-  assert.match(sql,/action IN \\('document\\.list','document\\.read','document\\.access_denied'\\)/);
-  assert.match(sql,/tenant_id IS NULL AND actor_id IS NULL AND action = 'document\\.access_denied'/);
+  assert.match(sql,/CREATE TABLE dumich_contract\.document_access_audit_events/);
+  assert.match(sql,/action IN \('document\.list','document\.read','document\.access_denied'\)/);
+  assert.match(sql,/tenant_id IS NULL AND actor_id IS NULL AND action = 'document\.access_denied'/);
   assert.match(sql,/metadata_redacted - ARRAY/);
 });
 test("Step 2A: resolver is interface-only and C1-C5 are defined", () => {
