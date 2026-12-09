@@ -148,6 +148,8 @@ export function handleWorkspaceSubmit(event, context) {
   const route=form.dataset.wsRoute, def=defs[route], data=new FormData(form), values={};
   if (!def) return true;
   def.fields.forEach(function(field){values[field[0]]=String(data.get(field[0])||"").trim();});
+  if (route==="tasks" && !values.status) values.status="Новая";
+  if (route==="operations" && !values.status) values.status="Открыто";
   if (route==="finance") {
     const amount=Number(values.amount);
     if (!Number.isFinite(amount)||amount<=0) {notice="Сумма должна быть больше нуля.";context.render();return true;}
