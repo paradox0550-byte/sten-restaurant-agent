@@ -31,7 +31,7 @@ test("mobile navigation references only registered routes", () => {
 
 test("every route icon exists in the single application HTML sprite", () => {
   for (const route of registry.routes) {
-    assert.match(html, new RegExp(`<symbol id="i-${route.icon}"\\b`), `Missing icon ${route.icon} for ${route.id}`);
+    assert.ok(html.includes(`<symbol id="i-${route.icon}"`), `Missing icon ${route.icon} for ${route.id}`);
   }
 });
 
