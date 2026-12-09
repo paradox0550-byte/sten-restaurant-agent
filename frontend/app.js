@@ -49,6 +49,9 @@ let activeConversation = null;
 let conversationMessages = [];
 let conversationError = "";
 let conversationsLoading = false;
+let memoryResult = null;
+let memoryError = "";
+let memoryBusy = false;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -240,6 +243,24 @@ function dashboard() {
     <footer class="workspace-footer">DUMICH AI <span>Нет источника — нет факта. Отсутствующие данные не считаются нулём.</span></footer>
   </main>`;
 }
+function memoryPage() {
+ return `<main class="workspace memory-workspace">
+  ${pageTitle("Память организации", "УПРАВЛЕНИЕ ДАННЫМИ")}
+  <p class="welcome-subtitle">Постоянные факты организации хранятся отдельно от истории диалогов и изолированы по tenant.</p>
+  <section class="card memory-card">
+   <div class="section-head"><div><span class="eyebrow">POSTGRESQL · TENANT-SCOPED</span><h2>Запись и чтение памяти</h2></div><span class="status-tag status-tag--muted">Защищённое хранилище</span></div>
+   <form id="memory-form" class="memory-form">
+    <label>Пространство имён<input name="namespace" value="profile" maxlength="160" required></label>
+    <label>Ключ факта<input name="key" placeholder="например, primary_restaurant" maxlength="160" required></label>
+    <label class="memory-value">Значение в JSON<textarea name="value" rows="5" placeholder='{"restaurant":"Название","city":"Город"}'></textarea><small>Сохраняйте только рабочие сведения. Не записывайте пароли, API-ключи и платёжные секреты.</small></label>
+    <div class="memory-actions"><button type="submit" name="intent" value="read" class="outline-button" ${memoryBusy ? "disabled" : ""}>Прочитать факт</button><button type="submit" name="intent" value="save" class="auth-submit" ${memoryBusy ? "disabled" : ""}>Сохранить в память</button></div>
+   </form>
+   ${memoryError ? `<div class="auth-error" role="alert">${escapeHtml(memoryError)}</div>` : ""}
+   ${memoryResult ? `<div class="memory-result"><b>Результат: ${escapeHtml(memoryResult.status || "получено")}</b><pre>${escapeHtml(JSON.stringify(memoryResult.value ?? memoryResult, null, 2))}</pre></div>` : ""}
+  </section>
+  <p class="memory-note">Модельный инструмент memory.read уже зарегистрирован в серверном Runtime. Автоматическое использование памяти ALEX включится вместе с подключением самого ALEX.</p>
+ </main>`;
+}
 function alexPage() {
  const history = conversations.length
    ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
@@ -292,7 +313,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
 }
@@ -345,6 +366,28 @@ document.addEventListener("click", event => {
  }
 });
 document.addEventListener("submit", async event => {
+ if (event.target.id === "memory-form") {
+   event.preventDefault();
+   const form = event.target;
+   const data = new FormData(form);
+   const namespace = String(data.get("namespace") || "").trim();
+   const key = String(data.get("key") || "").trim();
+   const intent = event.submitter?.value || "read";
+   memoryBusy = true; memoryError = ""; memoryResult = null; render();
+   try {
+     if (intent === "save") {
+       const raw = String(data.get("value") || "").trim();
+       if (!raw) throw new Error("Введите JSON-значение для сохранения.");
+       let value;
+       try { value = JSON.parse(raw); } catch { throw new Error("Значение должно быть корректным JSON."); }
+       memoryResult = await apiRequest("/v1/memory", { method: "POST", body: JSON.stringify({ namespace, key, value }) });
+     } else {
+       memoryResult = await apiRequest(`/v1/memory?namespace=${encodeURIComponent(namespace)}&key=${encodeURIComponent(key)}`);
+     }
+   } catch (error) { memoryError = error.message || "Не удалось выполнить операцию с памятью."; }
+   finally { memoryBusy = false; render(); }
+   return;
+ }
  if (event.target.id !== "auth-form") return;
  event.preventDefault();
  if (!authClient) return;
