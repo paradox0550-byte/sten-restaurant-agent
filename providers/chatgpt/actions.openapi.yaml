@@ -12,6 +12,42 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /v1/documents:
+    get:
+      operationId: listDocuments
+      summary: List document metadata authorized by DUMICH Core
+      security:
+        - coreDocumentJwt: []
+      x-required-jwt-audience: dumich-core
+      x-reject-legacy-dumrauf-api-token: true
+      x-core-resolver: DocumentAclResolver.resolveDocumentAccess
+      x-audit-events: [document.list, document.access_denied]
+      x-audit-reason-codes: [DOCUMENT_LIST_ALLOWED, DOCUMENT_ACCESS_DENIED]
+      responses:
+        "200": { description: Authorized metadata only }
+        "401": { description: Missing, invalid or wrong-audience Core JWT }
+        "403": { description: Authenticated actor lacks required role, clearance or grant }
+  /v1/documents/{id}:
+    get:
+      operationId: getDocument
+      summary: Read document metadata authorized by DUMICH Core
+      security:
+        - coreDocumentJwt: []
+      x-required-jwt-audience: dumich-core
+      x-reject-legacy-dumrauf-api-token: true
+      x-core-resolver: DocumentAclResolver.resolveDocumentAccess
+      x-audit-events: [document.read, document.access_denied]
+      x-audit-reason-codes: [DOCUMENT_READ_ALLOWED, DOCUMENT_NOT_FOUND_OR_NOT_ACCESSIBLE, DOCUMENT_ACCESS_DENIED]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200": { description: Authorized document metadata and version reference }
+        "401": { description: Missing, invalid or wrong-audience Core JWT }
+        "403": { description: Authenticated actor lacks required role, clearance or grant }
+        "404": { description: Missing or inaccessible document; cross-tenant access is indistinguishable }
   /v1/health:
     get:
       operationId: getHealth
@@ -226,6 +262,10 @@ paths:
         "503": { description: YouGile integration or database is not configured }
 components:
   securitySchemes:
+    coreDocumentJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: short-lived JWT with aud=dumich-core
     bearerAuth:
       type: http
       scheme: bearer
