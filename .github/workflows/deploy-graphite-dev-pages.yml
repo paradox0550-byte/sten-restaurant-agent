@@ -10,6 +10,14 @@ on:
       - "design-system/**"
       - "app-shell/**"
       - ".github/workflows/deploy-graphite-dev-pages.yml"
+  pull_request:
+    branches:
+      - dev-dumich-1-0-5
+    paths:
+      - "frontend/**"
+      - "design-system/**"
+      - "app-shell/**"
+      - ".github/workflows/deploy-graphite-dev-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -26,7 +34,7 @@ jobs:
       - name: Checkout Dev branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.head_ref || github.ref_name }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
