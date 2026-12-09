@@ -23,6 +23,18 @@ paths:
     get:
       tags: [Documents]
       operationId: listDocuments
+      security:
+        - coreDocumentJwt: []
+      x-required-jwt-audience: dumich-core
+      x-authentication-mode: verified_short_lived_jwt_only
+      x-reject-legacy-dumrauf-api-token: true
+      x-acl-policy: membership_and_rbac_and_classification_clearance_and_explicit_grant_or_allowlist
+      x-missing-classification: deny_not_public
+      x-missing-acl: deny
+      x-audit-events: [document.list, document.access_denied]
+      x-audit-redaction: allowlist_only_no_document_body_tokens_secrets_storage_key_pii_or_financial_values
+      x-core-resolver: DocumentAclResolver.resolveDocumentAccess
+      x-core-resolver-scope: this_get_route_only
       summary: List documents visible to the authenticated actor
       x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
       x-tenant-scope: derived_from_verified_access_token
@@ -82,6 +94,18 @@ paths:
     get:
       tags: [Documents]
       operationId: getDocument
+      security:
+        - coreDocumentJwt: []
+      x-required-jwt-audience: dumich-core
+      x-authentication-mode: verified_short_lived_jwt_only
+      x-reject-legacy-dumrauf-api-token: true
+      x-acl-policy: membership_and_rbac_and_classification_clearance_and_explicit_grant_or_allowlist
+      x-missing-classification: deny_not_public
+      x-missing-acl: deny
+      x-audit-events: [document.read, document.access_denied]
+      x-audit-redaction: allowlist_only_no_document_body_tokens_secrets_storage_key_pii_or_financial_values
+      x-core-resolver: DocumentAclResolver.resolveDocumentAccess
+      x-core-resolver-scope: this_get_route_only
       summary: Get authorized metadata and current version reference
       x-required-roles: [owner, administrator, director, manager, finance, hr, auditor, document_reader]
       x-tenant-scope: derived_from_verified_access_token
@@ -837,6 +861,11 @@ components:
       type: http
       scheme: bearer
       bearerFormat: short-lived user access JWT; audience dumich-core; never a plugin-wide shared secret
+    coreDocumentJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Required only for the two document GET routes; Core validates signature, issuer, expiry and aud=dumich-core. DUMRAUF_API_TOKEN is rejected.
   parameters:
     DocumentId: { in: path, name: documentId, required: true, schema: { type: string, minLength: 1 } }
     VersionId: { in: path, name: versionId, required: true, schema: { type: string, minLength: 1 } }
