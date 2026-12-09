@@ -132,6 +132,10 @@ CREATE TABLE dumich_contract.audit_events (
 );
 CREATE INDEX audit_events_scope_time_idx
   ON dumich_contract.audit_events (tenant_id, object_id, occurred_at DESC);
+CREATE INDEX audit_events_resource_time_idx
+  ON dumich_contract.audit_events (tenant_id, resource_type, resource_id, occurred_at DESC);
+CREATE INDEX audit_events_actor_time_idx
+  ON dumich_contract.audit_events (tenant_id, actor_id, occurred_at DESC);
 
 CREATE TABLE dumich_contract.memory_facts (
   fact_id uuid PRIMARY KEY,
@@ -162,12 +166,16 @@ CREATE TABLE dumich_contract.memory_facts (
     REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id, source_version_id)
     REFERENCES dumich_contract.document_versions (tenant_id, object_id, document_id, version_id),
-  FOREIGN KEY (supersedes_fact_id) REFERENCES dumich_contract.memory_facts(fact_id),
+  FOREIGN KEY (tenant_id, object_id, supersedes_fact_id)
+    REFERENCES dumich_contract.memory_facts (tenant_id, object_id, fact_id),
   CHECK ((confidence = 'confirmed' AND confirmed_by IS NOT NULL AND confirmed_at IS NOT NULL)
       OR confidence <> 'confirmed')
 );
 CREATE INDEX memory_facts_scope_period_idx
   ON dumich_contract.memory_facts (tenant_id, object_id, type, created_at DESC);
+CREATE INDEX memory_facts_supersedes_idx
+  ON dumich_contract.memory_facts (tenant_id, object_id, supersedes_fact_id)
+  WHERE supersedes_fact_id IS NOT NULL;
 
 CREATE TABLE dumich_contract.fact_provenance (
   provenance_id uuid PRIMARY KEY,
@@ -179,7 +187,7 @@ CREATE TABLE dumich_contract.fact_provenance (
   source_version_id uuid,
   locator jsonb,
   extraction_method text NOT NULL,
-  confidence numeric(5,4),
+  confidence numeric(5,4) CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 1),
   created_at timestamptz NOT NULL,
   FOREIGN KEY (tenant_id, object_id, fact_id)
     REFERENCES dumich_contract.memory_facts (tenant_id, object_id, fact_id)
@@ -191,6 +199,7 @@ CREATE TABLE dumich_contract.tasks (
   object_id uuid NOT NULL,
   title text NOT NULL,
   description text NOT NULL,
+  source jsonb NOT NULL CHECK (jsonb_typeof(source) = 'object'),
   owner_role text NOT NULL,
   assignee_user_id uuid,
   due_at timestamptz,
@@ -202,7 +211,8 @@ CREATE TABLE dumich_contract.tasks (
   approved_at timestamptz,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
-  UNIQUE (tenant_id, object_id, task_id)
+  UNIQUE (tenant_id, object_id, task_id),
+  CHECK (NOT (source ? 'resource_refs') OR jsonb_typeof(source->'resource_refs') = 'array')
 );
 
 CREATE TABLE dumich_contract.task_links (
