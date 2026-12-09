@@ -14,15 +14,18 @@ try {
   const paths = new Set(registry.routes.map(route => route.path));
   if (ids.size !== registry.routes.length || paths.size !== registry.routes.length) throw new Error("Navigation registry contains duplicate IDs or paths.");
   if (!paths.has(registry.default_route)) throw new Error("Default route is not registered.");
+  const primaryRoutes = registry.mobile_navigation?.primary_routes;
+  if (!Array.isArray(primaryRoutes) || new Set(primaryRoutes).size !== primaryRoutes.length || primaryRoutes.some(id => !ids.has(id))) {
+    throw new Error("Mobile navigation references an unknown or duplicate route.");
+  }
+  const primaryRouteIds = new Set(primaryRoutes);
   NAV = registry.routes.map(route => ({
     id: route.id,
     label: route.label,
     path: route.path,
     icon: route.icon,
-    mobile: route.mobile_primary === true
+    mobile: primaryRouteIds.has(route.id)
   }));
-  const primaryRoutes = registry.mobile_navigation?.primary_routes;
-  if (!Array.isArray(primaryRoutes) || primaryRoutes.some(id => !ids.has(id))) throw new Error("Mobile navigation references an unknown route.");
   MOBILE = [...primaryRoutes, "more"];
   for (const route of NAV) {
     if (!document.getElementById(`i-${route.icon}`)) throw new Error(`Missing SVG icon symbol for route: ${route.id}`);
