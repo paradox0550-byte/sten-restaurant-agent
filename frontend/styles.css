@@ -310,3 +310,18 @@ html, body { max-width:100%; overflow-x:clip; }
 .conversation-sidebar .section-head .small-icon-button{cursor:pointer}
 .conversation-sidebar .section-head .small-icon-button:disabled{opacity:.4}
 @media(max-width:720px){.auth-card{padding:26px 22px}.chat-transcript{padding:15px}.stored-message{max-width:94%}}
+
+.memory-card{max-width:900px;padding:24px}
+.memory-form{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}
+.memory-form label{display:grid;gap:7px;color:#cbd0d0;font-size:12px}
+.memory-form input,.memory-form textarea{width:100%;padding:12px;border:1px solid #343b3c;border-radius:8px;background:#0b0e0f;color:#f1f3f3;outline:none;font:inherit}
+.memory-form input:focus,.memory-form textarea:focus{border-color:#b58d50}
+.memory-form .memory-value{grid-column:1/-1}
+.memory-form .memory-value small{color:#7f898a;font-size:10px}
+.memory-actions{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}
+.memory-actions .auth-submit{padding:0 20px}
+.memory-result{margin-top:22px;padding:16px;border:1px solid #343b3c;border-radius:10px;background:#0b0e0f}
+.memory-result b{font-size:12px;color:#c9a46c}
+.memory-result pre{margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:#dce1e1;font-size:12px;line-height:1.6}
+.memory-note{max-width:900px;margin-top:16px;color:#899293;font-size:12px;line-height:1.6}
+@media(max-width:720px){.memory-form{grid-template-columns:1fr}.memory-form .memory-value,.memory-actions{grid-column:auto}.memory-card{padding:18px}}
