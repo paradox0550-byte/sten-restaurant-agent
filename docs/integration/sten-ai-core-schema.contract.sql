@@ -161,7 +161,7 @@ CREATE TABLE dumich_contract.memory_facts (
   updated_at timestamptz NOT NULL,
   UNIQUE (tenant_id, object_id, fact_id),
   FOREIGN KEY (tenant_id, audit_event_id)
-    REFERENCES dumich_contract.document_access_audit_events (tenant_id, event_id),
+    REFERENCES dumich_contract.audit_events (tenant_id, event_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id)
     REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
   FOREIGN KEY (tenant_id, object_id, source_document_id, source_version_id)
@@ -274,7 +274,7 @@ CREATE TABLE dumich_contract.document_access_grants (
   created_by uuid NOT NULL,
   audit_event_id uuid NOT NULL,
   created_at timestamptz NOT NULL,
-  FOREIGN KEY (tenant_id, audit_event_id) REFERENCES dumich_contract.audit_events (tenant_id, event_id),
+  FOREIGN KEY (tenant_id, audit_event_id) REFERENCES dumich_contract.document_access_audit_events (tenant_id, event_id),
   FOREIGN KEY (tenant_id, object_id, document_id) REFERENCES dumich_contract.documents (tenant_id, object_id, document_id),
   CHECK ((scope = 'tenant' AND object_id IS NULL AND document_id IS NULL) OR
          (scope = 'object' AND object_id IS NOT NULL AND document_id IS NULL) OR
