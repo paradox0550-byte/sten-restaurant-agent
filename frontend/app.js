@@ -1,19 +1,35 @@
 import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
-const NAV = [
-  { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
-  { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
-  { id: "objects", label: "Объекты", path: "/objects", icon: "building", mobile: true },
-  { id: "operations", label: "Операционный контроль", path: "/operations", icon: "clipboard" },
-  { id: "finance", label: "Финансы", path: "/finance", icon: "wallet" },
-  { id: "people", label: "Персонал", path: "/people", icon: "users" },
-  { id: "tasks", label: "Задачи", path: "/tasks", icon: "check", mobile: true },
-  { id: "analytics", label: "Аналитика", path: "/analytics", icon: "chart", mobile: true },
-  { id: "knowledge", label: "База знаний", path: "/knowledge", icon: "book" },
-  { id: "integrations", label: "Интеграции", path: "/integrations", icon: "link" },
-  { id: "settings", label: "Настройки", path: "/settings", icon: "settings" }
-];
-const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
+
+// The app-shell registry is the single source of truth for routes and navigation.
 const app = document.querySelector("#app");
+let NAV = [];
+let MOBILE = [];
+try {
+  const response = await fetch(new URL("../app-shell/navigation.json", import.meta.url), { cache: "no-store" });
+  if (!response.ok) throw new Error(`Navigation registry returned HTTP ${response.status}`);
+  const registry = await response.json();
+  if (!Array.isArray(registry.routes) || !registry.routes.length) throw new Error("Navigation registry has no routes.");
+  const ids = new Set(registry.routes.map(route => route.id));
+  const paths = new Set(registry.routes.map(route => route.path));
+  if (ids.size !== registry.routes.length || paths.size !== registry.routes.length) throw new Error("Navigation registry contains duplicate IDs or paths.");
+  if (!paths.has(registry.default_route)) throw new Error("Default route is not registered.");
+  NAV = registry.routes.map(route => ({
+    id: route.id,
+    label: route.label,
+    path: route.path,
+    icon: route.icon,
+    mobile: route.mobile_primary === true
+  }));
+  const primaryRoutes = registry.mobile_navigation?.primary_routes;
+  if (!Array.isArray(primaryRoutes) || primaryRoutes.some(id => !ids.has(id))) throw new Error("Mobile navigation references an unknown route.");
+  MOBILE = [...primaryRoutes, "more"];
+  for (const route of NAV) {
+    if (!document.getElementById(`i-${route.icon}`)) throw new Error(`Missing SVG icon symbol for route: ${route.id}`);
+  }
+} catch (error) {
+  app.textContent = `DUMICH AI — не удалось загрузить конфигурацию приложения. ${error.message}`;
+  throw error;
+}
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
 const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}`;
 function readRoute() {
