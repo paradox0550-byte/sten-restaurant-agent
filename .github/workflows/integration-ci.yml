@@ -61,8 +61,17 @@ jobs:
         run: |
           docker run --detach --name dumich-sql-fixture --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=neondb -v "$PWD:/fixture:ro" postgres:18
           trap 'docker rm -f dumich-sql-fixture >/dev/null 2>&1 || true' EXIT
+          ready=0
           for i in {1..60}; do
-            docker exec dumich-sql-fixture pg_isready -U postgres -d neondb && break
+            if docker exec dumich-sql-fixture psql -X -h 127.0.0.1 -U postgres -d neondb -v ON_ERROR_STOP=1 -Atqc 'SELECT 1' 2>/dev/null | grep -qx 1; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          docker exec dumich-sql-fixture psql -X -v ON_ERROR_STOP=1 -U postgres -d neondb -f /fixture/tests/sql/dev-audit-least-privilege.test.sql
+          if [ "$ready" != 1 ]; then
+            docker logs dumich-sql-fixture
+            echo "::error::PostgreSQL fixture database not ready"
+            exit 1
+          fi
+          docker exec dumich-sql-fixture psql -X -h 127.0.0.1 -v ON_ERROR_STOP=1 -U postgres -d neondb -f /fixture/tests/sql/dev-audit-least-privilege.test.sql
