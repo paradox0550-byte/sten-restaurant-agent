@@ -8,7 +8,7 @@ const doc={id:"doc-a",tenantId:"tenant-a",objectId:"restaurant-a",classification
 test("document ACL rejects malformed permissions, missing object and malformed blocks",async()=>{
  for(const [m,d] of [[{...membership,permissions:"document.read"},doc],[membership,{...doc,objectId:null}],[membership,{...doc,blocks:[null]}],[membership,{...doc,tenantId:"tenant-b"}],[membership,doc]]){
  const events=[];
- const gateway=createDocumentContextGateway({verifyJwt:async()=>actor,membership:async()=>m,document:async()=>d,objectMember:async()=>true,grant:async()=>true,audit:async e=>events.push(e)});
+ const gateway=createDocumentContextGateway({verifyJwt:async()=>actor,membership:async()=>m,document:async()=>d,objectMember:async()=>true,grant:async()=>[{tenantId:"tenant-a",scope:"document",objectId:"restaurant-a",documentId:"doc-a",principalType:"user",principalId:"user-a",permission:"document.read",classificationMax:"internal",createdAt:0,expiresAt:null,revokedAt:null}],audit:async e=>events.push(e)});
  const r=await gateway({token:"fixture",documentId:"doc-a",confirmed:true,traceId:"trace-a"});
  assert.equal(r.status,d===doc&&m===membership?200:d.tenantId!=="tenant-a"?404:403);
  assert.equal(events.length,1);
@@ -25,7 +25,7 @@ test("YouGile REST refuses absent trusted actor before accessing configuration",
 test("document context requires explicit grant, confirmation and clearance",async()=>{
  for(const opts of [{grant:false},{confirmed:false},{clearance:"public"},{personalData:true},{classification:"confidential"},{objectMember:false}]){
  const events=[];
- const gateway=createDocumentContextGateway({verifyJwt:async()=>actor,membership:async()=>({...membership,clearance:opts.clearance??"internal"}),document:async()=>({...doc,personalData:opts.personalData??false,classification:opts.classification??"internal"}),objectMember:async()=>opts.objectMember??true,grant:async()=>opts.grant??true,audit:async e=>events.push(e)});
+ const gateway=createDocumentContextGateway({verifyJwt:async()=>actor,membership:async()=>({...membership,clearance:opts.clearance??"internal"}),document:async()=>({...doc,personalData:opts.personalData??false,classification:opts.classification??"internal"}),objectMember:async()=>opts.objectMember??true,grant:async()=>opts.grant===false?[]:[{tenantId:"tenant-a",scope:"document",objectId:"restaurant-a",documentId:"doc-a",principalType:"user",principalId:"user-a",permission:"document.read",classificationMax:"internal",createdAt:0,expiresAt:null,revokedAt:null}],audit:async e=>events.push(e)});
  const r=await gateway({token:"fixture",documentId:"doc-a",confirmed:opts.confirmed??true,traceId:"trace-a"});
  assert.equal(r.status,403);assert.equal(r.context,undefined);assert.equal(events[0].event,"document.access_denied");
  }
