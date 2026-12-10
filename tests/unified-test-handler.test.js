@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createUnifiedTestHandler} from "../src/api/unified-test-handler.js";
 test("synthetic API from finance fact through authorized document to mock task",async()=>{
  const modelCalls=[];
- const handler=createUnifiedTestHandler({authenticate:async token=>({a:{id:"a",tenantId:"t",role:"manager",aud:"dumich-core"},b:{id:"a",tenantId:"other",role:"manager",aud:"dumich-core"},viewer:{id:"v",tenantId:"t",role:"viewer",aud:"dumich-core"}}[token]??null),provider:{complete:async r=>{modelCalls.push(r);return {text:"Check waste logs"};}}});
+ const handler=createUnifiedTestHandler({authenticate:async token=>({a:{id:"a",tenantId:"tenant-a",role:"manager",aud:"dumich-core"},b:{id:"a",tenantId:"other",role:"manager",aud:"dumich-core"},viewer:{id:"v",tenantId:"tenant-a",role:"viewer",aud:"dumich-core"}}[token]??null),provider:{complete:async r=>{modelCalls.push(r);return {text:"Check waste logs"};}}});
  const call=(path,body,token="a")=>handler(new Request("http://localhost/__local/unified/"+path,{method:body===undefined?"GET":"POST",headers:{authorization:"Bearer "+token},...(body===undefined?{}:{body:JSON.stringify(body)})}));
  assert.equal((await call("fact",undefined,"bad")).status,401);
  assert.equal((await call("fact",undefined,"viewer")).status,403);
@@ -26,6 +26,6 @@ test("synthetic API from finance fact through authorized document to mock task",
  assert.ok(events.some(e=>e.type==="document.access_denied"));
  assert.ok(events.some(e=>e.type==="decision.submitted"));
  assert.equal(events.filter(e=>e.type==="fixture.task.transition").length,2);
- assert.ok(events.every(e=>e.tenantId==="t"));
+ assert.ok(events.every(e=>e.tenantId==="tenant-a"));
  assert.deepEqual((await (await call("audit",undefined,"b")).json()).events,[]);
 });
