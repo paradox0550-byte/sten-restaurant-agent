@@ -17,6 +17,7 @@ createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
     let pathname = decodeURIComponent(url.pathname);
+    if (pathname === "/vendor/exceljs.min.js") pathname = "/node_modules/exceljs/dist/exceljs.min.js";
     if (pathname === "/app.js") pathname = "/frontend/app.js";
     if (pathname === "/styles.css") pathname = "/frontend/styles.css";
     if (pathname === "/" || !extname(pathname)) {
