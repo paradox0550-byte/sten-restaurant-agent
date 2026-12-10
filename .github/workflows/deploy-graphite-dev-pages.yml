@@ -34,6 +34,10 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
       - name: Assemble static Graphite UI
         shell: bash
         run: |
@@ -41,6 +45,10 @@ jobs:
           mkdir -p _site/design-system
           cp frontend/index.html _site/index.html
           cp frontend/app.js _site/app.js
+          mkdir -p _site/frontend _site/vendor
+          cp frontend/finance-input.js _site/frontend/
+          cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
+          cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
           mkdir -p _site/src/finance
           cp src/finance/{normalize,iiko-olap-profiles,investment-model,pnl}.js _site/src/finance/
           cp frontend/styles.css _site/styles.css
