@@ -58,7 +58,9 @@ let memoryBusy = false;
 let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
+let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ integrationStatus=null; integrationBusy=false;
  unifiedResult=null;
  decisionDraft=null;
  taskDraft=null; taskStatus="";
@@ -414,6 +416,23 @@ function unifiedPanel(){if(!LOCAL_FIXTURE)return "";return `<section class="card
 async function runUnified(action){if(!LOCAL_FIXTURE||unifiedBusy)return;const epoch=sessionEpoch;const d=unifiedResult?.decision;if(action==="prepare"&&!confirm("Разрешить передачу синтетического документа mock ALEX?"))return;if(["execute","advance"].includes(action)&&!confirm("Подтвердить показанную тестовую задачу?"))return;unifiedBusy=true;render();try{const r=await fetch("/__local/unified/"+action,{method:action==="fact"?"GET":"POST",headers:{Authorization:"Bearer fixture-manager","X-Local-Preview":"1","Content-Type":"application/json"},...(action==="fact"?{}:{body:JSON.stringify({documentConfirmed:action==="prepare",id:d?.id,confirmed:["execute","advance"].includes(action),fingerprint:d?.approval?.prepared?.approvalFingerprint,status:d?.executionStatus==="in_progress"?"done":"in_progress"})})});const result=await r.json();if(epoch===sessionEpoch)unifiedResult=result;}catch{if(epoch===sessionEpoch)unifiedResult={error:"Local test API unavailable"};}finally{unifiedBusy=false;if(epoch===sessionEpoch&&activePath==="/tasks")render();}}
 function decisionPanel(){return `<section class="card memory-card"><h2>Decision Center · локальный анализ</h2><form class="memory-form" data-decision="compare"><label>Объект<input name="scope" required></label><label>Период<input name="period" type="month" required></label><label>Показатель<input name="metric" required></label><label>Единица<input name="unit" required></label><label>Факт<input name="actual" type="number" step="any" required></label><label>Цель<input name="target" type="number" step="any" required></label><label>Допуск<input name="tolerance" type="number" min="0" step="any" required></label><label>Направление<select name="direction"><option value="max">Не выше цели</option><option value="min">Не ниже цели</option></select></label><label>Источник факта<input name="source" required></label><label>Источник цели<input name="plan" required></label><label><input type="checkbox" name="approved" required> Цель утверждена, единицы и контекст сопоставимы</label><button class="outline-button">Сравнить</button></form>${decisionDraft?`<pre>${escapeHtml(JSON.stringify(decisionDraft,null,2))}</pre>${decisionDraft.deviation?`<button class="outline-button" data-decision-alex>Подготовить запрос ALEX</button>`:""}`:""}</section>`;}
 function tasksPage(){return `<main class="workspace"><h1>Задачи · тестовый режим</h1>${unifiedPanel()}${decisionPanel()}<p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
+function integrationsPage(){
+ return `<main class="workspace"><h1>Интеграции</h1><section class="card memory-card"><h2>DUMICH Core</h2><p>${LOCAL_FIXTURE?"Локальный fixture: реальные проверки отключены.":"Проверка текущей авторизованной сессии и доступности Core. Не проверяет модель или YouGile."}</p><button class="outline-button" data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section><section class="card memory-card"><h2>Document Core / YouGile</h2><p>Live операции не активированы. Требуется отдельная приёмка.</p></section></main>`;
+}
+async function checkCore(){
+ if(LOCAL_FIXTURE||integrationBusy||!currentUser||!currentOrganization)return;
+ const epoch=sessionEpoch;integrationBusy=true;integrationStatus=null;render();
+ try{
+ const me=await apiRequest("/v1/me");
+ if(epoch!==sessionEpoch)return;
+ if(me.status!=="ok"||me.user?.id!==currentUser.id||me.organization?.id!==currentOrganization.id||me.membership?.status!=="active")throw Error("Workspace identity mismatch");
+ const health=await apiRequest("/v1/health");
+ if(epoch!==sessionEpoch)return;
+ if(health.status!=="ok"||health.core!=="available")throw Error("Core unavailable");
+ integrationStatus={core:"available",membership:"active",checkedAt:health.checkedAt??null};
+ }catch(e){if(epoch===sessionEpoch)integrationStatus={core:"unverified",error:e.message};}
+ finally{if(epoch===sessionEpoch){integrationBusy=false;if(activePath==="/integrations")render();}}
+}
 function placeholderPage(item) {
  return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
 }
@@ -444,7 +463,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
@@ -458,6 +477,7 @@ function navigate(path) {
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
+ if(event.target.closest("[data-core-check]")){void checkCore();return;}
  const unifiedButton=event.target.closest("[data-unified]");if(unifiedButton){void runUnified(unifiedButton.dataset.unified);return;}
  if(event.target.closest("[data-decision-alex]")&&decisionDraft?.deviation&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй отклонение по введённым пользователем данным. Отдели факты от гипотез, предложи ответственного, срок и критерий проверки. Не выполняй внешних действий. "+JSON.stringify(decisionDraft);navigate("/alex");return;}
  if(event.target.closest("[data-task-confirm]")&&taskDraft){taskStatus="Локально подтверждено. В YouGile ничего не отправлено.";render();return;}
