@@ -25,7 +25,7 @@ export async function readFinanceFile(file,{delimiter=";",sheet=1,ExcelJS}={}) {
  if(/\.csv$/i.test(file.name))return parseCsv(await file.text(),delimiter);
  if(/\.json$/i.test(file.name)){const rows=JSON.parse(await file.text());if(!Array.isArray(rows)||rows.length>50000)throw Error("Invalid JSON rows");return rows;}
  if(!/\.xlsx$/i.test(file.name)||!ExcelJS)throw Error("XLSX reader unavailable");
- const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await file.arrayBuffer());
+ const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(await guardXlsx(await file.arrayBuffer()));
  const ws=workbook.worksheets[sheet-1];if(!ws||ws.rowCount>50001||ws.columnCount>256)throw Error("Invalid sheet or size");
  const matrix=[];for(let i=1;i<=ws.rowCount;i++){const row=ws.getRow(i);matrix.push(Array.from({length:ws.columnCount},(_,j)=>{const v=row.getCell(j+1).value;if(v==null||typeof v==="string"||typeof v==="number"||typeof v==="boolean")return v;if(v instanceof Date)return v.toISOString();throw Error("Unsupported cell (formula or complex value): "+i+":"+(j+1));}));}return matrixToRows(matrix);
 }
@@ -56,4 +56,35 @@ export function mapIikoActual(report,mapping,context,signMode) {
  }
  if(!Object.keys(result).length)throw Error("Нет выбранных строк");
  return result;
+}
+
+// Strict ZIP subset: no ZIP64, descriptors, encryption or overlapping entries.
+// Verify actual inflated bytes before passing the same buffer to ExcelJS.
+export async function guardXlsx(buffer){
+ const b=new Uint8Array(buffer),v=new DataView(b.buffer,b.byteOffset,b.byteLength);
+ const fail=()=>{throw Error("Unsafe or unsupported XLSX archive")};
+ const u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
+ if(b.length<22||b.length>10000000)fail();
+ let e=b.length-22;while(e>=Math.max(0,b.length-65557)&&!(u32(e)===0x06054b50&&e+22+u16(e+20)===b.length))e--;
+ if(e<Math.max(0,b.length-65557)||u16(e+4)||u16(e+6)||u16(e+8)!==u16(e+10))fail();
+ const count=u16(e+10),start=u32(e+16);if(!count||count>2048||start+u32(e+12)!==e)fail();
+ let p=start,total=0;const ranges=[],names=new Set();
+ for(let i=0;i<count;i++){
+ if(p+46>e||u32(p)!==0x02014b50)fail();
+ const flags=u16(p+8),method=u16(p+10),c=u32(p+20),n=u32(p+24),nl=u16(p+28),xl=u16(p+30),cl=u16(p+32),o=u32(p+42);
+ if(flags&~0x800||![0,8].includes(method)||u16(p+34)||xl||p+46+nl+xl+cl>e||o+30>start||u32(o)!==0x04034b50)fail();
+ const name=new TextDecoder("utf-8",{fatal:true}).decode(b.subarray(p+46,p+46+nl));
+ if(!name||names.has(name)||name.includes("..")||name.includes("\\")||name.startsWith("/"))fail();names.add(name);
+ if(u16(o+6)!==flags||u16(o+8)!==method||u32(o+18)!==c||u32(o+22)!==n||u16(o+26)!==nl||u16(o+28)!==0)fail();
+ const d=o+30+nl;if(d+c>start||!b.subarray(o+30,d).every((x,j)=>x===b[p+46+j]))fail();
+ if(ranges.some(([a,z])=>o<z&&d+c>a))fail();ranges.push([o,d+c]);
+ if(n>16000000||total+n>48000000)fail();
+ if(method===0){if(c!==n)fail();}else{
+ const reader=new Blob([b.subarray(d,d+c)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();let actual=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;actual+=value.byteLength;if(actual>n||actual>16000000)fail();}if(actual!==n)fail();}finally{await reader.cancel();}
+ }
+ total+=n;p+=46+nl+xl+cl;
+ }
+ if(p!==e)fail();ranges.sort((a,b)=>a[0]-b[0]);let end=0;for(const [a,z] of ranges){if(a!==end)fail();end=z;}if(end!==start)fail();
+ return buffer;
 }
