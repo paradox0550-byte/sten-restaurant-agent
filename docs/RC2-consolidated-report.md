@@ -19,3 +19,6 @@ CI 68: 309/309 and 1 browser passed; CI 69–71: 310/310 and 1 browser passed. A
 
 ## RC2.6 acceptance evidence
 CI 76 and 78: 311/311 + browser 1/1; CI 81 (20114623cba245c1ec5292a16ac4548ef3299f3f): 313/313 + browser 1/1, no failures. Audit 5 moderate, 0 high, 0 critical. CI 77 not independently identified; 79, 80, 82 pending at observation. XLSX round trip and malformed archive checks and scoped confirmation verifier tests passed in CI 81. No live acceptance: durable evidence lookup, real iiko samples, DB role/probe, document C1–C5, model and YouGile live remain gates. See RC2-dev-acceptance.md. Latest documentation commit requires CI; no new features or external operations. Status: tested code baseline passes; final HEAD acceptance pending.
+
+## Final RC2.6 test acceptance
+TEST ACCEPTED for fb646493eaae25ee102dc13f75f9e98d13fb3e6e only. CI 83 (48544205951), job 149143888020: 313/313, browser 1/1, 5 moderate, 0 high/critical. Live acceptance remains pending. CI 77 not independently identified. No deployment authorized.
