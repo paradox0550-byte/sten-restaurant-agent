@@ -28,5 +28,10 @@
   },
   "devDependencies": {
     "@neon/config": "latest"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "11.1.1"
+    }
   }
 }
