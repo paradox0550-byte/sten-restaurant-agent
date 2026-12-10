@@ -68,8 +68,9 @@ export async function resolveNeonAuthMembership({ pool, authUserId }) {
     throw new Error("A PostgreSQL pool and verified auth user id are required");
   }
   const client = await pool.connect();
+  let releaseError;
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN READ ONLY");
     await client.query("SELECT set_config('app.auth_user_id', $1, true)", [authUserId]);
     // The application runtime role is intentionally not granted access to
     // Neon Auth's private organization table. Membership authorization must
@@ -81,9 +82,9 @@ export async function resolveNeonAuthMembership({ pool, authUserId }) {
     await client.query("COMMIT");
     return result.rows[0] ?? null;
   } catch (error) {
-    try { await client.query("ROLLBACK"); } catch {}
+    try { await client.query("ROLLBACK"); } catch (rollbackError) { releaseError = rollbackError; }
     throw error;
   } finally {
-    client.release();
+    client.release(releaseError);
   }
 }

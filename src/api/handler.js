@@ -52,12 +52,12 @@ function toolPermissionsForRole(role) {
     owner: ["memory.read"],
     service: ["memory.read"]
   };
-  return grants[role] ? [...grants[role]] : [];
+  return Object.hasOwn(grants, role) ? [...grants[role]] : [];
 }
 
 function roleAtLeast(role, minimum) {
   const rank = { viewer: 0, analyst: 1, manager: 2, admin: 3, owner: 4, service: 5 };
-  return (rank[role] ?? -1) >= (rank[minimum] ?? 99);
+  return Object.hasOwn(rank, role) && Object.hasOwn(rank, minimum) && rank[role] >= rank[minimum];
 }
 
 function validKey(value) {
@@ -123,6 +123,8 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
     }
 
+    if (typeof authContext.tenantId !== "string" || !authContext.tenantId.trim() || typeof authContext.actor !== "string" || !authContext.actor.trim() || !roleAtLeast(authContext.role, "viewer")) return json({ error: "invalid_auth_context" }, 403);
+    Object.freeze(authContext);
     const tenantId = authContext.tenantId;
     const tenantPool = createTenantScopedPool({ pool, getTenantId: () => tenantId });
     const memory = new PostgresTenantMemory({ pool: tenantPool });
@@ -273,7 +275,8 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
             if (!validKey(namespace) || !validKey(key)) {
               throw Object.assign(new Error("namespace and key must be valid strings"), { code: "INVALID_MEMORY_KEY" });
             }
-            return memory.get({ tenantId: toolTenantId, namespace, key });
+            if (toolTenantId !== tenantId) throw Object.assign(new Error("Tenant scope mismatch"), { code: "TENANT_SCOPE_MISMATCH" });
+            return memory.get({ tenantId, namespace, key });
           }
         });
         const traceAudit = {
