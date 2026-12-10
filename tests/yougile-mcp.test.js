@@ -4,7 +4,7 @@ import { handleYouGileMcp } from "../src/api/yougile-mcp-handler.js";
 
 const response = (status, data) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(data) });
 const req = (body) => new Request("https://example.test/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const base = { tenantId: "tenant-1", env: { YOUGILE_API_KEY: "test-key" }, pool: {}, clock: () => new Date() };
+const base = { tenantId: "tenant-1", actorId: "fixture-user", env: { DUMRAUF_TENANT_ID: "tenant-1", YOUGILE_API_KEY: "test-key" }, pool: {}, clock: () => new Date() };
 
 test("MCP initialize negotiates protocol and advertises tools", async () => {
   const r = await handleYouGileMcp({ ...base, request: req({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }) });
