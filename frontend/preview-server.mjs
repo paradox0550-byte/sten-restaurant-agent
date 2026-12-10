@@ -1,3 +1,4 @@
+import { parseIsolated } from "../src/spreadsheets/document-isolated.js";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
@@ -13,9 +14,17 @@ const mime = {
   ".svg": "image/svg+xml"
 };
 
+let parsing=false;
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
+    if(url.pathname==="/__local/document-preview"){
+      const origin="http://127.0.0.1:"+port;
+      if(req.method!=="POST"||req.headers.host!=="127.0.0.1:"+port||req.headers.origin!==origin||req.headers["content-type"]!=="application/octet-stream"||req.headers["x-local-preview"]!=="1"){res.writeHead(403).end();return;}
+      if(parsing){res.writeHead(429).end();return;}parsing=true;
+      try{const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>10000000)throw Error("limit");chunks.push(chunk);}const result=await parseIsolated(Buffer.concat(chunks),url.searchParams.get("format"));res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}).end(JSON.stringify(result));}catch{res.writeHead(400).end("Extraction failed");}finally{parsing=false;}return;
+    }
+    if(req.method!=="GET"){res.writeHead(405).end();return;}
     let pathname = decodeURIComponent(url.pathname);
     if (pathname === "/vendor/exceljs.min.js") pathname = "/node_modules/exceljs/dist/exceljs.min.js";
     if (pathname === "/app.js") pathname = "/frontend/app.js";
@@ -26,6 +35,7 @@ createServer(async (req, res) => {
       pathname = "/frontend/index.html";
     }
 
+    if(!/^\/(?:frontend\/(?:index\.html|app\.js|styles\.css|finance-input\.js)|design-system\/(?:tokens|components|responsive)\.css|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js|node_modules\/exceljs\/dist\/exceljs\.min\.js)$/.test(pathname)){res.writeHead(404).end();return;}
     const file = resolve(root, "." + pathname);
     if (file !== root && !file.startsWith(root + sep)) {
       res.writeHead(403).end("Forbidden");
