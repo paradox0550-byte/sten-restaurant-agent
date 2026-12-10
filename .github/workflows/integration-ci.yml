@@ -32,9 +32,14 @@ jobs:
           test -s _site/vendor/exceljs.min.js
           test -s _site/frontend/finance-input.js
           node --check _site/app.js
+      - name: Install browser test dependencies
+        run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+      - name: Browser dependency audit (report only)
+        run: |
+          npm audit --json > /tmp/rc3-browser-audit.json || true
+          node -e 'const a=require("/tmp/rc3-browser-audit.json"); if(!a.metadata || a.error) throw Error("Audit unavailable"); console.log(JSON.stringify(a,null,2))'
       - name: Browser E2E (local only)
         run: |
-          npm install --no-save --package-lock=false @playwright/test@1.51.1
           npx playwright install --with-deps chromium
           node frontend/preview-server.mjs > /tmp/dumich-preview.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
