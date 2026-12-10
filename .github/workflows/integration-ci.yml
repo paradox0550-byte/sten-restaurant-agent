@@ -28,3 +28,11 @@ jobs:
           test -s _site/vendor/exceljs.min.js
           test -s _site/frontend/finance-input.js
           node --check _site/app.js
+      - name: Browser E2E (local only)
+        run: |
+          npm install --no-save --package-lock=false @playwright/test@1.51.1
+          npx playwright install --with-deps chromium
+          node frontend/preview-server.mjs > /tmp/dumich-preview.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          npx playwright test tests/browser/graphite.spec.cjs --workers=1
