@@ -13,3 +13,17 @@ test -s _site/frontend/finance-input.js
 node --check _site/app.js
 sed -i 's|__BASE_PATH__|/|g' _site/404.html
 cp CNAME _site/CNAME
+node --input-type=module <<'NODE'
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const {version} = JSON.parse(fs.readFileSync('package.json','utf8'));
+let html = fs.readFileSync('_site/index.html','utf8');
+const auth = html.match(/neonAuthBaseUrl:\s*"([^"]+)"/)?.[1];
+const api = html.match(/apiBaseUrl:\s*"([^"]+)"/)?.[1];
+if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+$/.test(version) || !auth || !api) throw Error('Invalid build identity');
+const marker = '<div id="build-identity" style="position:fixed;bottom:4px;right:8px;z-index:10000;font:11px monospace;color:#aaa;background:#121212;padding:3px;pointer-events:none">DUMICH '+version+' · '+sha.slice(0,12)+'</div>';
+html = html.replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
+fs.writeFileSync('_site/index.html',html);
+fs.writeFileSync('_site/version.json',JSON.stringify({version,sha,neonAuthBaseUrl:auth,apiBaseUrl:api},null,2)+'\n');
+NODE
