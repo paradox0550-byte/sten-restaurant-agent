@@ -28,7 +28,6 @@ export function createUnifiedTestHandler({authenticate,provider,clock=()=>new Da
  try{
  const path=new URL(request.url).pathname;
  if(request.method==="GET"&&path==="/__local/unified/fact")return json({mode:"synthetic",actual,target,finding:detectDeviation(actual,target)});
- if(request.method==="GET"&&path==="/__local/unified/audit")return json({events:sink.list({tenantId:actor.tenantId})});
  if(request.method==="GET"&&path==="/__local/unified/audit")return json({events:(await sink.list({tenantId:actor.tenantId})).filter(e=>e.actor===actor.id)});
  if(request.method!=="POST")return json({error:"not_found"},404);
  const raw=await request.text();if(Buffer.byteLength(raw)>16000)return json({error:"too_large"},413);
@@ -43,11 +42,7 @@ export function createUnifiedTestHandler({authenticate,provider,clock=()=>new Da
  return json({mode:"synthetic",decision,traceId});
  }
  if(path==="/__local/unified/execute")return json({decision:await center.execute(actor,b.id,{confirmed:b.confirmed,fingerprint:b.fingerprint}),traceId});
- if(path==="/__local/unified/advance"){const d=await center.refresh(actor,b.id);const task=tasks.get(d.taskId);if(!task||!["in_progress","done"].includes(b.status)||!(task.status==="open"&&b.status==="in_progress"||task.status==="in_progress"&&b.status==="done"))return json({error:"invalid_transition"},409);await audit({event:"fixture.task.transition",tenantId:actor.tenantId,actorId:actor.id,id:d.id,status:b.status,traceId});task.status=b.status;return json({decision:await center.refresh(actor,b.id),traceId});}
- if(path==="/__local/unified/advance"){
- const d=await center.refresh(actor,b.id);const task=tasks.get(d.taskId);const next={open:"in_progress",in_progress:"done"}[task.status];if(!next||b.confirmed!==true)return json({error:"transition_denied"},409);
- await audit({event:"fixture.task.transition",id:d.id,tenantId:actor.tenantId,actorId:actor.id,status:next,traceId});task.status=next;return json({decision:await center.refresh(actor,b.id),traceId});
- }
+ if(path==="/__local/unified/advance"){const d=await center.refresh(actor,b.id);const task=tasks.get(d.taskId);if(b.confirmed!==true||!task||!["in_progress","done"].includes(b.status)||!(task.status==="open"&&b.status==="in_progress"||task.status==="in_progress"&&b.status==="done"))return json({error:"invalid_transition"},409);await audit({event:"fixture.task.transition",tenantId:actor.tenantId,actorId:actor.id,id:d.id,status:b.status,traceId});task.status=b.status;return json({decision:await center.refresh(actor,b.id),traceId});}
  if(path==="/__local/unified/refresh")return json({decision:await center.refresh(actor,b.id),traceId});
  return json({error:"not_found"},404);
  }catch{return json({error:"request_rejected",traceId},400);}
