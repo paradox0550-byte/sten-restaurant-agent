@@ -1,0 +1,73 @@
+name: Integration CI (no deploy)
+on:
+  push:
+    branches: [consolidation/dumich-108-main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Dependency audit (report only)
+        run: |
+          npm audit --json > /tmp/rc2-npm-audit.json || true
+          node -e 'const a=require("/tmp/rc2-npm-audit.json"); if(!a.metadata || a.error) throw Error("Audit unavailable"); console.log(JSON.stringify(a,null,2))'
+      - name: Release validators
+        run: |
+          npm run validate:package
+          npm run validate:evidence
+          npm run validate:proofs
+          npm run validate:chatgpt-project
+          npm run scan:secrets
+      - run: npm test
+      - run: |
+          node --check frontend/app.js
+          node --check frontend/finance-input.js
+          mkdir -p _site/{frontend,vendor,src/finance,design-system}
+          cp frontend/{index.html,app.js,styles.css,404.html} _site/
+          cp frontend/finance-input.js _site/frontend/
+          cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
+          cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
+          cp src/finance/{normalize,iiko-olap-profiles,investment-model,pnl}.js _site/src/finance/
+          cp design-system/{tokens,components,responsive}.css _site/design-system/
+          test -s _site/vendor/exceljs.min.js
+          test -s _site/frontend/finance-input.js
+          node --check _site/app.js
+      - name: Install browser test dependencies
+        run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+      - name: Browser dependency audit (report only)
+        run: |
+          npm audit --json > /tmp/rc3-browser-audit.json || true
+          node -e 'const a=require("/tmp/rc3-browser-audit.json"); if(!a.metadata || a.error) throw Error("Audit unavailable"); console.log(JSON.stringify(a,null,2))'
+      - name: Browser E2E (local only)
+        run: |
+          npx playwright install --with-deps chromium
+          node frontend/preview-server.mjs > /tmp/dumich-preview.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          npx playwright test tests/browser/graphite.spec.cjs --workers=1
+  postgres-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Disposable PostgreSQL 18 privilege regression
+        run: |
+          docker run --detach --name dumich-sql-fixture --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=neondb -v "$PWD:/fixture:ro" postgres:18
+          trap 'docker rm -f dumich-sql-fixture >/dev/null 2>&1 || true' EXIT
+          for i in {1..60}; do
+            docker exec dumich-sql-fixture pg_isready -U postgres -d neondb && break
+            sleep 1
+          done
+          docker exec dumich-sql-fixture psql -X -v ON_ERROR_STOP=1 -U postgres -d neondb -f /fixture/tests/sql/dev-audit-least-privilege.test.sql

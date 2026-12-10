@@ -1,13 +1,13 @@
+import {handleDocumentRequest} from "./document-handler.js";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
+import { ProviderRegistry, ToolRegistry, createPostgresStenRuntime, createOpenAIProvider } from "../runtime/index.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
 import { handleYouGileRequest } from "./yougile-handler.js";
 import { handleYouGileMcp } from "./yougile-mcp-handler.js";
-import { ProviderRegistry, ToolRegistry, createStenRuntime, PostgresApprovalStore } from "../runtime/index.js";
-import { createOpenAIProvider } from "../runtime/openai-provider.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -42,25 +42,27 @@ async function readJson(request, maxBytes = 1_000_000) {
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { status: 400, code: "INVALID_JSON" }); }
 }
 
+function toolPermissionsForRole(role) {
+  // The membership role is read from the server-owned Neon mapping table.
+  // Keep the grant set explicit and least-privilege; request JSON cannot add permissions.
+  const grants = {
+    viewer: ["memory.read"],
+    analyst: ["memory.read"],
+    manager: ["memory.read"],
+    admin: ["memory.read"],
+    owner: ["memory.read"],
+    service: ["memory.read"]
+  };
+  return Object.hasOwn(grants, role) ? [...grants[role]] : [];
+}
+
 function roleAtLeast(role, minimum) {
   const rank = { viewer: 0, analyst: 1, manager: 2, admin: 3, owner: 4, service: 5 };
-  return (rank[role] ?? -1) >= (rank[minimum] ?? 99);
+  return Object.hasOwn(rank, role) && Object.hasOwn(rank, minimum) && rank[role] >= rank[minimum];
 }
 
 function validKey(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f]/.test(value);
-}
-
-function validateAgentInput(body) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return "JSON object required";
-  if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 50) return "messages must contain 1 to 50 entries";
-  for (const message of body.messages) {
-    if (!message || typeof message !== "object" || !["user", "assistant"].includes(message.role) || typeof message.content !== "string" || !message.content.trim() || message.content.length > 12000) {
-      return "each message must have role user or assistant and non-empty text content of at most 12000 characters";
-    }
-  }
-  if (body.maxSteps !== undefined && (!Number.isInteger(body.maxSteps) || body.maxSteps < 1 || body.maxSteps > 8)) return "maxSteps must be an integer from 1 to 8";
-  return null;
 }
 
 function validateAnalysisInput(body) {
@@ -75,9 +77,9 @@ function validateAnalysisInput(body) {
   return null;
 }
 
-export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString(), openAIProviderFactory = createOpenAIProvider } = {}) {
+export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
   return async function handler(request) {
-    let traceId = null;
+    let activeTraceId = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
       allow: "GET, POST, OPTIONS",
       "access-control-allow-origin": "https://app.dumrauf.online",
@@ -89,21 +91,44 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
     if (!pool) return json({ error: "database_not_configured" }, 503);
 
+    const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
+    const documentPath = /^\/v1\/documents(?:\/|$)/.test(new URL(request.url).pathname);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
+      if (documentPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
-      try {
-        const claims = await verifyNeonAuthToken(bearer, env);
-        const membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
-        if (!membership) return json({ error: "tenant_membership_required" }, 403);
-        authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
-      } catch {
-        return json({ error: "unauthorized" }, 401);
+      if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
+        console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: "authorization_header", code: "BEARER_TOKEN_MISSING", hasAuthorizationHeader: Boolean(authorizationHeader), hasBearerPrefix: authorizationHeader.startsWith("Bearer ") }));
+        return json({ error: "bearer_token_missing", message: "Authorization: Bearer token is required" }, 401);
       }
+      let claims;
+      try {
+        claims = await verifyNeonAuthToken(bearer, env);
+      } catch (error) {
+        const code = error?.code ?? "JWT_VERIFICATION_FAILED";
+        console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: error?.stage ?? "token_verification", code, httpStatus: error?.httpStatus ?? null, kid: error?.kid ?? null }));
+        return json({ error: code.toLowerCase(), message: error?.message ?? "Token verification failed" }, 401);
+      }
+      if (documentPath && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      let membership;
+      try {
+        membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
+      } catch (error) {
+        console.error("[DUMICH_AUTH]", JSON.stringify({ event: "membership_lookup_failed", stage: "membership", code: error?.code ?? "MEMBERSHIP_QUERY_FAILED" }));
+        return json({ error: "membership_lookup_failed", message: "Could not verify workspace membership" }, 503);
+      }
+      if (!membership) {
+        console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: "membership", code: "TENANT_MEMBERSHIP_REQUIRED" }));
+        return json({ error: "tenant_membership_required", message: "User is authenticated but has no active tenant membership" }, 403);
+      }
+      console.info("[DUMICH_AUTH]", JSON.stringify({ event: "auth_accepted", stage: "membership", role: membership.role, membershipActive: true }));
+      authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
     }
 
+    if (typeof authContext.tenantId !== "string" || !authContext.tenantId.trim() || typeof authContext.actor !== "string" || !authContext.actor.trim() || !roleAtLeast(authContext.role, "viewer")) return json({ error: "invalid_auth_context" }, 403);
+    Object.freeze(authContext);
     const tenantId = authContext.tenantId;
     const tenantPool = createTenantScopedPool({ pool, getTenantId: () => tenantId });
     const memory = new PostgresTenantMemory({ pool: tenantPool });
@@ -117,9 +142,53 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
-      if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
+      if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
+      if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
-        return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
+        return await handleYouGileRequest({ request, path, url, tenantId, actorId: actor, env, pool: tenantPool, clock });
+      }
+
+      if (request.method === "GET" && path === "/v1/conversations") {
+        const result = await tenantPool.query(
+          `SELECT id, title, created_at, updated_at
+             FROM dumich_conversations
+            WHERE tenant_id = $1 AND actor_id = $2
+            ORDER BY updated_at DESC LIMIT 100`,
+          [tenantId, actor]
+        );
+        return json({ conversations: result.rows });
+      }
+
+      if (request.method === "POST" && path === "/v1/conversations") {
+        const body = await readJson(request, 8_000);
+        const title = typeof body?.title === "string" && body.title.trim()
+          ? body.title.trim().slice(0, 160) : "Новый диалог";
+        const result = await tenantPool.query(
+          `INSERT INTO dumich_conversations (tenant_id, actor_id, title)
+           VALUES ($1, $2, $3)
+           RETURNING id, title, created_at, updated_at`,
+          [tenantId, actor, title]
+        );
+        return json({ conversation: result.rows[0] }, 201);
+      }
+
+      const conversationMatch = /^\/v1\/conversations\/([0-9a-f-]{36})$/.exec(path);
+      if (request.method === "GET" && conversationMatch) {
+        const conversationId = conversationMatch[1];
+        const conversation = await tenantPool.query(
+          `SELECT id, title, created_at, updated_at FROM dumich_conversations
+            WHERE id = $1 AND tenant_id = $2 AND actor_id = $3`,
+          [conversationId, tenantId, actor]
+        );
+        if (!conversation.rows[0]) return json({ error: "conversation_not_found" }, 404);
+        const messages = await tenantPool.query(
+          `SELECT id, role, content, trace_id, created_at
+             FROM dumich_conversation_messages
+            WHERE conversation_id = $1 AND tenant_id = $2
+            ORDER BY id ASC LIMIT 500`,
+          [conversationId, tenantId]
+        );
+        return json({ conversation: conversation.rows[0], messages: messages.rows });
       }
 
       if (request.method === "GET" && path === "/v1/me") {
@@ -134,69 +203,6 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if (request.method === "GET" && path === "/v1/health") {
         const result = await tenantPool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
         return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock() });
-      }
-
-      if (request.method === "POST" && path === "/v1/agent/run") {
-        const body = await readJson(request);
-        const invalid = validateAgentInput(body);
-        if (invalid) return json({ error: "invalid_agent_request", message: invalid }, 400);
-        if (!env.OPENAI_API_KEY) return json({ error: "provider_not_configured" }, 503);
-
-        traceId = randomUUID();
-        const runtimeAudit = {
-          write(event) {
-            return audit.write({
-              ...event,
-              actor,
-              metadata: { ...(event.metadata ?? {}), trace_id: traceId }
-            });
-          }
-        };
-        const providers = new ProviderRegistry().register("openai", openAIProviderFactory({
-          apiKey: env.OPENAI_API_KEY,
-          model: env.OPENAI_MODEL
-        }));
-        const tools = new ToolRegistry().register({
-          name: "memory.read",
-          description: "Read a saved fact from this authenticated organization's persistent memory. Use when prior context may contain the answer.",
-          approval: "not_required",
-          schema: {
-            type: "object",
-            required: ["namespace", "key"],
-            additionalProperties: false,
-            properties: {
-              namespace: { type: "string", minLength: 1, maxLength: 160 },
-              key: { type: "string", minLength: 1, maxLength: 160 }
-            }
-          },
-          execute: ({ namespace, key, tenantId: toolTenantId }) => {
-            if (!validKey(namespace) || !validKey(key)) {
-              throw Object.assign(new Error("namespace and key must be non-empty strings of at most 160 characters"), { code: "INVALID_MEMORY_KEY" });
-            }
-            return memory.get({ tenantId: toolTenantId, namespace, key });
-          }
-        });
-        const runtime = createStenRuntime({
-          providers,
-          tools,
-          memory,
-          audit: runtimeAudit,
-          approvalStore: new PostgresApprovalStore({ pool: tenantPool }),
-          clock
-        });
-        const permissions = ["memory.read"];
-        await runtimeAudit.write({
-          tenantId, type: "agent.requested", at: clock(), outcome: "started",
-          metadata: { trace_id: traceId, messageCount: body.messages.length, maxSteps: body.maxSteps ?? 8 }
-        });
-        const result = await runtime.runAgent({
-          tenantId,
-          providerId: "openai",
-          messages: body.messages,
-          permissions,
-          maxSteps: body.maxSteps ?? 8
-        });
-        return json({ ...result, trace_id: traceId });
       }
 
       if (request.method === "GET" && path === "/v1/memory") {
@@ -220,6 +226,119 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         return json({ events: await audit.list({ tenantId, limit: requested }) });
       }
 
+      if (request.method === "POST" && path === "/v1/agent/run") {
+        const traceId = randomUUID();
+        activeTraceId = traceId;
+        const permissions = toolPermissionsForRole(authContext.role);
+        if (!permissions.includes("memory.read")) return json({ error: "forbidden", message: "Membership role does not grant memory.read" }, 403);
+        const body = await readJson(request);
+        if (typeof body?.conversation_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.conversation_id) ||
+            typeof body?.message !== "string" || !body.message.trim() || body.message.length > 12000) {
+          return json({ error: "invalid_agent_request", message: "conversation_id and a non-empty message of at most 12000 characters are required." }, 400);
+        }
+        const ownedConversation = await tenantPool.query(
+          `SELECT id FROM dumich_conversations WHERE id = $1 AND tenant_id = $2 AND actor_id = $3`,
+          [body.conversation_id, tenantId, actor]
+        );
+        if (!ownedConversation.rows[0]) return json({ error: "conversation_not_found" }, 404);
+        const priorMessages = await tenantPool.query(
+          `SELECT role, content FROM dumich_conversation_messages
+            WHERE conversation_id = $1 AND tenant_id = $2 ORDER BY id DESC LIMIT 29`,
+          [body.conversation_id, tenantId]
+        );
+        const conversationMessages = priorMessages.rows.reverse();
+        conversationMessages.push({ role: "user", content: body.message.trim() });
+        await tenantPool.query(
+          `INSERT INTO dumich_conversation_messages
+             (conversation_id, tenant_id, actor_id, role, content, trace_id)
+           VALUES ($1, $2, $3, 'user', $4, $5)`,
+          [body.conversation_id, tenantId, actor, body.message.trim(), traceId]
+        );
+        await tenantPool.query(
+          `UPDATE dumich_conversations SET updated_at = NOW(),
+             title = CASE WHEN title = 'Новый диалог' THEN LEFT($3, 80) ELSE title END
+           WHERE id = $1 AND tenant_id = $2`,
+          [body.conversation_id, tenantId, body.message.trim()]
+        );
+        if (!env.OPENAI_API_KEY) return json({ error: "model_not_configured", trace_id: traceId, message: "The model provider is not configured for this environment." }, 503);
+
+        const providers = new ProviderRegistry().register("openai", createOpenAIProvider({
+          apiKey: () => env.OPENAI_API_KEY,
+          model: () => env.OPENAI_MODEL || "gpt-5.4-mini"
+        }));
+        const tools = new ToolRegistry().register({
+          name: "memory.read",
+          description: "Read one saved fact from this organization's private memory. Use this when a question depends on stored restaurant or organization profile information. If status is not_found, state that the information is not available; never assume zero.",
+          approval: "not_required",
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["namespace", "key"],
+            properties: { namespace: { type: "string" }, key: { type: "string" } }
+          },
+          execute: async ({ tenantId: toolTenantId, namespace, key }) => {
+            if (!validKey(namespace) || !validKey(key)) {
+              throw Object.assign(new Error("namespace and key must be valid strings"), { code: "INVALID_MEMORY_KEY" });
+            }
+            if (toolTenantId !== tenantId) throw Object.assign(new Error("Tenant scope mismatch"), { code: "TENANT_SCOPE_MISMATCH" });
+            return memory.get({ tenantId, namespace, key });
+          }
+        });
+        const traceAudit = {
+          write: event => audit.write({
+            ...event,
+            actor,
+            metadata: { ...(event.metadata ?? {}), trace_id: traceId, organization_id: tenantId }
+          }),
+          list: args => audit.list(args)
+        };
+        const runtime = createPostgresStenRuntime({ providers, tools, pool: tenantPool, audit: traceAudit, clock });
+        const systemMessage = {
+          role: "system",
+          content: [
+            "You are DUMICH AI, an operational management assistant for HoReCa. Answer in the user language, lead with the actionable conclusion, and keep routine answers concise.",
+            "For complex reports, organize findings by facts, calculations, risks, causes, actions, owners, and deadlines. Do not fabricate sources, figures, periods, or completed actions.",
+            "Use tools only when they materially improve factual accuracy. Do not call memory.read for general knowledge or information already present in the conversation.",
+            "For financial calculations, show formula, input values, units, and period; if any input is missing, state what is missing instead of estimating.",
+            "Use memory.read when the answer depends on saved organization or restaurant profile facts.",
+            "Never invent missing facts. Missing is not zero: distinguish not_found, null, empty, and numeric zero.",
+            "If memory.read returns not_found, say the information is not available and ask for the missing input when needed.",
+            "Do not claim to have read data that the tool did not return."
+          ].join(" ")
+        };
+        const result = await runtime.runAgent({
+          tenantId,
+          providerId: "openai",
+          messages: [systemMessage, ...conversationMessages],
+          permissions,
+          actor,
+          traceId,
+          maxSteps: 4
+        });
+        if (result.response?.text) {
+          await tenantPool.query(
+            `INSERT INTO dumich_conversation_messages
+               (conversation_id, tenant_id, actor_id, role, content, trace_id)
+             VALUES ($1, $2, $3, 'assistant', $4, $5)`,
+            [body.conversation_id, tenantId, actor, result.response.text, traceId]
+          );
+        }
+        await audit.write({
+          tenantId, type: "agent.request", at: clock(), actor,
+          outcome: result.status,
+          metadata: { provider: "openai", model: result.response?.model ?? "gpt-5.4-mini", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0, prompt_tokens: result.response?.usage?.promptTokens ?? null, completion_tokens: result.response?.usage?.completionTokens ?? null, total_tokens: result.response?.usage?.totalTokens ?? null, trace_id: traceId, organization_id: tenantId }
+        });
+        return json({
+          status: result.status,
+          trace_id: traceId,
+          response: result.response?.text ?? null,
+          toolResults: result.toolResults,
+          steps: result.steps,
+          usage: result.response?.usage ?? null,
+          model: result.response?.model ?? "gpt-5.4-mini"
+        });
+      }
+
       if (request.method === "POST" && path === "/v1/core/analyze") {
         const body = await readJson(request);
         const invalid = validateAnalysisInput(body);
@@ -234,11 +353,22 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
       return json({ error: "not_found" }, 404);
     } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 500;
+      const modelUnavailable = ["MODEL_PROVIDER_ERROR", "MODEL_PROVIDER_TIMEOUT", "MODEL_API_KEY_MISSING", "MODEL_ID_MISSING"].includes(error?.code);
+      const status = Number.isInteger(error?.status) ? error.status : modelUnavailable ? 503 : 500;
+      const providerQuotaExhausted = error?.details?.providerCode === "credit_balance_exhausted" || error?.details?.httpStatus === 429;
       if (status >= 500) {
-        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR", ...(traceId ? { trace_id: traceId } : {}) } }); } catch {}
+        try { await audit.write({ tenantId, type: "api.error", at: clock(), actor, outcome: "error", metadata: { code: error?.code ?? "INTERNAL_ERROR", ...(activeTraceId ? { trace_id: activeTraceId } : {}) } }); } catch {}
       }
-      return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}) }, status);
+      if (modelUnavailable) {
+        return json({
+          error: "model_provider_unavailable",
+          message: providerQuotaExhausted
+            ? "OpenAI API quota or credit balance is exhausted. Add API credits or configure a funded API key, then retry."
+            : "The AI provider is temporarily unavailable or not configured. Check the provider settings and retry.",
+          ...(activeTraceId ? { trace_id: activeTraceId } : {})
+        }, status);
+      }
+      return json({ error: error?.code ?? "internal_error", ...(status < 500 ? { message: error.message } : {}), ...(activeTraceId ? { trace_id: activeTraceId } : {}) }, status);
     }
   };
 }

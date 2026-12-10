@@ -2,7 +2,7 @@
   "interface": {
     "displayName": "DUMICH AI",
     "shortDescription": "AI Management Partner для бизнеса",
-    "longDescription": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX помогает руководителю анализировать бизнес, проверять доказательства, выявлять риски, принимать решения и контролировать исполнение. Первая специализация — HoReCa. 28 основных специализированных навыков; факты, расчёты, гипотезы и ограничения разделяются.",
+    "longDescription": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX помогает руководителю анализировать бизнес, проверять доказательства, выявлять риски, принимать решения и контролировать исполнение. Первая специализация — HoReCa. 27 специализированных навыков; факты, расчёты, гипотезы и ограничения разделяются.",
     "developerName": "Dumrauf Aleksander",
     "category": "Business & Operations",
     "capabilities": [],
@@ -17,7 +17,7 @@
     ]
   },
   "name": "sten-ai",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX для управленческого анализа, принятия решений и контроля исполнения. Первая специализация — HoReCa.",
   "author": {
     "name": "Dumrauf Aleksander",

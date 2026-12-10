@@ -1,3 +1,6 @@
+import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
+const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
+const createInternalNeonAuth = LOCAL_FIXTURE ? null : (await import("https://esm.sh/@neon/auth@0.8.2")).createInternalNeonAuth;
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
   { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
@@ -14,7 +17,7 @@ const NAV = [
 const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
-const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}`;
+const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}${LOCAL_FIXTURE?"?fixture=1":""}`;
 function readRoute() {
   const params = new URLSearchParams(location.search);
   const redirected = params.get("route");
@@ -32,6 +35,210 @@ let searchOpen = false;
 let noticeOpen = false;
 let profileOpen = false;
 let moreOpen = false;
+const CONFIG = LOCAL_FIXTURE ? {} : (window.DUMICH_CONFIG || {});
+const API_BASE = String(CONFIG.apiBaseUrl || "").replace(/\/$/, "");
+const neonAuth = CONFIG.neonAuthBaseUrl ? createInternalNeonAuth(CONFIG.neonAuthBaseUrl) : null;
+const authClient = neonAuth?.adapter || null;
+let authReady = false;
+let authSession = null;
+let authError = "";
+let authBusy = false;
+let authMode = "signin";
+let currentUser = null;
+let currentOrganization = null;
+let conversations = [];
+let activeConversationId = null;
+let activeConversation = null;
+let conversationMessages = [];
+let conversationError = "";
+let conversationsLoading = false;
+let memoryResult = null;
+let memoryError = "";
+let memoryBusy = false;
+let chatBusy = false;
+let chatDraft = "";
+let sessionEpoch = 0;
+let integrationStatus = null, integrationBusy = false;
+function clearPrivateState() {
+ integrationStatus=null; integrationBusy=false;
+ unifiedResult=null;
+ decisionDraft=null;
+ taskDraft=null; taskStatus="";
+ financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
+ sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
+ conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
+ conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
+}
+
+function withTimeout(promise, milliseconds, message) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(message)), milliseconds))
+  ]);
+}
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+function authScreen() {
+  const signup = authMode === "signup";
+  return `<main class="auth-screen"><section class="auth-card">
+    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></div></div>
+    <div class="eyebrow">ЗАЩИЩЁННЫЙ ДОСТУП</div>
+    <h1>${signup ? "Создать аккаунт" : "Войти в DUMICH"}</h1>
+    <p>Войдите через Neon Auth. Пароль обрабатывается провайдером авторизации и не сохраняется приложением.</p>
+    ${!authClient || !API_BASE ? '<div class="auth-error">Не настроены публичные адреса Neon Auth или DUMICH API. Администратору необходимо заполнить конфигурацию приложения.</div>' : ''}
+    <form id="auth-form">
+      ${signup ? '<label>Имя<input name="name" autocomplete="name" required maxlength="120"></label>' : ''}
+      <label>Email<input name="email" type="email" autocomplete="email" required></label>
+      <label>Пароль<input name="password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required></label>
+      ${authError ? `<div class="auth-error" role="alert">${escapeHtml(authError)}</div>` : ''}
+      <button class="auth-submit" type="submit" ${authBusy || !authClient || !API_BASE ? "disabled" : ""}>${authBusy ? "Проверяем…" : signup ? "Создать аккаунт" : "Войти"}</button>
+    </form>
+    <button class="auth-switch" data-auth-mode="${signup ? "signin" : "signup"}">${signup ? "Уже есть аккаунт? Войти" : "Создать новый аккаунт"}</button>
+    <small class="auth-footnote">Доступ к рабочим данным предоставляется только при активном членстве в организации.</small>
+  </section></main>`;
+}
+async function apiRequest(path, options = {}) {
+  if (LOCAL_FIXTURE) throw new Error("Live API disabled in fixture mode.");
+  const epoch = sessionEpoch;
+  if (!authClient || !API_BASE) throw new Error("Не настроено подключение к API или Neon Auth.");
+  const token = await neonAuth?.getJWTToken?.();
+  if (!token) throw new Error("Сессия истекла. Войдите повторно.");
+  const response = await fetch(API_BASE + path, {
+    ...options,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(options.body ? { "content-type": "application/json" } : {}),
+      ...(options.headers || {})
+    },
+    cache: "no-store"
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && epoch === sessionEpoch) {
+      clearPrivateState();
+      authReady = true;
+      render();
+    }
+    throw new Error((payload.message || payload.error || `API error ${response.status}`) + (payload.trace_id ? ` · trace_id ${payload.trace_id}` : ""));
+  }
+  return payload;
+}
+async function restoreSession() {
+ if(LOCAL_FIXTURE){authReady=true;authSession={user:{id:"fixture-user",name:"Synthetic fixture"}};currentUser=authSession.user;currentOrganization={id:"fixture-tenant",name:"Synthetic fixture"};render();return;}
+  authReady = false;
+  render();
+  if (!authClient || !API_BASE) {
+    authReady = true;
+    authError = "Конфигурация авторизации или API отсутствует.";
+    render();
+    return;
+  }
+  try {
+    const restored = await withTimeout((async () => {
+      const result = await authClient.getSession();
+      if (result?.error) throw new Error(result.error.message || "Ошибка сессии");
+      const data = result?.data;
+      const session = data?.session && data?.user ? { ...data.session, user: data.user } : null;
+      if (!session?.user) return { session: null, me: null };
+      const me = await apiRequest("/v1/me");
+      return { session, me };
+    })(), 15000, "Neon Auth или DUMICH API не ответил за 15 секунд. Проверьте соединение и повторите вход.");
+    authSession = restored.session;
+    currentUser = restored.me?.user ?? null;
+    currentOrganization = restored.me?.organization ?? null;
+  } catch (error) {
+    authSession = null;
+    currentUser = null;
+    currentOrganization = null;
+    authError = error.message || "Не удалось восстановить сессию.";
+  }
+  authBusy = false;
+  authReady = true;
+  render();
+  if (authSession?.user && activePath === "/alex") loadConversations();
+}
+async function loadConversations() {
+  if (chatBusy || conversationsLoading) return;
+  const epoch = sessionEpoch;
+  conversationsLoading = true;
+  conversationError = "";
+  render();
+  try {
+    const result = await apiRequest("/v1/conversations");
+    if (epoch !== sessionEpoch) return;
+    conversations = Array.isArray(result.conversations) ? result.conversations : [];
+    if (activeConversationId && !conversations.some(item => item.id === activeConversationId)) {
+      activeConversationId = null;
+      activeConversation = null;
+      conversationMessages = [];
+    }
+    if (activeConversationId) await loadConversation(activeConversationId, false);
+  } catch (error) {
+    if (epoch === sessionEpoch) conversationError = error.message;
+  } finally {
+    if (epoch !== sessionEpoch) return;
+    conversationsLoading = false;
+    render();
+  }
+}
+async function loadConversation(id, rerender = true) {
+  const epoch = sessionEpoch;
+  try {
+    const result = await apiRequest(`/v1/conversations/${encodeURIComponent(id)}`);
+    if (epoch !== sessionEpoch) return;
+    activeConversationId = id;
+    activeConversation = result.conversation;
+    conversationMessages = Array.isArray(result.messages) ? result.messages : [];
+    conversationError = "";
+  } catch (error) {
+    conversationError = error.message;
+  }
+  if (rerender) render();
+}
+async function createConversation() {
+  if (chatBusy || conversationsLoading) return;
+  const epoch = sessionEpoch;
+  conversationsLoading = true;
+  render();
+  conversationError = "";
+  try {
+    const result = await apiRequest("/v1/conversations", {
+      method: "POST",
+      body: JSON.stringify({ title: "Новый диалог" })
+    });
+    if (epoch !== sessionEpoch) return;
+    const conversation = result.conversation;
+    conversations = [conversation, ...conversations.filter(item => item.id !== conversation.id)];
+    activeConversationId = conversation.id;
+    activeConversation = conversation;
+    conversationMessages = [];
+  } catch (error) {
+    conversationError = error.message;
+  }
+  if (epoch === sessionEpoch) { conversationsLoading = false; render(); }
+}
+
+async function sendChat(text) {
+  if (chatBusy || conversationsLoading || !activeConversationId || !currentOrganization || !text || text.length > 12000) return;
+  const epoch = sessionEpoch, id = activeConversationId;
+  chatBusy = true; conversationError = ""; chatDraft = text; render();
+  let failure = "";
+  try {
+    const result = await apiRequest("/v1/agent/run", { method: "POST", body: JSON.stringify({ conversation_id: id, message: text }) });
+    if (epoch !== sessionEpoch) return;
+    chatDraft = "";
+    if (result.status !== "completed" || typeof result.response !== "string" || !result.response.trim()) failure = `Агент: ${result.status || "нет ответа"}${result.trace_id ? " · trace_id " + result.trace_id : ""}`;
+  } catch (error) { failure = error.message; }
+  finally {
+    if (epoch === sessionEpoch) {
+      await loadConversation(id, false);
+      if (epoch === sessionEpoch) { if (failure) conversationError = failure + (conversationError ? " · История: " + conversationError : ""); chatBusy = false; render(); }
+    }
+  }
+}
 
 const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 const brandMark = () => `<svg viewBox="0 0 34 34" aria-hidden="true" focusable="false"><path d="M4 3H16.5C26 3 32 8.8 32 17S26 31 16.5 31H4V24H16.5C21.7 24 25 21.3 25 17S21.7 10 16.5 10H4V3Z" fill="currentColor"/></svg>`;
@@ -60,7 +267,7 @@ function topbar() {
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
-    <div class="popover profile-popover" id="profile-popover" hidden><b>Профиль аккаунта</b><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><span>Управление доступом появится после подключения авторизации.</span></div>
+    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
 function emptyKpi(label, description, glyph = "database", state = "") {
@@ -69,7 +276,7 @@ function emptyKpi(label, description, glyph = "database", state = "") {
 function alexFeature() {
   return `<section class="card alex-feature">
     <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
-    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Ожидает подключения</span></div>
+    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Dev API · приёмка ожидается</span></div>
     <p>Единое рабочее пространство для анализа, управленческих решений и контроля исполнения.</p>
     <a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть ALEX ${icon("arrow")}</a></div>
   </section>`;
@@ -97,19 +304,134 @@ function dashboard() {
     <footer class="workspace-footer">DUMICH AI <span>Нет источника — нет факта. Отсутствующие данные не считаются нулём.</span></footer>
   </main>`;
 }
+function memoryPage() {
+ return `<main class="workspace memory-workspace">
+  ${pageTitle("Память организации", "УПРАВЛЕНИЕ ДАННЫМИ")}
+  <p class="welcome-subtitle">Постоянные факты организации хранятся отдельно от истории диалогов и изолированы по tenant.</p>
+  <section class="card memory-card">
+   <div class="section-head"><div><span class="eyebrow">POSTGRESQL · TENANT-SCOPED</span><h2>Запись и чтение памяти</h2></div><span class="status-tag status-tag--muted">Защищённое хранилище</span></div>
+   <form id="memory-form" class="memory-form">
+    <label>Пространство имён<input name="namespace" value="profile" maxlength="160" required></label>
+    <label>Ключ факта<input name="key" placeholder="например, primary_restaurant" maxlength="160" required></label>
+    <label class="memory-value">Значение в JSON<textarea name="value" rows="5" placeholder='{"restaurant":"Название","city":"Город"}'></textarea><small>Сохраняйте только рабочие сведения. Не записывайте пароли, API-ключи и платёжные секреты.</small></label>
+    <div class="memory-actions"><button type="submit" name="intent" value="read" class="outline-button" ${memoryBusy ? "disabled" : ""}>Прочитать факт</button><button type="submit" name="intent" value="save" class="auth-submit" ${memoryBusy ? "disabled" : ""}>Сохранить в память</button></div>
+   </form>
+   ${memoryError ? `<div class="auth-error" role="alert">${escapeHtml(memoryError)}</div>` : ""}
+   ${memoryResult ? `<div class="memory-result"><b>Результат: ${escapeHtml(memoryResult.status || "получено")}</b><pre>${escapeHtml(JSON.stringify(memoryResult.value ?? memoryResult, null, 2))}</pre></div>` : ""}
+  </section>
+  <p class="memory-note">Модельный инструмент memory.read уже зарегистрирован в серверном Runtime. Автоматическое использование памяти ALEX включится вместе с подключением самого ALEX.</p>
+ </main>`;
+}
 function alexPage() {
+ const history = conversations.length
+   ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
+   : `<div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>${conversationsLoading ? "Загрузка истории…" : "История пока пуста"}</b><p>Создайте первый диалог. История будет храниться в вашей организации и аккаунте.</p></div>`;
+ const transcript = conversationMessages.length
+   ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? "DUMICH" : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p></article>`).join("")
+   : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Рабочая история диалогов"}</h2><p>Создайте или выберите диалог и отправьте сообщение. Ответы и история загружаются с Dev API.</p><div class="capability-chips"><span>Neon Auth</span><span>PostgreSQL history</span><span>Tenant isolation</span></div></div>`;
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX — AI директор", "РАБОЧЕЕ ПРОСТРАНСТВО")}
-  <p class="welcome-subtitle">Интеллектуальный партнёр по управлению бизнесом.</p>
+  <p class="welcome-subtitle">Защищённое рабочее пространство. ALEX использует Dev Runtime; сквозная приёмка ещё не завершена.</p>
   <section class="alex-layout">
-    <aside class="card conversation-sidebar"><div class="section-head"><h2>История диалогов</h2><button class="small-icon-button" disabled aria-label="Новый диалог">${icon("plus")}</button></div><div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>История пока пуста</b><p>Диалоги появятся после подключения рабочего API.</p></div><div class="side-caption">ИСТОЧНИКИ И ФАЙЛЫ</div><div class="file-placeholder">${icon("database")}<span>Хранилище файлов не подключено</span></div></aside>
-    <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>ALEX</b><small>AI Management Partner</small></div><span class="status-tag status-tag--muted">Ожидает подключения</span></div>
-      <div class="chat-intro"><div class="alex-symbol">A</div><h2>С чего начнём?</h2><p>Я помогу разобрать ситуацию, проверить показатели и подготовить управленческий план. Для начала необходимо подключить защищённый API и источники данных.</p><div class="capability-chips"><span>Анализ бизнеса</span><span>Операционный контроль</span><span>Финансы</span><span>План действий</span></div></div>
-      <div class="chat-disabled"><span>${icon("alert")} Отправка сообщений пока недоступна</span><small>Рабочий API, авторизация и история диалогов ещё не подключены. Интерфейс не имитирует ответы агента.</small></div>
-      <div class="chat-composer"><input type="text" placeholder="Подключение API не настроено" disabled><button disabled>${icon("arrow")}</button></div>
+    <aside class="card conversation-sidebar"><div class="section-head"><h2>История диалогов</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
+      ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
+      <div class="conversation-list">${history}</div><div class="side-caption">ИСТОЧНИКИ И ФАЙЛЫ</div><div class="file-placeholder">${icon("database")}<span>Файловое хранилище будет подключено отдельно</span></div></aside>
+    <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>ALEX</b><small>AI Management Partner</small></div><span class="status-tag status-tag--muted">Dev API · не принят</span></div>
+      <div class="chat-transcript">${transcript}</div>
+      <form id="alex-form" class="chat-composer"><input name="message" type="text" maxlength="12000" required aria-label="Сообщение ALEX" value="${escapeHtml(chatDraft.replace(/\n/g," "))}" placeholder="${activeConversationId ? "Сообщение ALEX…" : "Создайте или выберите диалог"}" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}><button type="submit" aria-label="Отправить" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}>${icon("arrow")}</button></form><small role="status">${chatBusy ? "Запрос выполняется…" : "Ответы только от Runtime. При ошибке проверьте историю перед повтором."}</small>
     </section>
   </section>
  </main>`;
+}
+
+let financeResults = {};
+let financeContexts = {};
+let financeDrafts = {}, iikoReport = null;
+function restoreFinanceDrafts(){for(const form of document.querySelectorAll('form[data-finance]')){const draft=financeDrafts[form.dataset.finance]||{};for(const el of form.elements){if(!el.name||el.type==='file'||!Object.hasOwn(draft,el.name))continue;if(el.type==='checkbox')el.checked=draft[el.name]===true;else el.value=draft[el.name];}}}
+function saveFinanceDraft(form){financeDrafts[form.dataset.finance]=Object.fromEntries(Array.from(form.elements).filter(el=>el.name&&el.type!=='file'&&el.type!=='submit').map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));}
+function mappingForm(report){if(report.profile.id!=='pnl_expenses'||report.status!=='normalized')return '';const articles=[...new Set(report.detailRows.map(r=>String(r.dimensions.article)))];if(articles.length>500)return '<p>Слишком много статей для ручного маппинга.</p>';return `<form class="memory-form" data-finance="mapping"><h3>Перенос факта в P&L</h3><p>Используется контекст из формы P&L. Подтвердите периметр, валюту, НДС и отсутствие повторного учёта.</p>${articles.map((a,i)=>`<label>${escapeHtml(a)}<select name="map_${i}" required><option value="">Выберите</option><option value="skip">Исключить</option>${financeCategories.map(k=>`<option value="${k}">${escapeHtml(financeLabels[k]||k)}</option>`).join('')}</select></label>`).join('')}<label>Знаки<select name="signMode" required><option value="">Выберите</option><option value="preserve">Расходы отрицательные</option><option value="expense_positive">Расходы положительные</option></select></label><label><input type="checkbox" name="confirm" required> Подтверждаю замену всех сумм P&L выбранным фактом</label><button class="outline-button">Перенести в таблицу</button></form>`;}
+const financeCategories = ["revenue","discounts_refunds","cogs","food_revenue","food_cogs","labor","overtime","opex","depreciation","interest","tax"];
+const financeTable = () => `<table class="finance-table"><thead><tr><th>Статья</th><th>Сумма</th></tr></thead><tbody>${financeCategories.map(k=>`<tr><td>${escapeHtml(financeLabels[k]||k)}</td><td><input aria-label="${k}" name="amount_${k}" type="number" step="any" placeholder="Нет данных"></td></tr>`).join("")}</tbody></table>`;
+const financeShare = kind => `<button type="button" class="outline-button" data-finance-share="${kind}">Подготовить сообщение ALEX</button>`;
+const financeChart = metrics => `<div class="finance-chart">${Object.entries(metrics).filter(([k,m])=>k.endsWith("Percent")&&Number.isFinite(m.value)).map(([k,m])=>`<div><span>${escapeHtml(financeLabels[k]||k)} · ${financeNumber(m.value)}%</span><meter min="0" max="${Math.max(100,m.value)}" value="${Math.max(0,m.value)}"></meter></div>`).join("")}</div>`;
+const financeLabels = {revenue:"Выручка",discounts_refunds:"Скидки и возвраты",food_revenue:"Выручка кухни",food_cogs:"Себестоимость кухни",overtime:"Переработки",depreciation:"Амортизация",interest:"Проценты",tax:"Налоги",netRevenue:"Выручка нетто",foodCostPercent:"Food Cost %",laborPercent:"ФОТ %",ebitda:"EBITDA",netProfit:"Чистая прибыль",grossProfit:"Валовая прибыль",cogs:"Себестоимость",labor:"ФОТ",opex:"OPEX",primeCost:"Prime Cost",primeCostPercent:"Prime Cost %",cogsPercent:"COGS %"};
+const financeNumber = v => Number.isFinite(v) ? v.toLocaleString("ru-RU",{maximumFractionDigits:2}) : "Нет данных";
+function financePage() {
+ return `<main class="workspace"><h1>Финансы</h1><p>Локальные расчёты · данные не отправляются на сервер. Передача сводки ALEX только после отправки сообщения.</p>
+ <section class="card memory-card"><h2>P&L и KPI</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Налоговая база<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label>${financeTable()}<label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
+ <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель CSV<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}${iikoReport?mappingForm(iikoReport):""}${financeResults.mapping||""}</section>
+ <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label>Начало проекта<input name="start" type="month" required></label><label>Выручка<select name="revenueBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label><label>Месяцев прогноза<input name="months" type="number" min="1" max="120" required></label>${[["revenue","Выручка в месяц"],["capex","Начальные инвестиции"],["foodCost","Себестоимость %"],["payroll","ФОТ %"],["undistributed","Операционные расходы %"],["fixed","Постоянные расходы %"],["discountRate","Дисконтирование %"],["profitTaxRate","Налог на прибыль %"],["vatRate","НДС %"]].map(([k,label])=>`<label>${label}<input name="${k}" type="number" min="0" step="any" required ${["foodCost","payroll","undistributed","fixed","profitTaxRate","vatRate"].includes(k)?`max="100"`:""}></label>`).join("")}<p>Ставки вводятся в процентах. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
+}
+const financeDetails = v => `<details class="memory-result"><summary>Диагностика</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto">${escapeHtml(JSON.stringify(v,null,2))}</pre></details>`;
+function financeRows(raw) { const rows=JSON.parse(raw); if(!Array.isArray(rows)||!rows.length||rows.length>50000) throw Error("Требуется массив из 1–50000 строк"); return rows; }
+async function handleFinance(form) {
+ const kind=form.dataset.finance, data=new FormData(form), epoch=sessionEpoch;
+ let html;
+ saveFinanceDraft(form);
+ delete financeContexts[kind];
+ if(kind==='iiko'){iikoReport=null;delete financeDrafts.mapping;delete financeResults.mapping;}
+ if(kind==='mapping'){try{if(!iikoReport||!data.has('confirm'))throw Error('Подтвердите перенос');const draft=financeDrafts.pnl||{};const context=Object.fromEntries(['scope','period','currency','taxBasis'].map(k=>[k,String(draft[k]||'').trim()]));context.currency=context.currency.toUpperCase();const articles=[...new Set(iikoReport.detailRows.map(r=>String(r.dimensions.article)))];const mapping=Object.fromEntries(articles.map((a,i)=>[a,data.get('map_'+i)]));const sums=mapIikoActual(iikoReport,mapping,context,data.get('signMode'));financeDrafts.pnl={...draft,...context,confirm:false,...Object.fromEntries(financeCategories.map(k=>['amount_'+k,Object.hasOwn(sums,k)?String(sums[k]):'']))};delete financeResults.pnl;delete financeContexts.pnl;financeResults.mapping='<p role="status">Суммы перенесены. Проверьте таблицу и рассчитайте P&L.</p>';}catch(e){financeResults.mapping=`<p role="alert">${escapeHtml(e.message)}</p>`;}render();return;}
+ try {
+ if(kind==="pnl") {
+ const {normalizeFinanceDataset}=await import("./src/finance/normalize.js");
+ const {calculateRestaurantPnl}=await import("./src/finance/pnl.js");
+ const context=Object.fromEntries(["scope","period","currency","taxBasis"].map(k=>[k,String(data.get(k)||"").trim()]));context.currency=context.currency.toUpperCase();
+ if(!data.has("confirm")||!context.scope||!context.taxBasis||!/^\d{4}-(0[1-9]|1[0-2])$/.test(context.period)||!/^[A-Z]{3}$/.test(context.currency))throw Error("Укажите контекст и подтвердите знаки");
+ const n=normalizeFinanceDataset({rows:financeCategories.filter(k=>String(data.get("amount_"+k)??"").trim()!=="").map(k=>({category:k,amount:Number(data.get("amount_"+k))})),defaults:context,source:{provider:"manual_table"},signConvention:"preserve"});
+ if(n.rejected.length||n.lines.some(l=>Object.keys(context).some(k=>l[k]!==context[k])||(["revenue","food_revenue"].includes(l.category)?l.amount<0:l.amount>0)))throw Error("Отклонённые строки, смешанный контекст или неверные знаки: "+JSON.stringify(n.rejected.slice(0,5)));
+ const r=calculateRestaurantPnl({...context,lines:n.lines});
+ if(epoch!==sessionEpoch)return;financeContexts.pnl=financeContext("actual_pnl",r,context);
+ html=`<p>${escapeHtml(context.scope)} · ${escapeHtml(context.period)} · ${escapeHtml(context.currency)}</p><div class="kpi-grid">${Object.entries(r.metrics).map(([k,m])=>`<article class="card kpi-card"><small>${escapeHtml(financeLabels[k]||k)}</small><b>${financeNumber(m.value)}${Number.isFinite(m.value)&&k.endsWith("Percent")?" %":""}</b></article>`).join("")}</div>`+financeChart(r.metrics)+financeDetails({missing:r.missingData,metrics:r.metrics})+financeShare("pnl");
+ } else if(kind==="iiko") {
+ const {normalizeIikoOlapExport}=await import("./src/finance/iiko-olap-profiles.js");
+ const file=data.get("file");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");
+ const r=normalizeIikoOlapExport({profileId:data.get("profile"),rows:await readFinanceFile(file,{delimiter:data.get("delimiter"),sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS}),source:{fileName:file.name}});
+ if(epoch!==sessionEpoch)return;iikoReport=r;
+ html=`<p>${escapeHtml(r.status)} · Детальных: ${r.summary.detailRows} · Итоговых: ${r.summary.totalOrSummaryRows} · Отклонено: ${r.summary.rejectedRows}</p>`+financeDetails({mapping:r.mapping,missing:r.missingRequiredColumns,warnings:r.warnings.slice(0,100),rejected:r.rejected.slice(0,100),preview:r.detailRows.slice(0,20)});
+ } else if(kind==="investment") {
+ const {calculateInvestmentModel}=await import("./src/finance/investment-model.js");
+ const num=k=>{const v=data.get(k);if(v==null||v===""||!Number.isFinite(Number(v))||Number(v)<0)throw Error("Invalid "+k);return Number(v);};const months=num("months");if(!Number.isInteger(months)||months<1||months>120)throw Error("1–120 месяцев");const start=String(data.get("start"));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(start))throw Error("Invalid month");const [y,m]=start.split("-").map(Number);const date=(i,d)=>new Date(Date.UTC(y,m-1+i,d)).toISOString().slice(0,10);const rates=Object.fromEntries(["foodCost","payroll","undistributed","fixed"].map(k=>[k,num(k)/100]));const model={assumptions:{discountRate:num("discountRate")/100,profitTaxRate:num("profitTaxRate")/100,vatRate:num("vatRate")/100},periods:Array.from({length:months},(_,i)=>({id:String(i+1),startDate:date(i,1),endDate:date(i+1,0),revenue:num("revenue"),revenueIncludesVat:data.get("revenueBasis")==="gross",rates,capex:i===0?num("capex"):0}))};
+ const r=calculateInvestmentModel(model);
+ if(epoch!==sessionEpoch)return;if(r.status!=="invalid"&&r.metrics)financeContexts.investment=financeContext("forecast",r,{assumptions:model.assumptions});
+ html=`<p>Прогноз · ${escapeHtml(r.status)} · ${escapeHtml(r.completeness?.status||"")}</p><p>NPV: ${financeNumber(r.metrics?.npv)} · EBITDA: ${financeNumber(r.metrics?.ebitda)} · IRR: ${financeNumber(Number.isFinite(r.metrics?.irr?.value)?r.metrics.irr.value*100:null)}% · Окупаемость (периодов): ${financeNumber(r.metrics?.payback?.periods)}</p>`+financeDetails({metrics:r.metrics,errors:r.errors,warnings:r.warnings,completeness:r.completeness})+(r.status!=="invalid"&&r.metrics?financeShare("investment"):"");
+ } else return;
+ } catch(e) {html=`<p class="auth-error" role="alert">${escapeHtml(e.message)}</p>`;}
+ if(epoch===sessionEpoch){financeResults[kind]=html;if(activePath==="/finance")render();}
+}
+
+
+let localDocument=null, documentError="", documentGeneration=0;
+function documentsPage(){
+ return `<main class="workspace"><h1>Документы · локальный просмотр</h1><p>Серверный каталог и ACL пока не подключены. XLSX обрабатывается в браузере. DOCX/PDF доступны только через локальный preview-сервер, без хранения.</p><section class="card memory-card"><form class="memory-form" data-document="preview"><label>Файл<input type="file" name="file" accept=".xlsx,.docx,.pdf" required></label><label>Классификация<select name="classification" required><option value="">Выберите</option><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Лист XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Просмотреть</button></form><p role="status">${escapeHtml(documentError)}</p>${localDocument?`<h3>${escapeHtml(localDocument.name)}</h3><p>${escapeHtml(localDocument.classification)} · ${localDocument.rows?.length??localDocument.parsed?.blocks?.length??0} элементов</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto">${escapeHtml(JSON.stringify(localDocument.rows?localDocument.rows.slice(0,20):localDocument.parsed,null,2))}</pre><button type="button" class="outline-button" data-document-clear>Очистить</button>`:""}<p>Передача содержимого документов ALEX заблокирована до серверной проверки ACL. DOCX/PDF: только локальный preview. Источники указаны в результатах.</p></section></main>`;
+}
+async function previewDocument(form){
+ const epoch=sessionEpoch, generation=++documentGeneration, data=new FormData(form);localDocument=null;documentError="";
+ try{const file=data.get("file"), classification=data.get("classification");if(!["public","internal","confidential","restricted"].includes(classification))throw Error("Укажите классификацию");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");let rows,parsed;if(/\\.xlsx$/i.test(file.name)){rows=await readFinanceFile(file,{sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS});}else{if(location.hostname!=="127.0.0.1"||! /\\.(docx|pdf)$/i.test(file.name))throw Error("DOCX/PDF доступны только в локальном preview");const response=await fetch("/__local/document-preview?format="+file.name.split(".").pop().toLowerCase(),{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Local-Preview":"1"},body:file});if(!response.ok)throw Error("Ошибка извлечения");parsed=await response.json();}if(epoch!==sessionEpoch||generation!==documentGeneration)return;localDocument={name:file.name,classification,rows,parsed};}catch(e){if(epoch!==sessionEpoch||generation!==documentGeneration)return;documentError=e.message;}if(activePath==="/knowledge")render();
+}
+
+let taskDraft=null,taskStatus="";
+let decisionDraft=null;
+let unifiedResult=null,unifiedBusy=false;
+function unifiedPanel(){if(!LOCAL_FIXTURE)return "";return `<section class="card memory-card"><h2>Unified Runtime · синтетические данные</h2><p>Только локальный mock, без внешних действий.</p><button class="outline-button" data-unified="fact" ${unifiedBusy?"disabled":""}>Получить факт</button><button class="outline-button" data-unified="prepare" ${unifiedBusy?"disabled":""}>Подготовить решение с тестовым документом</button>${unifiedResult?.decision?.state==="pending"?`<button class="outline-button" data-unified="execute" ${unifiedBusy?"disabled":""}>Подтвердить точную тестовую задачу</button>`:""}${unifiedResult?.decision?.state==="submitted"?`<button class="outline-button" data-unified="refresh" ${unifiedBusy?"disabled":""}>Проверить исполнение</button><button class="outline-button" data-unified="advance" ${unifiedBusy?"disabled":""}>Следующий тестовый статус</button>`:""}<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(JSON.stringify(unifiedResult,null,2))}</pre></section>`;}
+async function runUnified(action){if(!LOCAL_FIXTURE||unifiedBusy)return;const epoch=sessionEpoch;const d=unifiedResult?.decision;if(action==="prepare"&&!confirm("Разрешить передачу синтетического документа mock ALEX?"))return;if(["execute","advance"].includes(action)&&!confirm("Подтвердить показанную тестовую задачу?"))return;unifiedBusy=true;render();try{const r=await fetch("/__local/unified/"+action,{method:action==="fact"?"GET":"POST",headers:{Authorization:"Bearer fixture-manager","X-Local-Preview":"1","Content-Type":"application/json"},...(action==="fact"?{}:{body:JSON.stringify({documentConfirmed:action==="prepare",id:d?.id,confirmed:["execute","advance"].includes(action),fingerprint:d?.approval?.prepared?.approvalFingerprint,status:d?.executionStatus==="in_progress"?"done":"in_progress"})})});const result=await r.json();if(epoch===sessionEpoch)unifiedResult=result;}catch{if(epoch===sessionEpoch)unifiedResult={error:"Local test API unavailable"};}finally{unifiedBusy=false;if(epoch===sessionEpoch&&activePath==="/tasks")render();}}
+function decisionPanel(){return `<section class="card memory-card"><h2>Decision Center · локальный анализ</h2><form class="memory-form" data-decision="compare"><label>Объект<input name="scope" required></label><label>Период<input name="period" type="month" required></label><label>Показатель<input name="metric" required></label><label>Единица<input name="unit" required></label><label>Факт<input name="actual" type="number" step="any" required></label><label>Цель<input name="target" type="number" step="any" required></label><label>Допуск<input name="tolerance" type="number" min="0" step="any" required></label><label>Направление<select name="direction"><option value="max">Не выше цели</option><option value="min">Не ниже цели</option></select></label><label>Источник факта<input name="source" required></label><label>Источник цели<input name="plan" required></label><label><input type="checkbox" name="approved" required> Цель утверждена, единицы и контекст сопоставимы</label><button class="outline-button">Сравнить</button></form>${decisionDraft?`<pre>${escapeHtml(JSON.stringify(decisionDraft,null,2))}</pre>${decisionDraft.deviation?`<button class="outline-button" data-decision-alex>Подготовить запрос ALEX</button>`:""}`:""}</section>`;}
+function tasksPage(){return `<main class="workspace"><h1>Задачи · тестовый режим</h1>${unifiedPanel()}${decisionPanel()}<p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
+function integrationsPage(){
+ return `<main class="workspace"><h1>Интеграции</h1><section class="card memory-card"><h2>DUMICH Core</h2><p>${LOCAL_FIXTURE?"Локальный fixture: реальные проверки отключены.":"Проверка текущей авторизованной сессии и доступности Core. Не проверяет модель, права на документы или YouGile."}</p><button class="outline-button" data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section><section class="card memory-card"><h2>Document Core / YouGile</h2><p>Live операции не активированы. Document ACL: требуется проверка реальных разрешений. YouGile: требуется проверка организации и серверного подтверждения.</p></section></main>`;
+}
+async function checkCore(){
+ if(LOCAL_FIXTURE||integrationBusy||!currentUser||!currentOrganization)return;
+ const epoch=sessionEpoch;integrationBusy=true;integrationStatus=null;render();
+ try{
+ const me=await apiRequest("/v1/me");
+ if(epoch!==sessionEpoch)return;
+ if(me.status!=="ok"||me.user?.id!==currentUser.id||me.organization?.id!==currentOrganization.id||me.membership?.status!=="active")throw Error("Workspace identity mismatch");
+ const health=await apiRequest("/v1/health");
+ if(epoch!==sessionEpoch)return;
+ if(health.status!=="ok"||health.core!=="available")throw Error("Core unavailable");
+ integrationStatus={core:"available",membership:"active",checkedAt:health.checkedAt??null};
+ }catch(e){if(epoch===sessionEpoch)integrationStatus={core:"unverified",error:e.message};}
+ finally{if(epoch===sessionEpoch){integrationBusy=false;if(activePath==="/integrations")render();}}
 }
 function placeholderPage(item) {
  return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
@@ -132,20 +454,45 @@ function setDates() {
  if (b) b.textContent = date;
 }
 function render() {
+ if (!authReady) {
+   app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
+   return;
+ }
+ if (!authSession?.user) {
+   app.innerHTML = authScreen();
+   return;
+ }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
- window.dispatchEvent(new Event("dumich:render"));
+ if(activePath==="/finance")restoreFinanceDrafts();
 }
 function navigate(path) {
  activePath = NAV.some(n => n.path === path) ? path : "/not-found";
  history.pushState({}, "", appUrl(path));
  searchOpen = noticeOpen = profileOpen = moreOpen = false;
  render();
+ if (activePath === "/alex") loadConversations();
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
+ if(event.target.closest("[data-core-check]")){void checkCore();return;}
+ const unifiedButton=event.target.closest("[data-unified]");if(unifiedButton){void runUnified(unifiedButton.dataset.unified);return;}
+ if(event.target.closest("[data-decision-alex]")&&decisionDraft?.deviation&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй отклонение по введённым пользователем данным. Отдели факты от гипотез, предложи ответственного, срок и критерий проверки. Не выполняй внешних действий. "+JSON.stringify(decisionDraft);navigate("/alex");return;}
+ if(event.target.closest("[data-task-confirm]")&&taskDraft){taskStatus="Локально подтверждено. В YouGile ничего не отправлено.";render();return;}
+ if(event.target.closest("[data-task-alex]")&&taskDraft&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Предложи корректирующее мероприятие и текст задачи. Не выполняй внешних действий. Черновик: "+JSON.stringify(taskDraft);navigate("/alex");return;}
+ if(event.target.closest("[data-document-clear]")){documentGeneration++;localDocument=null;documentError="";render();return;}
+ const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=draft;navigate("/alex");return;}
+ const authModeButton = event.target.closest("[data-auth-mode]");
+ if (authModeButton) {
+   authMode = authModeButton.dataset.authMode;
+   authError = "";
+   render();
+   return;
+ }
+ const conversationButton = event.target.closest("[data-conversation]");
+ if (conversationButton) { if (chatBusy || conversationsLoading) return; chatDraft = ""; loadConversation(conversationButton.dataset.conversation); return; }
  const route = event.target.closest("[data-route]");
  if (route) { event.preventDefault(); navigate(route.dataset.route); return; }
  const action = event.target.closest("[data-action]")?.dataset.action;
@@ -167,8 +514,68 @@ document.addEventListener("click", event => {
  }
  if (action === "more") { moreOpen = !moreOpen; document.querySelector("#more-drawer").hidden = !moreOpen; }
  if (action === "more-close") { moreOpen = false; document.querySelector("#more-drawer").hidden = true; }
+ if (action === "new-conversation") createConversation();
+ if (action === "signout") {
+   clearPrivateState();
+   if(LOCAL_FIXTURE){authReady=true;render();return;}
+   render();
+   authClient?.signOut().finally(() => {
+     authError = ""; authReady = true; render();
+   });
+ }
+});
+document.addEventListener("input", event=>{const form=event.target.form;if(form?.dataset.finance){saveFinanceDraft(form);if(form.dataset.finance==="pnl"||form.dataset.finance==="investment"){delete financeContexts[form.dataset.finance];delete financeResults[form.dataset.finance];form.parentElement.querySelectorAll("[data-finance-share]").forEach(b=>b.disabled=true);}}});
+document.addEventListener("change",event=>{const form=event.target.form;if(form?.dataset.finance)saveFinanceDraft(form);});
+document.addEventListener("submit", async event => {
+ if(event.target.dataset.decision==="compare"){event.preventDefault();const d=Object.fromEntries(new FormData(event.target));const a=Number(d.actual),t=Number(d.target),tol=Number(d.tolerance);if(!d.approved||![a,t,tol].every(Number.isFinite)||tol<0)return;decisionDraft={scope:d.scope,period:d.period,metric:d.metric,unit:d.unit,actual:a,target:t,tolerance:tol,direction:d.direction,source:d.source,plan:d.plan,delta:a-t,deviation:(d.direction==="max"?a-t:t-a)>tol};render();return;}
+ if(event.target.dataset.task==="prepare"){event.preventDefault();const d=new FormData(event.target);taskDraft=Object.fromEntries(["title","description","project","board","column"].map(k=>[k,String(d.get(k)||"").trim()]));taskStatus="Ожидает локального подтверждения";render();return;}
+ if(event.target.dataset.document==="preview"){event.preventDefault();await previewDocument(event.target);return;}
+ if (event.target.dataset.finance) { event.preventDefault(); await handleFinance(event.target); return; }
+ if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
+ if (event.target.id === "memory-form") {
+   event.preventDefault();
+   const form = event.target;
+   const data = new FormData(form);
+   const namespace = String(data.get("namespace") || "").trim();
+   const key = String(data.get("key") || "").trim();
+   const intent = event.submitter?.value || "read";
+   memoryBusy = true; memoryError = ""; memoryResult = null; render();
+   try {
+     if (intent === "save") {
+       const raw = String(data.get("value") || "").trim();
+       if (!raw) throw new Error("Введите JSON-значение для сохранения.");
+       let value;
+       try { value = JSON.parse(raw); } catch { throw new Error("Значение должно быть корректным JSON."); }
+       memoryResult = await apiRequest("/v1/memory", { method: "POST", body: JSON.stringify({ namespace, key, value }) });
+     } else {
+       memoryResult = await apiRequest(`/v1/memory?namespace=${encodeURIComponent(namespace)}&key=${encodeURIComponent(key)}`);
+     }
+   } catch (error) { memoryError = error.message || "Не удалось выполнить операцию с памятью."; }
+   finally { memoryBusy = false; render(); }
+   return;
+ }
+ if (event.target.id !== "auth-form") return;
+ event.preventDefault();
+ if (!authClient) return;
+ const data = new FormData(event.target);
+ const email = String(data.get("email") || "").trim();
+ const password = String(data.get("password") || "");
+ authBusy = true; authError = ""; render();
+ try {
+   const result = authMode === "signup"
+     ? await authClient.signUp.email({ name: String(data.get("name") || "").trim(), email, password })
+     : await authClient.signIn.email({ email, password });
+   if (result?.error) throw new Error(result.error.message || "Не удалось выполнить вход.");
+   await restoreSession();
+ } catch (error) {
+   authBusy = false;
+   authError = error.message || "Ошибка авторизации.";
+   authReady = true;
+   render();
+ }
 });
 document.addEventListener("input", event => {
+ if (event.target.name === "message" && event.target.form?.id === "alex-form") { chatDraft = event.target.value; return; }
  if (event.target.id !== "global-search") return;
  const q = event.target.value.trim().toLocaleLowerCase("ru");
  const box = document.querySelector("#search-results");
@@ -177,20 +584,5 @@ document.addEventListener("input", event => {
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });
-window.addEventListener("popstate", () => { activePath = readRoute(); render(); });
-
-// Render the application shell before loading the optional authentication SDK.
-// A slow or unavailable third-party CDN must never block the first screen.
-render();
-void import("./neon-integration.js")
-  .then(({ mountNeonIntegration }) => mountNeonIntegration())
-  .catch(error => {
-    const panel = document.querySelector(".chat-panel");
-    if (!panel) return;
-    const widget = document.createElement("section");
-    widget.className = "neon-widget";
-    widget.setAttribute("role", "alert");
-    widget.innerHTML = '<div class="neon-kicker">ALEX · ПОДКЛЮЧЕНИЕ</div><h2>Интерфейс готов</h2><p>Модуль защищённой авторизации пока недоступен. Основная оболочка продолжает работать. Обновите страницу позже.</p>';
-    panel.appendChild(widget);
-    console.error("[DUMICH] Neon integration failed to load", error);
-  });
+window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); });
+restoreSession();

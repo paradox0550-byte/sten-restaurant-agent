@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="./design-system/components.css">
   <link rel="stylesheet" href="./design-system/responsive.css">
   <link rel="stylesheet" href="./styles.css">
-  <!-- DUMICH Graphite application shell -->
+  <!-- Isolated GitHub Pages preview build -->
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -44,6 +44,14 @@
   <div id="app" class="app-root">
     <div class="boot-state">DUMICH AI <span>Загрузка интерфейса…</span></div>
   </div>
+  <script>
+    // Public endpoints only. No API keys, database URLs, or service tokens belong in this file.
+    window.DUMICH_CONFIG = Object.freeze({
+      apiBaseUrl: "https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech",
+      neonAuthBaseUrl: "https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"
+    });
+  </script>
+  <script src="/vendor/exceljs.min.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
