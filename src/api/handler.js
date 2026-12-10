@@ -77,7 +77,7 @@ function validateAnalysisInput(body) {
   return null;
 }
 
-export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString() } = {}) {
+export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString(), openAIProviderFactory = createOpenAIProvider } = {}) {
   return async function handler(request) {
     let activeTraceId = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
@@ -262,7 +262,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         );
         if (!env.OPENAI_API_KEY) return json({ error: "model_not_configured", trace_id: traceId, message: "The model provider is not configured for this environment." }, 503);
 
-        const providers = new ProviderRegistry().register("openai", createOpenAIProvider({
+        const providers = new ProviderRegistry().register("openai", openAIProviderFactory({
           apiKey: () => env.OPENAI_API_KEY,
           model: () => env.OPENAI_MODEL || "gpt-5.4-mini"
         }));

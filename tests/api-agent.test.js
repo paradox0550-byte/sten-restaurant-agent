@@ -8,6 +8,9 @@ function makePool() {
     calls,
     async query(sql, values = []) {
       calls.push({ sql, values });
+      if (sql.includes("SELECT id FROM dumich_conversations")) return { rows: [{ id: values[0] }], rowCount: 1 };
+      if (sql.includes("SELECT role, content FROM dumich_conversation_messages")) return { rows: [], rowCount: 0 };
+      if (sql.includes("INSERT INTO dumich_conversation_messages") || sql.includes("UPDATE dumich_conversations")) return { rows: [], rowCount: 1 };
       if (sql.includes("SELECT value FROM dumrauf_tenant_memory")) {
         return { rows: [{ value: "Sochi" }], rowCount: 1 };
       }
@@ -44,7 +47,7 @@ test("agent route derives tenant and permissions from authenticated server conte
     })
   });
   const response = await handler(request("/v1/agent/run", {
-    messages: [{ role: "user", content: "В каком городе мой ресторан? Проверь сохранённую память." }],
+    conversation_id: "00000000-0000-4000-8000-000000000001", message: "В каком городе мой ресторан? Проверь сохранённую память.",
     tenantId: "attacker-tenant",
     permissions: ["memory.write"]
   }));
@@ -54,7 +57,7 @@ test("agent route derives tenant and permissions from authenticated server conte
   assert.equal(payload.toolResults[0].name, "memory.read");
   assert.equal(payload.toolResults[0].result.value, "Sochi");
   assert.equal(providerTurns, 2);
-  assert.equal(pool.calls[0].values[0], "tenant-main");
+  assert.equal(pool.calls[0].values[1], "tenant-main");
   assert.equal(pool.calls[0].values.includes("attacker-tenant"), false);
   assert.equal(providerRequest.availableTools.some(tool => tool.name === "memory.read"), true);
   assert.match(payload.trace_id, /^[0-9a-f-]{36}$/i);
@@ -76,7 +79,7 @@ test("agent route does not call provider when OpenAI secret is absent", async ()
     env: { DUMRAUF_API_TOKEN: "test-secret", DUMRAUF_TENANT_ID: "tenant-main" },
     openAIProviderFactory: () => { called = true; return { complete: async () => ({ text: "unused" }) }; }
   });
-  const response = await handler(request("/v1/agent/run", { messages: [{ role: "user", content: "hello" }] }));
+  const response = await handler(request("/v1/agent/run", { conversation_id: "00000000-0000-4000-8000-000000000001", message: "hello" }));
   assert.equal(response.status, 503);
   assert.equal(called, false);
 });

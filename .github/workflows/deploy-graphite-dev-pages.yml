@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - "frontend/**"
+      - "src/finance/**"
+      - "scripts/build-graphite-pages.sh"
       - "design-system/**"
       - "app-shell/**"
       - ".github/workflows/deploy-graphite-dev-pages.yml"
@@ -33,35 +35,11 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
 
-      - name: Assemble static Graphite UI
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p _site/design-system
-          cp frontend/index.html _site/index.html
-          cp frontend/app.js _site/app.js
-          cp frontend/neon-integration.js _site/neon-integration.js
-          cp frontend/styles.css _site/styles.css
-          cp frontend/404.html _site/404.html
-          # The custom domain is served from /. Never publish the 404 template token literally.
-          sed -i 's|__BASE_PATH__|/|g' _site/404.html
-          if grep -q '__BASE_PATH__' _site/404.html; then
-            echo 'Unresolved __BASE_PATH__ token in Pages 404 artifact' >&2
-            exit 1
-          fi
-          cp design-system/tokens.css design-system/components.css design-system/responsive.css _site/design-system/
-          # Custom domain serves from the root path; keep app-base-path as "/".
-          node --check frontend/app.js
-          node --check frontend/neon-integration.js
-          test -s _site/index.html
-          test -s _site/app.js
-          test -s _site/neon-integration.js
-          test -s _site/styles.css
-          test -s _site/404.html
-          test -s _site/design-system/tokens.css
-          if [ -n "${{ steps.pages.outputs.cname || '' }}" ]; then
-            printf '%s\n' "${{ steps.pages.outputs.cname }}" > _site/CNAME
-          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: bash scripts/build-graphite-pages.sh
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,10 +1,5 @@
 name: Deploy DUMICH Auth Page
 on:
-  push:
-    branches: [main, feature/neon-auth-api]
-    paths:
-      - "web/auth/**"
-      - ".github/workflows/deploy-auth-page.yml"
   workflow_dispatch:
 permissions:
   contents: read
