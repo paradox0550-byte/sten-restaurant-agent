@@ -1,3 +1,4 @@
+import {readFinanceFile, financeContext} from "./frontend/finance-input.js";
 import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
@@ -57,7 +58,7 @@ let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
 function clearPrivateState() {
- financeResults = {};
+ financeResults = {}; financeContexts = {};
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
@@ -335,39 +336,47 @@ function alexPage() {
 }
 
 let financeResults = {};
+let financeContexts = {};
+const financeCategories = ["revenue","discounts_refunds","cogs","food_revenue","food_cogs","labor","overtime","opex","depreciation","interest","tax"];
+const financeTable = () => `<table class="finance-table"><thead><tr><th>Статья</th><th>Сумма</th></tr></thead><tbody>${financeCategories.map(k=>`<tr><td>${escapeHtml(financeLabels[k]||k)}</td><td><input aria-label="${k}" name="amount_${k}" type="number" step="any" placeholder="Нет данных"></td></tr>`).join("")}</tbody></table>`;
+const financeShare = kind => `<button type="button" class="outline-button" data-finance-share="${kind}">Подготовить сообщение ALEX</button>`;
+const financeChart = metrics => `<div class="finance-chart">${Object.entries(metrics).filter(([k,m])=>k.endsWith("Percent")&&Number.isFinite(m.value)).map(([k,m])=>`<div><span>${escapeHtml(financeLabels[k]||k)} · ${financeNumber(m.value)}%</span><meter min="0" max="${Math.max(100,m.value)}" value="${Math.max(0,m.value)}"></meter></div>`).join("")}</div>`;
 const financeLabels = {netRevenue:"Выручка нетто",foodCostPercent:"Food Cost %",laborPercent:"ФОТ %",ebitda:"EBITDA",netProfit:"Чистая прибыль",grossProfit:"Валовая прибыль",cogs:"Себестоимость",labor:"ФОТ",opex:"OPEX",primeCost:"Prime Cost",primeCostPercent:"Prime Cost %",cogsPercent:"COGS %"};
 const financeNumber = v => Number.isFinite(v) ? v.toLocaleString("ru-RU",{maximumFractionDigits:2}) : "Нет данных";
 function financePage() {
  return `<main class="workspace"><h1>Финансы</h1><p>Локальные расчёты · данные не отправляются на сервер. JSON-формат первого этапа.</p>
- <section class="card memory-card"><h2>P&L и KPI</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Налоговая база<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label><label class="memory-value">Строки JSON (category, amount)<textarea name="rows" required rows="6" placeholder='[{"category":"revenue","amount":100000}]'></textarea></label><label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
- <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>JSON-файл массива строк<input name="file" type="file" accept=".json,application/json" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}</section>
- <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label class="memory-value">JSON (periods, assumptions, scenario)<textarea name="model" rows="8" required placeholder='{"assumptions":{"discountRate":0.12},"periods":[{"startDate":"2027-01-01","endDate":"2027-01-31","revenue":100000,"capex":50000}]}'></textarea></label><p>Ставки в долях единицы. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
+ <section class="card memory-card"><h2>P&L и KPI</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Налоговая база<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label>${financeTable()}<label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
+ <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель CSV<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}</section>
+ <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label>Начало проекта<input name="start" type="month" required></label><label>Месяцев прогноза<input name="months" type="number" min="1" max="120" required></label>${[["revenue","Выручка в месяц"],["capex","Начальные инвестиции"],["foodCost","Себестоимость %"],["payroll","ФОТ %"],["undistributed","Операционные расходы %"],["fixed","Постоянные расходы %"],["discountRate","Дисконтирование %"],["profitTaxRate","Налог на прибыль %"],["vatRate","НДС %"]].map(([k,label])=>`<label>${label}<input name="${k}" type="number" min="0" step="any" required ${["foodCost","payroll","undistributed","fixed","profitTaxRate","vatRate"].includes(k)?`max="100"`:""}></label>`).join("")}<p>Ставки в долях единицы. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
 }
 const financeDetails = v => `<details class="memory-result"><summary>Диагностика</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto">${escapeHtml(JSON.stringify(v,null,2))}</pre></details>`;
 function financeRows(raw) { const rows=JSON.parse(raw); if(!Array.isArray(rows)||!rows.length||rows.length>50000) throw Error("Требуется массив из 1–50000 строк"); return rows; }
 async function handleFinance(form) {
  const kind=form.dataset.finance, data=new FormData(form), epoch=sessionEpoch;
  let html;
+ delete financeContexts[kind];
  try {
  if(kind==="pnl") {
  const {normalizeFinanceDataset}=await import("./src/finance/normalize.js");
  const {calculateRestaurantPnl}=await import("./src/finance/pnl.js");
  const context=Object.fromEntries(["scope","period","currency","taxBasis"].map(k=>[k,String(data.get(k)||"").trim()]));context.currency=context.currency.toUpperCase();
  if(!data.has("confirm")||!context.scope||!context.taxBasis||!/^\d{4}-(0[1-9]|1[0-2])$/.test(context.period)||!/^[A-Z]{3}$/.test(context.currency))throw Error("Укажите контекст и подтвердите знаки");
- const n=normalizeFinanceDataset({rows:financeRows(data.get("rows")),defaults:context,source:{provider:"manual_json"},signConvention:"preserve"});
+ const n=normalizeFinanceDataset({rows:financeCategories.filter(k=>String(data.get("amount_"+k)??"").trim()!=="").map(k=>({category:k,amount:Number(data.get("amount_"+k))})),defaults:context,source:{provider:"manual_json"},signConvention:"preserve"});
  if(n.rejected.length||n.lines.some(l=>Object.keys(context).some(k=>l[k]!==context[k])||(["revenue","food_revenue"].includes(l.category)?l.amount<0:l.amount>0)))throw Error("Отклонённые строки, смешанный контекст или неверные знаки: "+JSON.stringify(n.rejected.slice(0,5)));
  const r=calculateRestaurantPnl({...context,lines:n.lines});
- html=`<p>${escapeHtml(context.scope)} · ${escapeHtml(context.period)} · ${escapeHtml(context.currency)}</p><div class="kpi-grid">${Object.entries(r.metrics).map(([k,m])=>`<article class="card kpi-card"><small>${escapeHtml(financeLabels[k]||k)}</small><b>${financeNumber(m.value)}${Number.isFinite(m.value)&&k.endsWith("Percent")?" %":""}</b></article>`).join("")}</div>`+financeDetails({missing:r.missingData,metrics:r.metrics});
+ if(epoch!==sessionEpoch)return;financeContexts.pnl=financeContext("actual_pnl",r,context);
+ html=`<p>${escapeHtml(context.scope)} · ${escapeHtml(context.period)} · ${escapeHtml(context.currency)}</p><div class="kpi-grid">${Object.entries(r.metrics).map(([k,m])=>`<article class="card kpi-card"><small>${escapeHtml(financeLabels[k]||k)}</small><b>${financeNumber(m.value)}${Number.isFinite(m.value)&&k.endsWith("Percent")?" %":""}</b></article>`).join("")}</div>`+financeChart(r.metrics)+financeDetails({missing:r.missingData,metrics:r.metrics})+financeShare("pnl");
  } else if(kind==="iiko") {
  const {normalizeIikoOlapExport}=await import("./src/finance/iiko-olap-profiles.js");
  const file=data.get("file");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");
- const r=normalizeIikoOlapExport({profileId:data.get("profile"),rows:financeRows(await file.text()),source:{fileName:file.name}});
+ const r=normalizeIikoOlapExport({profileId:data.get("profile"),rows:await readFinanceFile(file,{delimiter:data.get("delimiter"),sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS}),source:{fileName:file.name}});
  html=`<p>${escapeHtml(r.status)} · Детальных: ${r.summary.detailRows} · Итоговых: ${r.summary.totalOrSummaryRows} · Отклонено: ${r.summary.rejectedRows}</p>`+financeDetails({mapping:r.mapping,missing:r.missingRequiredColumns,warnings:r.warnings.slice(0,100),rejected:r.rejected.slice(0,100),preview:r.detailRows.slice(0,20)});
  } else if(kind==="investment") {
  const {calculateInvestmentModel}=await import("./src/finance/investment-model.js");
- const model=JSON.parse(data.get("model"));if(!Array.isArray(model.periods)||model.periods.length>600)throw Error("Максимум 600 периодов");
+ const num=k=>{const v=data.get(k);if(v==null||v===""||!Number.isFinite(Number(v))||Number(v)<0)throw Error("Invalid "+k);return Number(v);};const months=num("months");if(!Number.isInteger(months)||months<1||months>120)throw Error("1–120 месяцев");const start=String(data.get("start"));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(start))throw Error("Invalid month");const [y,m]=start.split("-").map(Number);const date=(i,d)=>new Date(Date.UTC(y,m-1+i,d)).toISOString().slice(0,10);const rates=Object.fromEntries(["foodCost","payroll","undistributed","fixed"].map(k=>[k,num(k)/100]));const model={assumptions:{discountRate:num("discountRate")/100,profitTaxRate:num("profitTaxRate")/100,vatRate:num("vatRate")/100},periods:Array.from({length:months},(_,i)=>({id:String(i+1),startDate:date(i,1),endDate:date(i+1,0),revenue:num("revenue"),rates,capex:i===0?num("capex"):0}))};
  const r=calculateInvestmentModel(model);
- html=`<p>Прогноз · ${escapeHtml(r.status)} · ${escapeHtml(r.completeness?.status||"")}</p><p>NPV: ${financeNumber(r.metrics?.npv)} · EBITDA: ${financeNumber(r.metrics?.ebitda)}</p>`+financeDetails({metrics:r.metrics,errors:r.errors,warnings:r.warnings,completeness:r.completeness});
+ if(epoch!==sessionEpoch)return;if(r.metrics)financeContexts.investment=financeContext("forecast",r,{assumptions:model.assumptions});
+ html=`<p>Прогноз · ${escapeHtml(r.status)} · ${escapeHtml(r.completeness?.status||"")}</p><p>NPV: ${financeNumber(r.metrics?.npv)} · EBITDA: ${financeNumber(r.metrics?.ebitda)}</p>`+financeDetails({metrics:r.metrics,errors:r.errors,warnings:r.warnings,completeness:r.completeness})+(r.metrics?financeShare("investment"):"");
  } else return;
  } catch(e) {html=`<p class="auth-error" role="alert">${escapeHtml(e.message)}</p>`;}
  if(epoch===sessionEpoch){financeResults[kind]=html;if(activePath==="/finance")render();}
@@ -416,6 +425,7 @@ function navigate(path) {
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
+ const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=draft;navigate("/alex");return;}
  const authModeButton = event.target.closest("[data-auth-mode]");
  if (authModeButton) {
    authMode = authModeButton.dataset.authMode;
