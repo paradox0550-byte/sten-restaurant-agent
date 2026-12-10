@@ -15,7 +15,7 @@ const fingerprint = value => createHash("sha256").update(stable(value)).digest("
  * independently verified the user's explicit confirmation. Never expose a raw
  * "confirmed" boolean supplied by the language model as an authorization control.
  */
-export function createApprovedYouGileTaskService({ client, store, clock = () => new Date(), idFactory = randomUUID, approvalTtlSeconds = 600 } = {}) {
+export function createApprovedYouGileTaskService({ client, store, clock = () => new Date(), idFactory = randomUUID, approvalTtlSeconds = 600, verifyDelegation } = {}) {
   if (!client || typeof client.createTask !== "function") throw new TypeError("client.createTask is required");
   for (const method of ["createApproval", "consumeApproval", "markSucceeded", "markFailed", "appendAudit"]) {
     if (typeof store?.[method] !== "function") throw new TypeError("store." + method + " is required");
@@ -70,5 +70,15 @@ export function createApprovedYouGileTaskService({ client, store, clock = () => 
     }
   }
 
-  return Object.freeze({ prepare, executeApproved });
+  // Trusted host only. Never pass a request-body boolean as verifyDelegation.
+  async function executeDelegated({tenantId, requesterId, executorId, approvalId, approvedFingerprint, evidence}) {
+    const tenant=nonEmpty(tenantId,"tenantId"), requester=nonEmpty(requesterId,"requesterId"), executor=nonEmpty(executorId,"executorId");
+    const id=nonEmpty(approvalId,"approvalId"), hash=nonEmpty(approvedFingerprint,"approvedFingerprint");
+    if(requester===executor || typeof verifyDelegation!=="function") throw new Error("Delegation denied");
+    const scope=Object.freeze({tenantId:tenant,requesterId:requester,executorId:executor,approvalId:id,approvedFingerprint:hash});
+    if(await verifyDelegation(scope,evidence)!==true) throw new Error("Delegation denied");
+    await store.appendAudit({tenantId:tenant,actorId:executor,eventType:"yougile.task.delegation_verified",outcome:"authorized",metadata:{requesterId:requester,approvalId:id,fingerprint:hash}});
+    return executeApproved({tenantId:tenant,actorId:requester,approvalId:id,approvedFingerprint:hash});
+  }
+  return Object.freeze({ prepare, executeApproved, executeDelegated });
 }
