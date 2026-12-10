@@ -1,10 +1,11 @@
 -- DRAFT ONLY. Do not execute until separately authorized.
 -- Connect using independently verified read-only role dumich_probe_ro,
--- Dev branch br-icy-union-bg1psn45, database neondb, port 6432, sslmode=require.
+-- Dev branch br-icy-union-bg1psn45, database neondb, pooled endpoint port 5432, sslmode=require.
 -- Client must verify connection target; server port is not proof of proxy port.
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '10s';
 SET LOCAL lock_timeout = '2s';
+SET LOCAL search_path = pg_catalog;
 DO $probe$
 BEGIN
  IF current_database() <> 'neondb' OR current_user <> 'dumich_probe_ro'
@@ -18,8 +19,9 @@ SELECT current_database(), current_user, session_user, current_setting('transact
 SELECT n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity,pg_get_userbyid(c.relowner) AS owner
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname IN ('public','dumich_contract') AND c.relkind IN ('r','p','v') ORDER BY 1,2;
-SELECT table_schema,table_name,column_name,data_type,is_nullable
-FROM information_schema.columns WHERE table_schema IN ('public','dumich_contract') ORDER BY 1,2,ordinal_position;
+SELECT n.nspname,c.relname,a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull
+FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname IN ('public','dumich_contract') AND c.relkind IN ('r','p','v','m','f') AND a.attnum>0 AND NOT a.attisdropped ORDER BY 1,2,a.attnum;
 SELECT n.nspname,c.relname,k.conname,pg_get_constraintdef(k.oid)
 FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname IN ('public','dumich_contract') ORDER BY 1,2,3;

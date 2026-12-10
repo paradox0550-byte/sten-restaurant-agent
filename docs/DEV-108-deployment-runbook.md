@@ -10,7 +10,7 @@ Runtime functions/dumrauf-api.mjs prefers DUMRAUF_DATABASE_URL, falls back to DA
 
 ## Ordered gates
 1. Review preparation workflow and CI; verify artifact source SHA, no publication. Separate authorization before dispatch.
-2. Confirm Neon project rough-cherry-52252655, branch br-icy-union-bg1psn45, database neondb, strict read-only probe role, port 6432 and sslmode=require. Stop if unavailable; no substitution without approval. Verify runtime role dumich_app_dev, effective grants, audit immutability and tenant GUC trust. Agree any remediation separately.
+2. Confirm Neon project rough-cherry-52252655, branch br-icy-union-bg1psn45, database neondb, strict read-only probe role, pooled endpoint port 5432 and sslmode=require. Stop if unavailable; no substitution without approval. Verify runtime role dumich_app_dev, effective grants, audit immutability and tenant GUC trust. Agree any remediation separately.
 3. Prepare actual deployment workflow pinned to accepted release SHA, fixed project/branch ID, protected Dev environment, no owner fallback, no automatic live tests. Verify isolated Pages destination and rollback artifact. Separate approval before deploying; inspect Neon CLI behavior and pin version.
 4. After approval deploy API only; health and authenticated /v1/me checks. No external mutations. Confirm funded OpenAI API and separately authorize conversation creation and model-selected memory.read acceptance (writes history). Record trace.
 5. Document Core actual ACL adapters, C1–C5, no legacy token. Separate schema changes if needed. YouGile project scope, durable confirmation source, atomic claim and reconciliation; mock first, real task only after explicit approval.
@@ -18,3 +18,5 @@ Runtime functions/dumrauf-api.mjs prefers DUMRAUF_DATABASE_URL, falls back to DA
 7. Record evidence, residual moderate findings, rollback plan and Dev acceptance. Production requires independent authorization.
 
 No deployment, DB, secrets, main or live operations authorized or performed.
+
+Current decision: pooled endpoint port 5432, sslmode=require. See docs/integration/neon-security/README.md. Historical release notes above superseded by RELEASE PACKAGE ACCEPTED at 6627ef204a5567f298fdad76065a8160e05ffaaf; owner fallback removed in accepted source. No SQL execution authorized.
