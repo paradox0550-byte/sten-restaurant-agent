@@ -16,3 +16,6 @@ Protected main-only YouGile workflows use service actor api-token; user-bound ap
 
 ## RC2.5 update
 CI 68: 309/309 and 1 browser passed; CI 69–71: 310/310 and 1 browser passed. Audit still 7. Trial unzipper 0.12.4 override (GHSA-2756-j7rr-9464); compatibility and audit reduction pending CI. Opt-in task delegation service requires trusted verifier bound to tenant/requester/executor/approval/fingerprint; retains original atomic claim. Mock concurrent replay test added. Not mounted in REST/MCP/workflows; production confirmation evidence, structure delegation, durable audit and live acceptance remain blocked. No external operations.
+
+## RC2.6 acceptance evidence
+CI 76 and 78: 311/311 + browser 1/1; CI 81 (20114623cba245c1ec5292a16ac4548ef3299f3f): 313/313 + browser 1/1, no failures. Audit 5 moderate, 0 high, 0 critical. CI 77 not independently identified; 79, 80, 82 pending at observation. XLSX round trip and malformed archive checks and scoped confirmation verifier tests passed in CI 81. No live acceptance: durable evidence lookup, real iiko samples, DB role/probe, document C1–C5, model and YouGile live remain gates. See RC2-dev-acceptance.md. Latest documentation commit requires CI; no new features or external operations. Status: tested code baseline passes; final HEAD acceptance pending.
