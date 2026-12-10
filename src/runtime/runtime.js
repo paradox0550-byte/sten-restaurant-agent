@@ -44,7 +44,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     return context;
   }
 
-  async function executeCalls({ tenantId, toolCalls, permissions, approvedToolCalls }) {
+  async function executeCalls({ tenantId, toolCalls, permissions, approvedToolCalls, actor = null, traceId = null }) {
     const results = [];
     const descriptions = tools.describe();
     for (const call of toolCalls) {
@@ -64,7 +64,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
           const consumed = await approvalStore.consume({ tenantId, fingerprint: approvalFingerprint(request) });
           if (!consumed) {
             results.push({ id, name: call.name, status: "error", error: { code: "TOOL_APPROVAL_REPLAYED", message: "This approval has already been consumed; request a new approval." } });
-            await audit.write({ tenantId, type: "tool.approval_replayed", at: clock(), outcome: "error", metadata: { tool: call.name, callId: id } });
+            await audit.write({ tenantId, actor, type: "tool.approval_replayed", at: clock(), outcome: "error", metadata: { tool: call.name, callId: id, trace_id: traceId } });
             continue;
           }
         }
@@ -77,12 +77,12 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
           error: { code: error.code ?? "TOOL_EXECUTION_FAILED", message: error.message },
           ...(awaitingApproval ? { approvalRequest: request } : {})
         });
-        await audit.write({ tenantId, type: awaitingApproval ? "tool.approval_required" : "tool.execution", at: clock(), outcome: status, metadata: { tool: call?.name ?? null, callId: id, code: error.code ?? "TOOL_EXECUTION_FAILED" } });
+        await audit.write({ tenantId, actor, type: awaitingApproval ? "tool.approval_required" : "tool.execution", at: clock(), outcome: status, metadata: { tool: call?.name ?? null, callId: id, code: error.code ?? "TOOL_EXECUTION_FAILED", trace_id: traceId } });
         continue;
       }
       // Keep audit failures outside the tool-execution catch: a side effect may already have happened.
       results.push({ id, name: call.name, status: "success", result });
-      await audit.write({ tenantId, type: "tool.execution", at: clock(), outcome: "success", metadata: { tool: call.name, callId: id, approved } });
+      await audit.write({ tenantId, actor, type: "tool.execution", at: clock(), outcome: "success", metadata: { tool: call.name, callId: id, approved, trace_id: traceId } });
     }
     return results;
   }
@@ -100,7 +100,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     return { status, providerId, memory: memoryContext, toolResults, response };
   }
 
-  async function runAgent({ tenantId, providerId, messages = [], permissions = [], approvedToolCalls = [], pendingToolCalls = [], memoryReads = [], maxSteps = 8 } = {}) {
+  async function runAgent({ tenantId, providerId, messages = [], permissions = [], approvedToolCalls = [], pendingToolCalls = [], memoryReads = [], maxSteps = 8, traceId = null, actor = null } = {}) {
     const tenant = requireTenantId(tenantId);
     validateRunInput({ messages, toolCalls: pendingToolCalls, memoryReads, approvedToolCalls, permissions, maxSteps });
     validateAgentToolCalls(pendingToolCalls);
@@ -110,10 +110,11 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     let totalToolCalls = 0;
     const allToolResults = [];
     let lastResponse = null;
+    await audit.write({ tenantId: tenant, actor, type: "agent.request_received", at: clock(), outcome: "started", metadata: { trace_id: traceId, provider: providerId, message_count: transcript.length, permission_count: permissions.length } });
 
     // Resume a human-approved action before asking the model to plan another step.
     if (pendingToolCalls.length) {
-      const resumed = await executeCalls({ tenantId: tenant, toolCalls: pendingToolCalls, permissions, approvedToolCalls });
+      const resumed = await executeCalls({ tenantId: tenant, toolCalls: pendingToolCalls, permissions, approvedToolCalls, actor, traceId });
       totalToolCalls += pendingToolCalls.length;
       allToolResults.push(...resumed);
       const pending = resumed.filter(item => item.status === "awaiting_approval");
@@ -130,28 +131,41 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
     }
 
     for (let step = 1; step <= maxSteps; step += 1) {
-      lastResponse = await provider.complete({ tenantId: tenant, messages: structuredClone(transcript), memory: memoryContext, availableTools: tools.describe(), step, maxSteps });
+      await audit.write({ tenantId: tenant, actor, type: "agent.model.request", at: clock(), outcome: "started", metadata: { trace_id: traceId, provider: providerId, step, max_steps: maxSteps } });
+      try {
+        lastResponse = await provider.complete({ tenantId: tenant, messages: structuredClone(transcript), memory: memoryContext, availableTools: tools.describe(), step, maxSteps });
+      } catch (error) {
+        await audit.write({ tenantId: tenant, actor, type: "agent.model.error", at: clock(), outcome: "error", metadata: { trace_id: traceId, provider: providerId, step, code: error?.code ?? "MODEL_REQUEST_FAILED", provider_http_status: error?.details?.httpStatus ?? null, provider_error_code: error?.details?.providerCode ?? null } });
+        throw error;
+      }
       const generatedCalls = lastResponse?.toolCalls ?? lastResponse?.tool_calls ?? [];
       if (!Array.isArray(generatedCalls)) throw new RuntimeError("PROVIDER_TOOL_CALLS_INVALID", "Provider toolCalls must be an array.");
       validateAgentToolCalls(generatedCalls);
+      await audit.write({ tenantId: tenant, actor, type: "agent.model.response", at: clock(), outcome: "received", metadata: { trace_id: traceId, provider: providerId, step, tool_call_count: generatedCalls.length, has_text: typeof lastResponse?.text === "string" && lastResponse.text.length > 0 } });
+      for (const call of generatedCalls) {
+        await audit.write({ tenantId: tenant, actor, type: "agent.tool_call_proposed", at: clock(), outcome: "proposed_by_model", metadata: { trace_id: traceId, provider: providerId, step, tool: call.name, call_id: call.id, argument_keys: Object.keys(call.args ?? {}) } });
+      }
       if (generatedCalls.length === 0) {
-        await audit.write({ tenantId: tenant, type: "agent.completed", at: clock(), outcome: "success", metadata: { provider: providerId, steps: step, toolCount: totalToolCalls } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.completed", at: clock(), outcome: "success", metadata: { provider: providerId, steps: step, toolCount: totalToolCalls, trace_id: traceId } });
         return { status: "completed", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
       }
       if (totalToolCalls + generatedCalls.length > 40) {
-        await audit.write({ tenantId: tenant, type: "agent.tool_call_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, limit: 40, attemptedTotal: totalToolCalls + generatedCalls.length } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.tool_call_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, limit: 40, attemptedTotal: totalToolCalls + generatedCalls.length, trace_id: traceId } });
         return { status: "max_tool_calls_reached", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
       }
       totalToolCalls += generatedCalls.length;
       transcript.push(lastResponse.message && typeof lastResponse.message === "object"
         ? structuredClone(lastResponse.message)
         : { role: "assistant", content: typeof lastResponse.text === "string" ? lastResponse.text : "" });
-      const results = await executeCalls({ tenantId: tenant, toolCalls: generatedCalls, permissions, approvedToolCalls });
+      const results = await executeCalls({ tenantId: tenant, toolCalls: generatedCalls, permissions, approvedToolCalls, actor, traceId });
       allToolResults.push(...results);
       const pending = results.filter(item => item.status === "awaiting_approval");
-      transcript.push({ role: "tool", content: JSON.stringify(results) });
+      // Preserve provider-neutral tool results and OpenAI's required tool_call_id association.
+      for (const result of results) {
+        transcript.push({ role: "tool", tool_call_id: result.id, name: result.name, content: JSON.stringify(result) });
+      }
       if (pending.length) {
-        await audit.write({ tenantId: tenant, type: "agent.paused_for_approval", at: clock(), outcome: "awaiting_approval", metadata: { provider: providerId, step, pendingCount: pending.length } });
+        await audit.write({ tenantId: tenant, actor, type: "agent.paused_for_approval", at: clock(), outcome: "awaiting_approval", metadata: { provider: providerId, step, pendingCount: pending.length, trace_id: traceId } });
         return {
           status: "awaiting_approval", providerId, steps: step, memory: memoryContext,
           toolResults: allToolResults, pendingToolCalls: generatedCalls.filter(call => pending.some(item => item.id === callId(call))),
@@ -162,7 +176,7 @@ export function createStenRuntime({ providers, tools, memory, audit, approvalSto
         return { status: "needs_attention", providerId, steps: step, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
       }
     }
-    await audit.write({ tenantId: tenant, type: "agent.step_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, maxSteps, toolCount: totalToolCalls } });
+    await audit.write({ tenantId: tenant, actor, type: "agent.step_limit_reached", at: clock(), outcome: "needs_attention", metadata: { provider: providerId, maxSteps, toolCount: totalToolCalls, trace_id: traceId } });
     return { status: "max_steps_reached", providerId, steps: maxSteps, memory: memoryContext, toolResults: allToolResults, response: lastResponse };
   }
 

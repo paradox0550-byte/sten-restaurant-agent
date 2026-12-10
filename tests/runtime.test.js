@@ -154,3 +154,51 @@ test("agent loop rejects oversized provider tool batches before execution",async
   await assert.rejects(()=>runtime.runAgent({tenantId:"tenant-a",providerId:"mock",permissions:["task.create"]}),{code:"PROVIDER_TOOL_BATCH_LIMIT"});
   assert.deepEqual(executedActions,[]);
 });
+
+test("agent memory.read tool is executed inside the model loop and returns explicit not_found with tool_call_id", async () => {
+  let turn = 0;
+  let observedToolMessage;
+  const providers = new ProviderRegistry().register("mock", {
+    async complete(request) {
+      turn += 1;
+      if (turn === 1) return {
+        message: { role: "assistant", content: null, tool_calls: [{ id: "memory-call-1", type: "function", function: { name: "memory.read", arguments: '{"namespace":"profile","key":"covers"}' } }] },
+        toolCalls: [{ id: "memory-call-1", name: "memory.read", args: { namespace: "profile", key: "covers" } }]
+      };
+      observedToolMessage = request.messages.find(message => message.role === "tool");
+      return { text: "The covers count is not available." };
+    }
+  });
+  const memory = new InMemoryTenantMemory();
+  const tools = new ToolRegistry().register({
+    name: "memory.read", approval: "not_required",
+    schema: { type: "object", required: ["namespace", "key"], additionalProperties: false, properties: { namespace: { type: "string" }, key: { type: "string" } } },
+    execute: ({ tenantId, namespace, key }) => memory.get({ tenantId, namespace, key })
+  });
+  const runtime = createStenRuntime({ providers, tools, memory, audit: new InMemoryAuditSink() });
+  const result = await runtime.runAgent({ tenantId: "tenant-a", providerId: "mock", permissions: ["memory.read"], messages: [{ role: "user", content: "How many covers?" }] });
+  assert.equal(result.status, "completed");
+  assert.equal(result.steps, 2);
+  assert.equal(result.toolResults[0].result.status, "not_found");
+  assert.equal(observedToolMessage.tool_call_id, "memory-call-1");
+  assert.match(observedToolMessage.content, /not_found/);
+});
+
+
+test("agent run emits a single trace id across model and tool lifecycle events", async () => {
+  let turn = 0;
+  const { runtime, audit } = setup(async () => {
+    turn++;
+    return turn === 1
+      ? { message: { role: "assistant", content: null, tool_calls: [{ id: "trace-memory-1", type: "function", function: { name: "finance.ratio", arguments: '{"numerator":1,"denominator":2}' } }] }, toolCalls: [{ id: "trace-memory-1", name: "finance.ratio", args: { numerator: 1, denominator: 2 } }] }
+      : { text: "Done." };
+  });
+  const result = await runtime.runAgent({ tenantId: "tenant-trace", providerId: "mock", permissions: ["finance.ratio"], traceId: "trace-test-001", actor: "actor-1", messages: [{ role: "user", content: "Calculate." }] });
+  assert.equal(result.status, "completed");
+  const events = audit.list({ tenantId: "tenant-trace" });
+  const lifecycle = events.filter(event => event.metadata?.trace_id === "trace-test-001");
+  for (const type of ["agent.request_received", "agent.model.request", "agent.model.response", "agent.tool_call_proposed", "tool.execution", "agent.completed"]) {
+    assert.ok(lifecycle.some(event => event.type === type), "missing " + type);
+  }
+  assert.ok(lifecycle.every(event => event.actor === "actor-1"));
+});

@@ -2,10 +2,8 @@ import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { createDumraufApiHandler } from "../src/api/handler.js";
 
-// A dedicated least-privilege app connection takes precedence over Neon's
-// auto-injected owner DATABASE_URL. Keep DATABASE_URL as a compatibility
-// fallback until the dev runtime secret is configured.
-const databaseUrl = process.env.DUMRAUF_DATABASE_URL || process.env.DATABASE_URL;
+// Dedicated application connection only. Never fall back to the injected owner URL.
+const databaseUrl = process.env.DUMRAUF_DATABASE_URL;
 const pool = databaseUrl
   ? new Pool({ connectionString: databaseUrl, max: 5 })
   : null;

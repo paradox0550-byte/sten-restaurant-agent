@@ -25,7 +25,9 @@ const required = (v, name) => {
  * YouGile server adapter. The API key and approval secret are injected by the
  * trusted deployment host; neither is accepted from request bodies or model output.
  */
-export async function handleYouGileRequest({ request, path, url, tenantId, env, pool, clock }) {
+export async function handleYouGileRequest({ request, path, url, tenantId, actorId, env, pool, clock }) {
+  if (typeof actorId !== "string" || !actorId.trim()) return json({ error: "actor_required" }, 403);
+  if (!env.DUMRAUF_TENANT_ID || tenantId !== env.DUMRAUF_TENANT_ID) return json({error:"yougile_tenant_not_configured"},403);
   if (!env.YOUGILE_API_KEY) return json({ error: "yougile_not_configured" }, 503);
   if (!pool) return json({ error: "database_not_configured" }, 503);
   const client = createYouGileClient({ apiKey: env.YOUGILE_API_KEY });
@@ -49,7 +51,7 @@ export async function handleYouGileRequest({ request, path, url, tenantId, env, 
       const body = await bodyOf(request);
       const prepared = await service.prepare({
         tenantId,
-        actorId: "api-token",
+        actorId,
         title: required(body.title, "title"),
         description: body.description,
         destination: {
@@ -71,7 +73,7 @@ export async function handleYouGileRequest({ request, path, url, tenantId, env, 
       const body = await bodyOf(request);
       const structureService = createApprovedYouGileStructureService({ client, store, clock: () => new Date(clock()) });
       const applied = await structureService.executeApproved({
-        tenantId, actorId: "api-token",
+        tenantId, actorId,
         approvalId: required(body.approvalId, "approvalId"),
         fingerprint: required(body.fingerprint, "fingerprint")
       });
@@ -86,7 +88,7 @@ export async function handleYouGileRequest({ request, path, url, tenantId, env, 
       const body = await bodyOf(request);
       const result = await service.executeApproved({
         tenantId,
-        actorId: "api-token",
+        actorId,
         approvalId: required(body.approvalId, "approvalId"),
         approvedFingerprint: required(body.fingerprint, "fingerprint")
       });

@@ -1,0 +1,8 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createPostgresDocumentRepository} from "../src/core/security/postgres-document-repository.js";
+import {handleDocumentRequest} from "../src/api/document-handler.js";
+const actor={id:"u",tenantId:"t",role:"manager"},id="00000000-0000-0000-0000-000000000001";
+const row={id,tenantId:"t",objectId:"o",title:"Report",classification:"internal",clearance:"internal",personalData:false,grants:[{tenantId:"t",scope:"document",objectId:"o",documentId:id,principalType:"user",principalId:"u",permission:"document.read",classificationMax:"internal",createdAt:"2020-01-01",expiresAt:null,revokedAt:null}]};
+test("repository denies foreign tenant, missing grant, personal data and insufficient clearance",async()=>{for(const patch of [{tenantId:"other"},{grants:[]},{personalData:true},{clearance:"public"},{}]){const repo=createPostgresDocumentRepository({actor,pool:{query:async(sql,args)=>{assert.deepEqual(args,["t","u","manager","document.read",id]);return {rows:[{...row,...patch}]};}}});assert.equal(Boolean(await repo.read(id)),Object.keys(patch).length===0);}});
+test("document response requires audit success",async()=>{const args={request:{method:"GET"},path:"/v1/documents/"+id,actor,pool:{query:async()=>({rows:[row]})},clock:()=>new Date().toISOString(),json:(body,status=200)=>({body,status})};await assert.rejects(handleDocumentRequest({...args,audit:{write:async()=>{throw Error("audit unavailable");}}}));const events=[];const r=await handleDocumentRequest({...args,audit:{write:async e=>events.push(e)}});assert.equal(r.status,200);assert.equal(events[0].metadata.document_id,id);assert.equal(r.body.document.title,"Report");assert.equal(r.body.document.grants,undefined);});

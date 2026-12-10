@@ -24,6 +24,7 @@ export function createTenantScopedPool({ pool, getTenantId } = {}) {
 
       const client = await pool.connect();
       let inTransaction = false;
+      let releaseError;
       try {
         await client.query("BEGIN");
         inTransaction = true;
@@ -34,11 +35,13 @@ export function createTenantScopedPool({ pool, getTenantId } = {}) {
         return result;
       } catch (error) {
         if (inTransaction) {
-          try { await client.query("ROLLBACK"); } catch {}
+          try { await client.query("ROLLBACK"); } catch (rollbackError) {
+            releaseError = rollbackError;
+          }
         }
         throw error;
       } finally {
-        client.release();
+        client.release(releaseError);
       }
     }
   });
