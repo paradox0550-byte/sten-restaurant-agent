@@ -1,4 +1,4 @@
-import {readFinanceFile, financeContext} from "./frontend/finance-input.js";
+import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
 import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
@@ -58,7 +58,7 @@ let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
 function clearPrivateState() {
- financeResults = {}; financeContexts = {};
+ financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
@@ -337,6 +337,10 @@ function alexPage() {
 
 let financeResults = {};
 let financeContexts = {};
+let financeDrafts = {}, iikoReport = null;
+function restoreFinanceDrafts(){for(const form of document.querySelectorAll('form[data-finance]')){const draft=financeDrafts[form.dataset.finance]||{};for(const el of form.elements){if(!el.name||el.type==='file'||!Object.hasOwn(draft,el.name))continue;if(el.type==='checkbox')el.checked=draft[el.name]===true;else el.value=draft[el.name];}}}
+function saveFinanceDraft(form){financeDrafts[form.dataset.finance]=Object.fromEntries(Array.from(form.elements).filter(el=>el.name&&el.type!=='file'&&el.type!=='submit').map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));}
+function mappingForm(report){if(report.profile.id!=='pnl_expenses'||report.status!=='normalized')return '';const articles=[...new Set(report.detailRows.map(r=>String(r.dimensions.article)))];if(articles.length>500)return '<p>Слишком много статей для ручного маппинга.</p>';return `<form class="memory-form" data-finance="mapping"><h3>Перенос факта в P&L</h3><p>Используется контекст из формы P&L. Подтвердите периметр, валюту, НДС и отсутствие повторного учёта.</p>${articles.map((a,i)=>`<label>${escapeHtml(a)}<select name="map_${i}" required><option value="">Выберите</option><option value="skip">Исключить</option>${financeCategories.map(k=>`<option value="${k}">${escapeHtml(financeLabels[k]||k)}</option>`).join('')}</select></label>`).join('')}<label>Знаки<select name="signMode" required><option value="">Выберите</option><option value="preserve">Расходы отрицательные</option><option value="expense_positive">Расходы положительные</option></select></label><label><input type="checkbox" name="confirm" required> Подтверждаю замену всех сумм P&L выбранным фактом</label><button class="outline-button">Перенести в таблицу</button></form>`;}
 const financeCategories = ["revenue","discounts_refunds","cogs","food_revenue","food_cogs","labor","overtime","opex","depreciation","interest","tax"];
 const financeTable = () => `<table class="finance-table"><thead><tr><th>Статья</th><th>Сумма</th></tr></thead><tbody>${financeCategories.map(k=>`<tr><td>${escapeHtml(financeLabels[k]||k)}</td><td><input aria-label="${k}" name="amount_${k}" type="number" step="any" placeholder="Нет данных"></td></tr>`).join("")}</tbody></table>`;
 const financeShare = kind => `<button type="button" class="outline-button" data-finance-share="${kind}">Подготовить сообщение ALEX</button>`;
@@ -346,7 +350,7 @@ const financeNumber = v => Number.isFinite(v) ? v.toLocaleString("ru-RU",{maximu
 function financePage() {
  return `<main class="workspace"><h1>Финансы</h1><p>Локальные расчёты · данные не отправляются на сервер. Передача сводки ALEX только после отправки сообщения.</p>
  <section class="card memory-card"><h2>P&L и KPI</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Налоговая база<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label>${financeTable()}<label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
- <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель CSV<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}</section>
+ <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель CSV<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}${iikoReport?mappingForm(iikoReport):""}${financeResults.mapping||""}</section>
  <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label>Начало проекта<input name="start" type="month" required></label><label>Месяцев прогноза<input name="months" type="number" min="1" max="120" required></label>${[["revenue","Выручка в месяц"],["capex","Начальные инвестиции"],["foodCost","Себестоимость %"],["payroll","ФОТ %"],["undistributed","Операционные расходы %"],["fixed","Постоянные расходы %"],["discountRate","Дисконтирование %"],["profitTaxRate","Налог на прибыль %"],["vatRate","НДС %"]].map(([k,label])=>`<label>${label}<input name="${k}" type="number" min="0" step="any" required ${["foodCost","payroll","undistributed","fixed","profitTaxRate","vatRate"].includes(k)?`max="100"`:""}></label>`).join("")}<p>Ставки вводятся в процентах. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
 }
 const financeDetails = v => `<details class="memory-result"><summary>Диагностика</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto">${escapeHtml(JSON.stringify(v,null,2))}</pre></details>`;
@@ -354,7 +358,10 @@ function financeRows(raw) { const rows=JSON.parse(raw); if(!Array.isArray(rows)|
 async function handleFinance(form) {
  const kind=form.dataset.finance, data=new FormData(form), epoch=sessionEpoch;
  let html;
+ saveFinanceDraft(form);
  delete financeContexts[kind];
+ if(kind==='iiko'){iikoReport=null;delete financeDrafts.mapping;delete financeResults.mapping;}
+ if(kind==='mapping'){try{if(!iikoReport||!data.has('confirm'))throw Error('Подтвердите перенос');const draft=financeDrafts.pnl||{};const context=Object.fromEntries(['scope','period','currency','taxBasis'].map(k=>[k,String(draft[k]||'').trim()]));context.currency=context.currency.toUpperCase();const articles=[...new Set(iikoReport.detailRows.map(r=>String(r.dimensions.article)))];const mapping=Object.fromEntries(articles.map((a,i)=>[a,data.get('map_'+i)]));const sums=mapIikoActual(iikoReport,mapping,context,data.get('signMode'));financeDrafts.pnl={...draft,...context,confirm:false,...Object.fromEntries(financeCategories.map(k=>['amount_'+k,Object.hasOwn(sums,k)?String(sums[k]):'']))};delete financeResults.pnl;delete financeContexts.pnl;financeResults.mapping='<p role="status">Суммы перенесены. Проверьте таблицу и рассчитайте P&L.</p>';}catch(e){financeResults.mapping=`<p role="alert">${escapeHtml(e.message)}</p>`;}render();return;}
  try {
  if(kind==="pnl") {
  const {normalizeFinanceDataset}=await import("./src/finance/normalize.js");
@@ -370,6 +377,7 @@ async function handleFinance(form) {
  const {normalizeIikoOlapExport}=await import("./src/finance/iiko-olap-profiles.js");
  const file=data.get("file");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");
  const r=normalizeIikoOlapExport({profileId:data.get("profile"),rows:await readFinanceFile(file,{delimiter:data.get("delimiter"),sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS}),source:{fileName:file.name}});
+ if(epoch!==sessionEpoch)return;iikoReport=r;
  html=`<p>${escapeHtml(r.status)} · Детальных: ${r.summary.detailRows} · Итоговых: ${r.summary.totalOrSummaryRows} · Отклонено: ${r.summary.rejectedRows}</p>`+financeDetails({mapping:r.mapping,missing:r.missingRequiredColumns,warnings:r.warnings.slice(0,100),rejected:r.rejected.slice(0,100),preview:r.detailRows.slice(0,20)});
  } else if(kind==="investment") {
  const {calculateInvestmentModel}=await import("./src/finance/investment-model.js");
@@ -464,6 +472,8 @@ document.addEventListener("click", event => {
    });
  }
 });
+document.addEventListener("input", event=>{const form=event.target.form;if(form?.dataset.finance){saveFinanceDraft(form);if(form.dataset.finance==="pnl"||form.dataset.finance==="investment"){delete financeContexts[form.dataset.finance];delete financeResults[form.dataset.finance];form.parentElement.querySelectorAll("[data-finance-share]").forEach(b=>b.disabled=true);}}});
+document.addEventListener("change",event=>{const form=event.target.form;if(form?.dataset.finance)saveFinanceDraft(form);});
 document.addEventListener("submit", async event => {
  if (event.target.dataset.finance) { event.preventDefault(); await handleFinance(event.target); return; }
  if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
