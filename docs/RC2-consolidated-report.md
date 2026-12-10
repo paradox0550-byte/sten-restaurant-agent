@@ -22,3 +22,8 @@ CI 76 and 78: 311/311 + browser 1/1; CI 81 (20114623cba245c1ec5292a16ac4548ef329
 
 ## Final RC2.6 test acceptance
 TEST ACCEPTED for fb646493eaae25ee102dc13f75f9e98d13fb3e6e only. CI 83 (48544205951), job 149143888020: 313/313, browser 1/1, 5 moderate, 0 high/critical. Live acceptance remains pending. CI 77 not independently identified. No deployment authorized.
+
+## DUMICH AI 1.0.8 — RELEASE PACKAGE ACCEPTED (2026-12-10)
+
+Accepted source SHA: `6627ef204a5567f298fdad76065a8160e05ffaaf`.
+Integration CI #91: https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48547408671 ; job 149155105761, SUCCESS. 314/314 tests, zero failures, browser E2E 1/1 (2.3s), all five release validators passed. Dedicated connection regression passed. Dependency and browser audits: five moderate, zero high and critical. Secret pattern scan: 496 tracked text files, 82434 added history lines, no high-confidence credential patterns detected. This is package/test acceptance only, not live security or deployment acceptance. Deployment interlock remains closed; strict read-only probe, runtime role, Dev target and live integrations remain pending. No deployment, SQL, database, Production, main, secrets or live external operations performed. This documentation-only commit is not the accepted source SHA and requires its own CI.
