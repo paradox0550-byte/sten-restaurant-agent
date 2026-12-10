@@ -7,13 +7,13 @@ import {createTaskApprovalService} from "../integrations/yougile/task-approval-s
 // Explicitly synthetic fixture only. Never mount in the deployed API.
 export function createUnifiedTestHandler({authenticate,provider,clock=()=>new Date().toISOString()}){
  const sink=new InMemoryAuditSink(),tasks=new Map();
- const audit=async e=>sink.write({tenantId:e.tenantId??"unauthenticated",actor:e.actorId,type:e.event,at:clock(),metadata:{id:e.id,documentId:e.documentId,trace_id:e.traceId,status:e.status}});
+ const audit=async e=>sink.write({tenantId:e.tenantId??"unauthenticated",actor:e.actorId,type:e.event,at:clock(),metadata:Object.fromEntries(Object.entries({id:e.id,documentId:e.documentId,trace_id:e.traceId,status:e.status}).filter(([,v])=>v!==undefined))});
  const allowed=(a,s)=>a.role==="manager"&&s==="fixture-restaurant";
  const destination={projectId:"fixture-project",boardId:"fixture-board",columnId:"fixture-column"};
  const approvalService=createTaskApprovalService({client:{async createTask(task){const id=randomUUID();tasks.set(id,{id,status:"open",task});return {id};}},authorize:async(a,d)=>allowed(a,"fixture-restaurant")&&Object.keys(destination).every(k=>d[k]===destination[k]),audit});
  const center=createDecisionCenter({authorize:allowed,approvalService,audit,readTask:async(a,id)=>tasks.get(id)});
  const runtime=createStenRuntime({providers:new ProviderRegistry().register("fixture",provider),tools:new ToolRegistry(),memory:new InMemoryTenantMemory(),audit:sink,clock});
- const gateway=createDocumentContextGateway({verifyJwt:authenticate,membership:async a=>({tenantId:a.tenantId,status:"active",permissions:a.role==="manager"?["document.read"]:[],clearance:"internal"}),document:async(t,id)=>id==="fixture-report"?{id,tenantId:t,objectId:"fixture-restaurant",classification:"internal",personalData:false,blocks:[{source:"page:1",text:"Synthetic inventory report: verify waste logs."}]}:null,objectMember:allowed,grant:async()=>true,audit});
+ const gateway=createDocumentContextGateway({verifyJwt:authenticate,membership:async a=>({tenantId:a.tenantId,status:"active",permissions:a.role==="manager"?["document.read"]:[],clearance:"internal"}),document:async(t,id)=>id==="fixture-report"?{id,tenantId:t,objectId:"fixture-restaurant",classification:"internal",personalData:false,blocks:[{source:"page:1",text:"Synthetic inventory report: verify waste logs."}]}:null,objectMember:async(a,s)=>allowed(a,s),grant:async()=>true,audit});
  const context={scope:"fixture-restaurant",period:"2026-12",currency:"RUB",taxBasis:"net"};
  const pnl=calculateRestaurantPnl({...context,lines:[{id:"fixture-sales",category:"food_revenue",amount:100},{id:"fixture-cost",category:"food_cogs",amount:-32}]});
  const actual={...context,metric:"foodCostPercent",unit:"percent",status:pnl.metrics.foodCostPercent.status,value:pnl.metrics.foodCostPercent.value,sourceId:"fixture-pnl"};
@@ -28,6 +28,7 @@ export function createUnifiedTestHandler({authenticate,provider,clock=()=>new Da
  try{
  const path=new URL(request.url).pathname;
  if(request.method==="GET"&&path==="/__local/unified/fact")return json({mode:"synthetic",actual,target,finding:detectDeviation(actual,target)});
+ if(request.method==="GET"&&path==="/__local/unified/audit")return json({events:sink.list({tenantId:actor.tenantId})});
  if(request.method!=="POST")return json({error:"not_found"},404);
  const raw=await request.text();if(Buffer.byteLength(raw)>16000)return json({error:"too_large"},413);
  const b=JSON.parse(raw);if(!b||typeof b!=="object"||Array.isArray(b))return json({error:"invalid"},400);
@@ -41,6 +42,7 @@ export function createUnifiedTestHandler({authenticate,provider,clock=()=>new Da
  return json({mode:"synthetic",decision,traceId});
  }
  if(path==="/__local/unified/execute")return json({decision:await center.execute(actor,b.id,{confirmed:b.confirmed,fingerprint:b.fingerprint}),traceId});
+ if(path==="/__local/unified/advance"){const d=await center.refresh(actor,b.id);const task=tasks.get(d.taskId);if(!task||!["in_progress","done"].includes(b.status)||!(task.status==="open"&&b.status==="in_progress"||task.status==="in_progress"&&b.status==="done"))return json({error:"invalid_transition"},409);await audit({event:"fixture.task.transition",tenantId:actor.tenantId,actorId:actor.id,id:d.id,status:b.status,traceId});task.status=b.status;return json({decision:await center.refresh(actor,b.id),traceId});}
  if(path==="/__local/unified/refresh")return json({decision:await center.refresh(actor,b.id),traceId});
  return json({error:"not_found"},404);
  }catch{return json({error:"request_rejected",traceId},400);}
