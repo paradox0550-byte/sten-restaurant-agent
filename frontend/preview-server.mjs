@@ -1,3 +1,4 @@
+import { createUnifiedTestHandler } from "../src/api/unified-test-handler.js";
 import { parseIsolated } from "../src/spreadsheets/document-isolated.js";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -14,10 +15,18 @@ const mime = {
   ".svg": "image/svg+xml"
 };
 
+const unified=createUnifiedTestHandler({authenticate:async token=>token==="fixture-manager"?{id:"fixture-user",tenantId:"fixture-tenant",role:"manager",aud:"dumich-core"}:null,provider:{complete:async()=>({text:"Mock ALEX: review waste logs and verify food cost next period."})}});
 let parsing=false;
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://localhost");
+    if(url.pathname.startsWith("/__local/unified/")){
+      const origin="http://127.0.0.1:"+port;
+      if(req.headers.host!=="127.0.0.1:"+port||req.headers["x-local-preview"]!=="1"||(req.method==="POST"&&req.headers.origin!==origin)){res.writeHead(403).end();return;}
+      const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>16000){res.writeHead(413).end();return;}chunks.push(chunk);}
+      const response=await unified(new Request(origin+url.pathname,{method:req.method,headers:{authorization:req.headers.authorization??""},...(req.method==="POST"?{body:Buffer.concat(chunks)}:{})}));
+      res.writeHead(response.status,Object.fromEntries(response.headers)).end(await response.text());return;
+    }
     if(url.pathname==="/__local/document-preview"){
       const origin="http://127.0.0.1:"+port;
       if(req.method!=="POST"||req.headers.host!=="127.0.0.1:"+port||req.headers.origin!==origin||req.headers["content-type"]!=="application/octet-stream"||req.headers["x-local-preview"]!=="1"){res.writeHead(403).end();return;}
