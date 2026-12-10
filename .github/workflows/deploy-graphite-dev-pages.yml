@@ -66,9 +66,9 @@ jobs:
           for attempt in $(seq 1 12); do
             if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$EXPECTED_SHA" -o /tmp/dumich-version.json && \
                curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/?v=$EXPECTED_SHA" -o /tmp/dumich-index.html && \
-               jq -e --arg sha "$EXPECTED_SHA" '.sha == $sha and .neonAuthBaseUrl == "https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth" and .apiBaseUrl == "https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/dumich-version.json && \
+               jq -e --arg sha "$EXPECTED_SHA" '.sha == $sha and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/dumich-version.json && \
                grep -Fq "name=\"dumich-build\" content=\"$EXPECTED_SHA\"" /tmp/dumich-index.html && \
-               grep -Fq 'https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' /tmp/dumich-index.html; then
+               grep -Fq 'https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' /tmp/dumich-index.html; then
               exit 0
             fi
             sleep 15
