@@ -58,7 +58,7 @@ let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
 function clearPrivateState() {
- financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null;
+ financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
@@ -390,6 +390,16 @@ async function handleFinance(form) {
  if(epoch===sessionEpoch){financeResults[kind]=html;if(activePath==="/finance")render();}
 }
 
+
+let localDocument=null, documentError="", documentGeneration=0;
+function documentsPage(){
+ return `<main class="workspace"><h1>Документы · локальный просмотр</h1><p>Серверный каталог и ACL пока не подключены. Файл обрабатывается в браузере, не загружается в хранилище.</p><section class="card memory-card"><form class="memory-form" data-document="preview"><label>Файл<input type="file" name="file" accept=".xlsx,.docx,.pdf" required></label><label>Классификация<select name="classification" required><option value="">Выберите</option><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select></label><label>Лист XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Просмотреть</button></form><p role="status">${escapeHtml(documentError)}</p>${localDocument?`<h3>${escapeHtml(localDocument.name)}</h3><p>${escapeHtml(localDocument.classification)} · ${localDocument.rows.length} строк</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto">${escapeHtml(JSON.stringify(localDocument.rows.slice(0,20),null,2))}</pre><button type="button" class="outline-button" data-document-clear>Очистить</button>`:""}<p>Передача содержимого документов ALEX заблокирована до серверной проверки ACL. DOCX и PDF: извлечение текста пока недоступно.</p></section></main>`;
+}
+async function previewDocument(form){
+ const epoch=sessionEpoch, generation=++documentGeneration, data=new FormData(form);localDocument=null;documentError="";
+ try{const file=data.get("file"), classification=data.get("classification");if(!["public","internal","confidential","restricted"].includes(classification))throw Error("Укажите классификацию");if(!file||! /\\.xlsx$/i.test(file.name))throw Error("Извлечение DOCX/PDF ещё не подключено");const rows=await readFinanceFile(file,{sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS});if(epoch!==sessionEpoch||generation!==documentGeneration)return;localDocument={name:file.name,classification,rows};}catch(e){if(epoch!==sessionEpoch||generation!==documentGeneration)return;documentError=e.message;}if(activePath==="/knowledge")render();
+}
+
 function placeholderPage(item) {
  return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
 }
@@ -420,7 +430,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/finance" ? financePage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
@@ -434,6 +444,7 @@ function navigate(path) {
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
+ if(event.target.closest("[data-document-clear]")){documentGeneration++;localDocument=null;documentError="";render();return;}
  const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=draft;navigate("/alex");return;}
  const authModeButton = event.target.closest("[data-auth-mode]");
  if (authModeButton) {
@@ -476,6 +487,7 @@ document.addEventListener("click", event => {
 document.addEventListener("input", event=>{const form=event.target.form;if(form?.dataset.finance){saveFinanceDraft(form);if(form.dataset.finance==="pnl"||form.dataset.finance==="investment"){delete financeContexts[form.dataset.finance];delete financeResults[form.dataset.finance];form.parentElement.querySelectorAll("[data-finance-share]").forEach(b=>b.disabled=true);}}});
 document.addEventListener("change",event=>{const form=event.target.form;if(form?.dataset.finance)saveFinanceDraft(form);});
 document.addEventListener("submit", async event => {
+ if(event.target.dataset.document==="preview"){event.preventDefault();await previewDocument(event.target);return;}
  if (event.target.dataset.finance) { event.preventDefault(); await handleFinance(event.target); return; }
  if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
  if (event.target.id === "memory-form") {
