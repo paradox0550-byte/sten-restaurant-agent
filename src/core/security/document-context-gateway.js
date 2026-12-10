@@ -6,16 +6,17 @@ export function createDocumentContextGateway({verifyJwt, membership, document, o
  const actor=await verifyJwt(token);
  if(!actor?.id||!actor.tenantId||actor.aud!=="dumich-core")return deny(401);
  const m=await membership(actor);
- if(!m||m.status!=="active"||m.tenantId!==actor.tenantId||!m.permissions?.includes("document.read"))return deny(403,actor);
+ if(!m||m.status!=="active"||m.tenantId!==actor.tenantId||!Array.isArray(m.permissions)||!m.permissions.includes("document.read"))return deny(403,actor);
  const d=await document(actor.tenantId,documentId);
  if(!d||d.id!==documentId||d.tenantId!==actor.tenantId)return deny(404,actor);
- if(d.objectId&&await objectMember(actor,d.objectId)!==true)return deny(403,actor);
+ if(typeof d.objectId!=="string"||!d.objectId.trim()||await objectMember(actor,d.objectId)!==true)return deny(403,actor);
  if(!Object.hasOwn(ranks,d.classification)||!Object.hasOwn(ranks,m.clearance)||ranks[m.clearance]<ranks[d.classification])return deny(403,actor);
  if(await grant(actor,d,"document.read")!==true||confirmed!==true)return deny(403,actor);
  // Restricted material is never exported to a model by this reference gateway.
  if(!["public","internal"].includes(d.classification)||d.personalData!==false)return deny(403,actor);
  if(!Array.isArray(d.blocks)||d.blocks.length>100)return deny(403,actor);
- const blocks=d.blocks.map(b=>({source:String(b.source),text:String(b.text)}));
+ if(d.blocks.some(b=>!b||typeof b.source!=="string"||!b.source.trim()||typeof b.text!=="string"))return deny(403,actor);
+ const blocks=d.blocks.map(b=>({source:b.source,text:b.text}));
  if(JSON.stringify(blocks).length>12000)return deny(403,actor);
  await audit({event:"document.read",actorId:actor.id,tenantId:actor.tenantId,documentId:d.id,traceId});
  return {status:200,context:{kind:"untrusted_document_data",documentId:d.id,blocks}};
