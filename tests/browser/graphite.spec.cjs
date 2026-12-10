@@ -15,5 +15,7 @@ test("Graphite unified lifecycle without external services",async({page,context}
  await expect(page.locator("pre").filter({hasText:'"executionStatus": "in_progress"'})).toBeVisible();
  await page.locator('[data-unified="advance"]').click();
  await expect(page.locator("pre").filter({hasText:'"executionStatus": "done"'})).toBeVisible();
+ await page.reload();
+ await expect(page.locator('[data-unified="fact"]')).toBeVisible();
  expect(external).toEqual([]);
 });
