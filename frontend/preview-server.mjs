@@ -52,7 +52,8 @@ createServer(async (req, res) => {
     }
     const info = await stat(file);
     if (!info.isFile()) throw new Error("Not a file");
-    const body = await readFile(file);
+    let body = await readFile(file);
+    if(pathname==="/frontend/index.html"&&url.searchParams.get("fixture")==="1"){body=Buffer.from(body.toString("utf8").replace(/<link[^>]+https:\/\/fonts\.[^>]+>\s*/g,""));}
     res.writeHead(200, {
       "Content-Type": mime[extname(file)] || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
