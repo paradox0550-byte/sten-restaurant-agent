@@ -58,6 +58,7 @@ let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
 function clearPrivateState() {
+ taskDraft=null; taskStatus="";
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
@@ -400,6 +401,8 @@ async function previewDocument(form){
  try{const file=data.get("file"), classification=data.get("classification");if(!["public","internal","confidential","restricted"].includes(classification))throw Error("Укажите классификацию");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");let rows,parsed;if(/\\.xlsx$/i.test(file.name)){rows=await readFinanceFile(file,{sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS});}else{if(location.hostname!=="127.0.0.1"||! /\\.(docx|pdf)$/i.test(file.name))throw Error("DOCX/PDF доступны только в локальном preview");const response=await fetch("/__local/document-preview?format="+file.name.split(".").pop().toLowerCase(),{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Local-Preview":"1"},body:file});if(!response.ok)throw Error("Ошибка извлечения");parsed=await response.json();}if(epoch!==sessionEpoch||generation!==documentGeneration)return;localDocument={name:file.name,classification,rows,parsed};}catch(e){if(epoch!==sessionEpoch||generation!==documentGeneration)return;documentError=e.message;}if(activePath==="/knowledge")render();
 }
 
+let taskDraft=null,taskStatus="";
+function tasksPage(){return `<main class="workspace"><h1>Задачи · тестовый режим</h1><p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
 function placeholderPage(item) {
  return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
 }
@@ -430,7 +433,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
@@ -444,6 +447,8 @@ function navigate(path) {
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
+ if(event.target.closest("[data-task-confirm]")&&taskDraft){taskStatus="Локально подтверждено. В YouGile ничего не отправлено.";render();return;}
+ if(event.target.closest("[data-task-alex]")&&taskDraft&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Предложи корректирующее мероприятие и текст задачи. Не выполняй внешних действий. Черновик: "+JSON.stringify(taskDraft);navigate("/alex");return;}
  if(event.target.closest("[data-document-clear]")){documentGeneration++;localDocument=null;documentError="";render();return;}
  const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=draft;navigate("/alex");return;}
  const authModeButton = event.target.closest("[data-auth-mode]");
@@ -487,6 +492,7 @@ document.addEventListener("click", event => {
 document.addEventListener("input", event=>{const form=event.target.form;if(form?.dataset.finance){saveFinanceDraft(form);if(form.dataset.finance==="pnl"||form.dataset.finance==="investment"){delete financeContexts[form.dataset.finance];delete financeResults[form.dataset.finance];form.parentElement.querySelectorAll("[data-finance-share]").forEach(b=>b.disabled=true);}}});
 document.addEventListener("change",event=>{const form=event.target.form;if(form?.dataset.finance)saveFinanceDraft(form);});
 document.addEventListener("submit", async event => {
+ if(event.target.dataset.task==="prepare"){event.preventDefault();const d=new FormData(event.target);taskDraft=Object.fromEntries(["title","description","project","board","column"].map(k=>[k,String(d.get(k)||"").trim()]));taskStatus="Ожидает локального подтверждения";render();return;}
  if(event.target.dataset.document==="preview"){event.preventDefault();await previewDocument(event.target);return;}
  if (event.target.dataset.finance) { event.preventDefault(); await handleFinance(event.target); return; }
  if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
