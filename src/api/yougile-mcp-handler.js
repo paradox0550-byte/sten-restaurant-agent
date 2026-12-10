@@ -41,7 +41,9 @@ async function readBody(request) {
   if (Buffer.byteLength(raw, "utf8") > 100_000) throw Object.assign(new Error("Request too large"), { status: 413 });
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON-RPC body"), { status: 400 }); }
 }
-export async function handleYouGileMcp({ request, tenantId, env, pool, clock, fetchImpl = globalThis.fetch }) {
+export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, clock, fetchImpl = globalThis.fetch }) {
+  if (typeof actorId !== "string" || !actorId.trim()) return json({error:"actor_required"},403);
+  if (!env.DUMRAUF_TENANT_ID || tenantId !== env.DUMRAUF_TENANT_ID) return json({error:"yougile_tenant_not_configured"},403);
   if (request.method === "GET") return json({ error: "method_not_allowed", message: "Use Streamable HTTP POST for MCP requests." }, 405);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!env.YOUGILE_API_KEY) return json({ error: "yougile_not_configured" }, 503);
@@ -79,14 +81,14 @@ export async function handleYouGileMcp({ request, tenantId, env, pool, clock, fe
     else if (name === "yougile_prepare_structure") {
       const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });
       const service = createApprovedYouGileStructureService({ client, store, clock: () => new Date(clock()) });
-      value = await service.prepare({ tenantId, actorId: "api-token", operations: args.operations });
+      value = await service.prepare({ tenantId, actorId, operations: args.operations });
       value.nextStep = "Покажи полный план без изменений. После явного согласия пользователя запусти защищённый workflow approve-yougile-structure.yml. До этого ничего не создаётся и не меняется.";
     }
     else if (name === "yougile_prepare_task") {
       const store = createYouGilePostgresStore({ pool, clock: () => new Date(clock()) });
       const service = createApprovedYouGileTaskService({ client, store, clock: () => new Date(clock()) });
       value = { ...(await service.prepare({
-        tenantId, actorId: "api-token",
+        tenantId, actorId,
         title: args.title, description: args.description,
         destination: { projectId: args.projectId, boardId: args.boardId, columnId: args.columnId },
         assigned: args.assigned, deadline: args.deadline
