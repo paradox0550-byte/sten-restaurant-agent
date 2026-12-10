@@ -18,7 +18,9 @@ test("synthetic API from finance fact through authorized document to mock task",
  assert.equal((await (await call("refresh",req)).json()).decision.executionStatus,"open");
  assert.equal((await call("advance",{id:req.id,status:"done",confirmed:true})).status,409);
  assert.equal((await call("advance",{id:req.id,status:"in_progress",confirmed:true},"b")).status,400);
- assert.equal((await (await call("advance",{id:req.id,status:"in_progress",confirmed:true})).json()).decision.executionStatus,"in_progress");
+ const concurrent=await Promise.all([call("advance",{id:req.id,status:"in_progress",confirmed:true}),call("advance",{id:req.id,status:"in_progress",confirmed:true})]);
+ assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,409]);
+ assert.equal((await concurrent.find(r=>r.status===200).json()).decision.executionStatus,"in_progress");
  assert.equal((await (await call("advance",{id:req.id,status:"done",confirmed:true})).json()).decision.executionStatus,"done");
  const events=(await (await call("audit")).json()).events;
  assert.ok(events.some(e=>e.type==="document.access_denied"));
