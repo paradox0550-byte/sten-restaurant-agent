@@ -53,6 +53,14 @@ let conversationsLoading = false;
 let memoryResult = null;
 let memoryError = "";
 let memoryBusy = false;
+let chatBusy = false;
+let chatDraft = "";
+let sessionEpoch = 0;
+function clearPrivateState() {
+ sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
+ conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
+ conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
+}
 
 function withTimeout(promise, milliseconds, message) {
   return Promise.race([
@@ -100,11 +108,11 @@ async function apiRequest(path, options = {}) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401) {
-      authSession = null;
+      clearPrivateState();
       authReady = true;
       render();
     }
-    throw new Error(payload.message || payload.error || `API error ${response.status}`);
+    throw new Error((payload.message || payload.error || `API error ${response.status}`) + (payload.trace_id ? ` · trace_id ${payload.trace_id}` : ""));
   }
   return payload;
 }
@@ -120,11 +128,13 @@ async function restoreSession() {
   try {
     const restored = await withTimeout((async () => {
       const result = await authClient.getSession();
-      const session = result?.data?.session || result?.data || null;
+      if (result?.error) throw new Error(result.error.message || "Ошибка сессии");
+      const data = result?.data;
+      const session = data?.session && data?.user ? { ...data.session, user: data.user } : null;
       if (!session?.user) return { session: null, me: null };
       const me = await apiRequest("/v1/me");
       return { session, me };
-    })(), 3500, "Neon Auth или DUMICH API не ответил за 3,5 секунды. Проверьте соединение и повторите вход.");
+    })(), 15000, "Neon Auth или DUMICH API не ответил за 15 секунд. Проверьте соединение и повторите вход.");
     authSession = restored.session;
     currentUser = restored.me?.user ?? null;
     currentOrganization = restored.me?.organization ?? null;
@@ -140,11 +150,14 @@ async function restoreSession() {
   if (authSession?.user && activePath === "/alex") loadConversations();
 }
 async function loadConversations() {
+  if (chatBusy || conversationsLoading) return;
+  const epoch = sessionEpoch;
   conversationsLoading = true;
   conversationError = "";
   render();
   try {
     const result = await apiRequest("/v1/conversations");
+    if (epoch !== sessionEpoch) return;
     conversations = Array.isArray(result.conversations) ? result.conversations : [];
     if (activeConversationId && !conversations.some(item => item.id === activeConversationId)) {
       activeConversationId = null;
@@ -153,15 +166,18 @@ async function loadConversations() {
     }
     if (activeConversationId) await loadConversation(activeConversationId, false);
   } catch (error) {
-    conversationError = error.message;
+    if (epoch === sessionEpoch) conversationError = error.message;
   } finally {
+    if (epoch !== sessionEpoch) return;
     conversationsLoading = false;
     render();
   }
 }
 async function loadConversation(id, rerender = true) {
+  const epoch = sessionEpoch;
   try {
     const result = await apiRequest(`/v1/conversations/${encodeURIComponent(id)}`);
+    if (epoch !== sessionEpoch) return;
     activeConversationId = id;
     activeConversation = result.conversation;
     conversationMessages = Array.isArray(result.messages) ? result.messages : [];
@@ -172,12 +188,17 @@ async function loadConversation(id, rerender = true) {
   if (rerender) render();
 }
 async function createConversation() {
+  if (chatBusy || conversationsLoading) return;
+  const epoch = sessionEpoch;
+  conversationsLoading = true;
+  render();
   conversationError = "";
   try {
     const result = await apiRequest("/v1/conversations", {
       method: "POST",
       body: JSON.stringify({ title: "Новый диалог" })
     });
+    if (epoch !== sessionEpoch) return;
     const conversation = result.conversation;
     conversations = [conversation, ...conversations.filter(item => item.id !== conversation.id)];
     activeConversationId = conversation.id;
@@ -186,9 +207,27 @@ async function createConversation() {
   } catch (error) {
     conversationError = error.message;
   }
-  render();
+  if (epoch === sessionEpoch) { conversationsLoading = false; render(); }
 }
 
+async function sendChat(text) {
+  if (chatBusy || conversationsLoading || !activeConversationId || !currentOrganization || !text || text.length > 12000) return;
+  const epoch = sessionEpoch, id = activeConversationId;
+  chatBusy = true; conversationError = ""; chatDraft = text; render();
+  let failure = "";
+  try {
+    const result = await apiRequest("/v1/agent/run", { method: "POST", body: JSON.stringify({ conversation_id: id, message: text }) });
+    if (epoch !== sessionEpoch) return;
+    chatDraft = "";
+    if (result.status !== "completed" || typeof result.response !== "string" || !result.response.trim()) failure = `Агент: ${result.status || "нет ответа"}${result.trace_id ? " · trace_id " + result.trace_id : ""}`;
+  } catch (error) { failure = error.message; }
+  finally {
+    if (epoch === sessionEpoch) {
+      await loadConversation(id, false);
+      if (epoch === sessionEpoch) { if (failure) conversationError = failure + (conversationError ? " · История: " + conversationError : ""); chatBusy = false; render(); }
+    }
+  }
+}
 
 const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 const brandMark = () => `<svg viewBox="0 0 34 34" aria-hidden="true" focusable="false"><path d="M4 3H16.5C26 3 32 8.8 32 17S26 31 16.5 31H4V24H16.5C21.7 24 25 21.3 25 17S21.7 10 16.5 10H4V3Z" fill="currentColor"/></svg>`;
@@ -226,7 +265,7 @@ function emptyKpi(label, description, glyph = "database", state = "") {
 function alexFeature() {
   return `<section class="card alex-feature">
     <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
-    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Ожидает подключения</span></div>
+    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Dev API · приёмка ожидается</span></div>
     <p>Единое рабочее пространство для анализа, управленческих решений и контроля исполнения.</p>
     <a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть ALEX ${icon("arrow")}</a></div>
   </section>`;
@@ -278,18 +317,17 @@ function alexPage() {
    : `<div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>${conversationsLoading ? "Загрузка истории…" : "История пока пуста"}</b><p>Создайте первый диалог. История будет храниться в вашей организации и аккаунте.</p></div>`;
  const transcript = conversationMessages.length
    ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? "DUMICH" : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p></article>`).join("")
-   : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Рабочая история диалогов"}</h2><p>Авторизация и сохранение истории подключены. ALEX пока остаётся заглушкой: отправка сообщений и генерация ответов не включены, поэтому приложение не показывает фиктивные ответы.</p><div class="capability-chips"><span>Neon Auth</span><span>PostgreSQL history</span><span>Tenant isolation</span></div></div>`;
+   : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Рабочая история диалогов"}</h2><p>Создайте или выберите диалог и отправьте сообщение. Ответы и история загружаются с Dev API.</p><div class="capability-chips"><span>Neon Auth</span><span>PostgreSQL history</span><span>Tenant isolation</span></div></div>`;
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX — AI директор", "РАБОЧЕЕ ПРОСТРАНСТВО")}
-  <p class="welcome-subtitle">Защищённое рабочее пространство. Подключение ALEX — следующий этап.</p>
+  <p class="welcome-subtitle">Защищённое рабочее пространство. ALEX использует Dev Runtime; сквозная приёмка ещё не завершена.</p>
   <section class="alex-layout">
     <aside class="card conversation-sidebar"><div class="section-head"><h2>История диалогов</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
       <div class="conversation-list">${history}</div><div class="side-caption">ИСТОЧНИКИ И ФАЙЛЫ</div><div class="file-placeholder">${icon("database")}<span>Файловое хранилище будет подключено отдельно</span></div></aside>
-    <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>ALEX</b><small>AI Management Partner</small></div><span class="status-tag status-tag--muted">Заглушка · не подключён</span></div>
+    <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>ALEX</b><small>AI Management Partner</small></div><span class="status-tag status-tag--muted">Dev API · не принят</span></div>
       <div class="chat-transcript">${transcript}</div>
-      <div class="chat-disabled"><span>${icon("alert")} ALEX пока не подключён</span><small>История диалогов работает. Отправка запросов агенту будет включена после отдельной приёмки ALEX Runtime.</small></div>
-      <div class="chat-composer"><input type="text" placeholder="ALEX будет подключён на следующем этапе" disabled><button disabled>${icon("arrow")}</button></div>
+      <form id="alex-form" class="chat-composer"><input name="message" type="text" maxlength="12000" required aria-label="Сообщение ALEX" value="${escapeHtml(chatDraft)}" placeholder="${activeConversationId ? "Сообщение ALEX…" : "Создайте или выберите диалог"}" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}><button type="submit" aria-label="Отправить" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}>${icon("arrow")}</button></form><small role="status">${chatBusy ? "Запрос выполняется…" : "Ответы только от Runtime. При ошибке проверьте историю перед повтором."}</small>
     </section>
   </section>
  </main>`;
@@ -345,7 +383,7 @@ document.addEventListener("click", event => {
    return;
  }
  const conversationButton = event.target.closest("[data-conversation]");
- if (conversationButton) { loadConversation(conversationButton.dataset.conversation); return; }
+ if (conversationButton) { if (chatBusy || conversationsLoading) return; chatDraft = ""; loadConversation(conversationButton.dataset.conversation); return; }
  const route = event.target.closest("[data-route]");
  if (route) { event.preventDefault(); navigate(route.dataset.route); return; }
  const action = event.target.closest("[data-action]")?.dataset.action;
@@ -369,14 +407,14 @@ document.addEventListener("click", event => {
  if (action === "more-close") { moreOpen = false; document.querySelector("#more-drawer").hidden = true; }
  if (action === "new-conversation") createConversation();
  if (action === "signout") {
+   clearPrivateState();
    authClient?.signOut().finally(() => {
-     authSession = null; currentUser = null; currentOrganization = null;
-     conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
      authError = ""; authReady = true; render();
    });
  }
 });
 document.addEventListener("submit", async event => {
+ if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
  if (event.target.id === "memory-form") {
    event.preventDefault();
    const form = event.target;
@@ -420,6 +458,7 @@ document.addEventListener("submit", async event => {
  }
 });
 document.addEventListener("input", event => {
+ if (event.target.name === "message" && event.target.form?.id === "alex-form") { chatDraft = event.target.value; return; }
  if (event.target.id !== "global-search") return;
  const q = event.target.value.trim().toLocaleLowerCase("ru");
  const box = document.querySelector("#search-results");
