@@ -18,6 +18,13 @@ jobs:
         run: |
           npm audit --json > /tmp/rc2-npm-audit.json || true
           node -e 'const a=require("/tmp/rc2-npm-audit.json"); if(!a.metadata || a.error) throw Error("Audit unavailable"); console.log(JSON.stringify(a,null,2))'
+      - name: Release validators
+        run: |
+          npm run validate:package
+          npm run validate:evidence
+          npm run validate:proofs
+          npm run validate:chatgpt-project
+          npm run scan:secrets
       - run: npm test
       - run: |
           node --check frontend/app.js
