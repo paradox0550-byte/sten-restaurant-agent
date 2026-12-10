@@ -13,3 +13,6 @@ Fixture/live separation; explicit Graphite Core health check; strict document pe
 
 ## Blockers
 Protected main-only YouGile workflows use service actor api-token; user-bound approvals cannot be consumed by that actor. Keep fail-closed; design explicit trusted executor delegation with original requester, audit, atomic claim and verified human approval. No workflow dispatched or modified. Tenant gate is not project-level authorization. Document live adapters and C1–C5 unverified. Strict DB probe and runtime role unverified. OpenAI live quota issue unresolved. ZIP dependency remediation pending. PR preview workflow may create a production-derived Neon branch; do not open PR without separate approval. No DB, Production, main, secrets or real external operations changed.
+
+## RC2.5 update
+CI 68: 309/309 and 1 browser passed; CI 69–71: 310/310 and 1 browser passed. Audit still 7. Trial unzipper 0.12.4 override (GHSA-2756-j7rr-9464); compatibility and audit reduction pending CI. Opt-in task delegation service requires trusted verifier bound to tenant/requester/executor/approval/fingerprint; retains original atomic claim. Mock concurrent replay test added. Not mounted in REST/MCP/workflows; production confirmation evidence, structure delegation, durable audit and live acceptance remain blocked. No external operations.
