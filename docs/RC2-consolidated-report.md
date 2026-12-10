@@ -1,0 +1,15 @@
+# RC2 consolidated report — 2026-12-10
+
+Status: NOT ACCEPTED. RC1 synthetic acceptance remains historical evidence only.
+
+## CI evidence
+- [56](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48540022464), [57](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48540043969), [58](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48540061730): 305/305 unit and 1 browser passed.
+- [62](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48541132593), [63](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48541168198): 307/307 and 1 browser passed.
+- 64–66: 302/307; [67](https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/48541388390): 304/309, five MCP failures due to fixture missing new actor/tenant inputs. Fixed in e516f151c94ec0a0d553ebf31f2078dbec614b2c; fresh CI required.
+- npm audit: 8 → 7 vulnerable packages (2 high, 5 moderate) after uuid override. ExcelJS/unzipper and transitive ZIP dependencies unresolved; no forced downgrade or unverified override applied.
+
+## RC2 changes
+Fixture/live separation; explicit Graphite Core health check; strict document permissions/object scope/blocks; REST and MCP trusted actor propagation; single configured tenant gate; additional document grant/clearance/confirmation tests. No real adapter acceptance.
+
+## Blockers
+Protected main-only YouGile workflows use service actor api-token; user-bound approvals cannot be consumed by that actor. Keep fail-closed; design explicit trusted executor delegation with original requester, audit, atomic claim and verified human approval. No workflow dispatched or modified. Tenant gate is not project-level authorization. Document live adapters and C1–C5 unverified. Strict DB probe and runtime role unverified. OpenAI live quota issue unresolved. ZIP dependency remediation pending. PR preview workflow may create a production-derived Neon branch; do not open PR without separate approval. No DB, Production, main, secrets or real external operations changed.
