@@ -1,7 +1,7 @@
 name: DUMICH AI CI
 on:
   push:
-    branches: [main]
+    branches: [main, consolidation/dumich-108-main]
   pull_request:
     branches: [main]
 permissions:

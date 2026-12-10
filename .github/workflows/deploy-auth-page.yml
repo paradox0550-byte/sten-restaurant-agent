@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: ${{ false }} # Retired: Graphite is the sole Pages publisher.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
