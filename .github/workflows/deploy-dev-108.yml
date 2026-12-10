@@ -1,0 +1,64 @@
+name: DUMICH 1.0.8 guarded Dev deployment
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        required: true
+        type: string
+      target:
+        required: true
+        type: choice
+        options:
+          - br-icy-union-bg1psn45
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dumich-dev-108
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'paradox0550-byte/sten-restaurant-agent' && github.ref == 'refs/heads/dev-dumich-1-0-8-integration' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify target and release SHA
+        env:
+          SHA: ${{ inputs.release_sha }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          test "$TARGET" = br-icy-union-bg1psn45
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$SHA" = "$GITHUB_SHA"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: |
+          test "$(node -p 'require("./package.json").version')" = 1.0.8
+          npm run validate:package
+          npm run validate:evidence
+          npm run validate:proofs
+          npm run validate:chatgpt-project
+          npm run scan:secrets
+          npm test
+      - name: Verify successful Integration CI for same SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/integration-ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs | any(.head_sha == env.GITHUB_SHA and .conclusion == "success")' | grep -Fx true
+  deploy:
+    needs: verify
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    environment: dumich-dev-108
+    steps:
+      - name: Deployment interlock
+        run: |
+          echo 'HOLD: verify Neon CLI version and branch resolution, dedicated runtime role and Dev environment before enabling deployment.'
+          exit 1
