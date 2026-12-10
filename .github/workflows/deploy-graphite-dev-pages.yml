@@ -6,6 +6,7 @@ on:
       - dev-dumich-1-0-5
     paths:
       - "frontend/**"
+      - "src/finance/**"
       - "design-system/**"
       - "app-shell/**"
       - ".github/workflows/deploy-graphite-dev-pages.yml"
@@ -40,6 +41,8 @@ jobs:
           mkdir -p _site/design-system
           cp frontend/index.html _site/index.html
           cp frontend/app.js _site/app.js
+          mkdir -p _site/src/finance
+          cp src/finance/{normalize,iiko-olap-profiles,investment-model,pnl}.js _site/src/finance/
           cp frontend/styles.css _site/styles.css
           cp frontend/404.html _site/404.html
           cp design-system/tokens.css design-system/components.css design-system/responsive.css _site/design-system/
