@@ -57,6 +57,7 @@ let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
 function clearPrivateState() {
+ financeResults = {};
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
@@ -332,6 +333,46 @@ function alexPage() {
   </section>
  </main>`;
 }
+
+let financeResults = {};
+const financeLabels = {netRevenue:"Выручка нетто",foodCostPercent:"Food Cost %",laborPercent:"ФОТ %",ebitda:"EBITDA",netProfit:"Чистая прибыль",grossProfit:"Валовая прибыль",cogs:"Себестоимость",labor:"ФОТ",opex:"OPEX",primeCost:"Prime Cost",primeCostPercent:"Prime Cost %",cogsPercent:"COGS %"};
+const financeNumber = v => Number.isFinite(v) ? v.toLocaleString("ru-RU",{maximumFractionDigits:2}) : "Нет данных";
+function financePage() {
+ return `<main class="workspace"><h1>Финансы</h1><p>Локальные расчёты · данные не отправляются на сервер. JSON-формат первого этапа.</p>
+ <section class="card memory-card"><h2>P&L и KPI</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Налоговая база<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label><label class="memory-value">Строки JSON (category, amount)<textarea name="rows" required rows="6" placeholder='[{"category":"revenue","amount":100000}]'></textarea></label><label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
+ <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>JSON-файл массива строк<input name="file" type="file" accept=".json,application/json" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}</section>
+ <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label class="memory-value">JSON (periods, assumptions, scenario)<textarea name="model" rows="8" required placeholder='{"assumptions":{"discountRate":0.12},"periods":[{"startDate":"2027-01-01","endDate":"2027-01-31","revenue":100000,"capex":50000}]}'></textarea></label><p>Ставки в долях единицы. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
+}
+const financeDetails = v => `<details class="memory-result"><summary>Диагностика</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto">${escapeHtml(JSON.stringify(v,null,2))}</pre></details>`;
+function financeRows(raw) { const rows=JSON.parse(raw); if(!Array.isArray(rows)||!rows.length||rows.length>50000) throw Error("Требуется массив из 1–50000 строк"); return rows; }
+async function handleFinance(form) {
+ const kind=form.dataset.finance, data=new FormData(form), epoch=sessionEpoch;
+ let html;
+ try {
+ if(kind==="pnl") {
+ const {normalizeFinanceDataset}=await import("./src/finance/normalize.js");
+ const {calculateRestaurantPnl}=await import("./src/finance/pnl.js");
+ const context=Object.fromEntries(["scope","period","currency","taxBasis"].map(k=>[k,String(data.get(k)||"").trim()]));context.currency=context.currency.toUpperCase();
+ if(!data.has("confirm")||!context.scope||!context.taxBasis||!/^\d{4}-(0[1-9]|1[0-2])$/.test(context.period)||!/^[A-Z]{3}$/.test(context.currency))throw Error("Укажите контекст и подтвердите знаки");
+ const n=normalizeFinanceDataset({rows:financeRows(data.get("rows")),defaults:context,source:{provider:"manual_json"},signConvention:"preserve"});
+ if(n.rejected.length||n.lines.some(l=>Object.keys(context).some(k=>l[k]!==context[k])||(["revenue","food_revenue"].includes(l.category)?l.amount<0:l.amount>0)))throw Error("Отклонённые строки, смешанный контекст или неверные знаки: "+JSON.stringify(n.rejected.slice(0,5)));
+ const r=calculateRestaurantPnl({...context,lines:n.lines});
+ html=`<p>${escapeHtml(context.scope)} · ${escapeHtml(context.period)} · ${escapeHtml(context.currency)}</p><div class="kpi-grid">${Object.entries(r.metrics).map(([k,m])=>`<article class="card kpi-card"><small>${escapeHtml(financeLabels[k]||k)}</small><b>${financeNumber(m.value)}${Number.isFinite(m.value)&&k.endsWith("Percent")?" %":""}</b></article>`).join("")}</div>`+financeDetails({missing:r.missingData,metrics:r.metrics});
+ } else if(kind==="iiko") {
+ const {normalizeIikoOlapExport}=await import("./src/finance/iiko-olap-profiles.js");
+ const file=data.get("file");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");
+ const r=normalizeIikoOlapExport({profileId:data.get("profile"),rows:financeRows(await file.text()),source:{fileName:file.name}});
+ html=`<p>${escapeHtml(r.status)} · Детальных: ${r.summary.detailRows} · Итоговых: ${r.summary.totalOrSummaryRows} · Отклонено: ${r.summary.rejectedRows}</p>`+financeDetails({mapping:r.mapping,missing:r.missingRequiredColumns,warnings:r.warnings.slice(0,100),rejected:r.rejected.slice(0,100),preview:r.detailRows.slice(0,20)});
+ } else if(kind==="investment") {
+ const {calculateInvestmentModel}=await import("./src/finance/investment-model.js");
+ const model=JSON.parse(data.get("model"));if(!Array.isArray(model.periods)||model.periods.length>600)throw Error("Максимум 600 периодов");
+ const r=calculateInvestmentModel(model);
+ html=`<p>Прогноз · ${escapeHtml(r.status)} · ${escapeHtml(r.completeness?.status||"")}</p><p>NPV: ${financeNumber(r.metrics?.npv)} · EBITDA: ${financeNumber(r.metrics?.ebitda)}</p>`+financeDetails({metrics:r.metrics,errors:r.errors,warnings:r.warnings,completeness:r.completeness});
+ } else return;
+ } catch(e) {html=`<p class="auth-error" role="alert">${escapeHtml(e.message)}</p>`;}
+ if(epoch===sessionEpoch){financeResults[kind]=html;if(activePath==="/finance")render();}
+}
+
 function placeholderPage(item) {
  return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
 }
@@ -362,7 +403,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/finance" ? financePage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
 }
@@ -414,6 +455,7 @@ document.addEventListener("click", event => {
  }
 });
 document.addEventListener("submit", async event => {
+ if (event.target.dataset.finance) { event.preventDefault(); await handleFinance(event.target); return; }
  if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
  if (event.target.id === "memory-form") {
    event.preventDefault();
