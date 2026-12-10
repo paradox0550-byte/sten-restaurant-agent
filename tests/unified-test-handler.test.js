@@ -16,6 +16,14 @@ test("synthetic API from finance fact through authorized document to mock task",
  assert.equal((await call("execute",req)).status,400);
  assert.equal((await call("refresh",req,"b")).status,400);
  assert.equal((await (await call("refresh",req)).json()).decision.executionStatus,"open");
+ assert.equal((await call("advance",req,"b")).status,400);
+ assert.equal((await (await call("advance",req)).json()).decision.executionStatus,"in_progress");
+ assert.equal((await (await call("advance",req)).json()).decision.executionStatus,"done");
+ assert.equal((await call("advance",req)).status,409);
+ const events=(await (await call("audit")).json()).events;
+ for(const type of ["document.access_denied","document.read","agent.completed","task.approved","decision.submitted","fixture.task.transition"])assert.ok(events.some(e=>e.type===type),type);
+ assert.ok(events.every(e=>e.tenantId==="t"&&e.actor==="a"));
+ assert.deepEqual((await (await call("audit",undefined,"b")).json()).events,[]);
  assert.equal((await call("advance",{id:req.id,status:"done"})).status,409);
  assert.equal((await call("advance",{id:req.id,status:"in_progress"},"b")).status,400);
  assert.equal((await (await call("advance",{id:req.id,status:"in_progress"})).json()).decision.executionStatus,"in_progress");
