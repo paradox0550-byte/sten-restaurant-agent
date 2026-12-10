@@ -14,6 +14,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Dependency audit (report only)
+        run: |
+          npm audit --json > /tmp/rc2-npm-audit.json || true
+          node -e 'const a=require("/tmp/rc2-npm-audit.json"); if(!a.metadata || a.error) throw Error("Audit unavailable"); console.log(JSON.stringify(a,null,2))'
       - run: npm test
       - run: |
           node --check frontend/app.js
