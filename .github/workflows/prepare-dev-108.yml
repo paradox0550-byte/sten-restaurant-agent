@@ -1,0 +1,62 @@
+name: DUMICH 1.0.8 Dev deployment preparation
+on:
+  workflow_dispatch:
+    inputs:
+      accepted_sha:
+        description: Full accepted source SHA
+        required: true
+        type: string
+      target:
+        description: Dev target only
+        required: true
+        type: choice
+        options:
+          - dev-dumich-1-0-5
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev-dumich-1-0-8-integration' && github.repository == 'paradox0550-byte/sten-restaurant-agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify fixed accepted source and target
+        env:
+          ACCEPTED_SHA: ${{ inputs.accepted_sha }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          test "$TARGET" = dev-dumich-1-0-5
+          test "$ACCEPTED_SHA" = fb646493eaae25ee102dc13f75f9e98d13fb3e6e
+      - uses: actions/checkout@v4
+        with:
+          ref: fb646493eaae25ee102dc13f75f9e98d13fb3e6e
+          persist-credentials: false
+      - name: Verify checkout
+        run: test "$(git rev-parse HEAD)" = fb646493eaae25ee102dc13f75f9e98d13fb3e6e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: node --check functions/dumrauf-api.mjs
+      - name: Assemble Graphite without publishing
+        run: |
+          set -euo pipefail
+          mkdir -p _site/{design-system,frontend,vendor,src/finance}
+          cp frontend/{index.html,app.js,styles.css,404.html} _site/
+          cp frontend/finance-input.js _site/frontend/
+          cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
+          cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
+          cp src/finance/{normalize,iiko-olap-profiles,investment-model,pnl}.js _site/src/finance/
+          cp design-system/{tokens,components,responsive}.css _site/design-system/
+          printf '%s\n' "$(git rev-parse HEAD)" > _site/source-sha.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graphite-dev-108-preflight
+          path: _site
+          retention-days: 7
+      - name: Report deployment hold
+        run: |
+          echo 'PREPARE ONLY. No Neon deployment, Pages publication, secret access or live API calls.'
+          echo 'Actual deployment requires separately reviewed workflow, verified runtime role and isolated Dev target.'
