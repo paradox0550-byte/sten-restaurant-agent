@@ -4,7 +4,8 @@
 <body style="background:#0A0B0C;color:#F3F5F7;font:16px system-ui;padding:24px">
 <p>Открываем DUMICH AI…</p>
 <script>
-  const base = "__BASE_PATH__";
+  // app.dumrauf.online is served from the custom-domain root.
+  const base = "/";
   const prefix = base.endsWith("/") ? base : base + "/";
   const pathname = location.pathname.startsWith(prefix) ? location.pathname.slice(prefix.length) : "";
   const route = "/" + pathname.replace(/^\/+/, "");

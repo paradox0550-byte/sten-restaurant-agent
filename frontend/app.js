@@ -1,35 +1,58 @@
 import { createInternalNeonAuth } from "https://esm.sh/@neon/auth@0.8.2";
-const NAV = [
-  { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
-  { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
-  { id: "objects", label: "Объекты", path: "/objects", icon: "building", mobile: true },
-  { id: "operations", label: "Операционный контроль", path: "/operations", icon: "clipboard" },
-  { id: "finance", label: "Финансы", path: "/finance", icon: "wallet" },
-  { id: "people", label: "Персонал", path: "/people", icon: "users" },
-  { id: "tasks", label: "Задачи", path: "/tasks", icon: "check", mobile: true },
-  { id: "analytics", label: "Аналитика", path: "/analytics", icon: "chart", mobile: true },
-  { id: "knowledge", label: "База знаний", path: "/knowledge", icon: "book" },
-  { id: "integrations", label: "Интеграции", path: "/integrations", icon: "link" },
-  { id: "settings", label: "Настройки", path: "/settings", icon: "settings" }
-];
-const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
+import { renderWorkspace, handleWorkspaceClick, handleWorkspaceSubmit, handleWorkspaceFilter } from "./workspaces.js";
+
+// The app-shell registry is the single source of truth for routes and navigation.
 const app = document.querySelector("#app");
+let NAV = [];
+let MOBILE = [];
+try {
+  const response = await fetch(new URL("../app-shell/navigation.json", import.meta.url), { cache: "no-store" });
+  if (!response.ok) throw new Error(`Navigation registry returned HTTP ${response.status}`);
+  const registry = await response.json();
+  if (!Array.isArray(registry.routes) || !registry.routes.length) throw new Error("Navigation registry has no routes.");
+  const ids = new Set(registry.routes.map(route => route.id));
+  const paths = new Set(registry.routes.map(route => route.path));
+  if (ids.size !== registry.routes.length || paths.size !== registry.routes.length) throw new Error("Navigation registry contains duplicate IDs or paths.");
+  if (!paths.has(registry.default_route)) throw new Error("Default route is not registered.");
+  const primaryRoutes = registry.mobile_navigation?.primary_routes;
+  if (!Array.isArray(primaryRoutes) || new Set(primaryRoutes).size !== primaryRoutes.length || primaryRoutes.some(id => !ids.has(id))) {
+    throw new Error("Mobile navigation references an unknown or duplicate route.");
+  }
+  const primaryRouteIds = new Set(primaryRoutes);
+  NAV = registry.routes.map(route => ({
+    id: route.id,
+    label: route.label,
+    path: route.path,
+    icon: route.icon,
+    mobile: primaryRouteIds.has(route.id)
+  }));
+  MOBILE = [...primaryRoutes, "more"];
+  const ROUTE_PATHS = Object.fromEntries(NAV.map(route => [route.id, route.path]));
+  var HOME_PATH = ROUTE_PATHS.home;
+  var ALEX_PATH = ROUTE_PATHS.alex;
+  var SETTINGS_PATH = ROUTE_PATHS.settings;
+  for (const route of NAV) {
+    if (!document.getElementById(`i-${route.icon}`)) throw new Error(`Missing SVG icon symbol for route: ${route.id}`);
+  }
+} catch (error) {
+  app.textContent = `DUMICH AI — не удалось загрузить конфигурацию приложения. ${error.message}`;
+  throw error;
+}
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
 const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}`;
 function readRoute() {
   const params = new URLSearchParams(location.search);
   const redirected = params.get("route");
   if (redirected) {
-    const route = NAV.some(item => item.path === redirected) ? redirected : "/home";
+    const route = NAV.some(item => item.path === redirected) ? redirected : HOME_PATH;
     history.replaceState({}, "", appUrl(route));
     return route;
   }
   let path = location.pathname;
   if (BASE_PATH !== "/" && path.startsWith(BASE_PATH)) path = "/" + path.slice(BASE_PATH.length);
-  return path === "/" ? "/home" : path;
+  return path === "/" ? HOME_PATH : (NAV.some(item => item.path === path) ? path : null);
 }
 let activePath = readRoute();
-let searchOpen = false;
 let noticeOpen = false;
 let profileOpen = false;
 let moreOpen = false;
@@ -137,7 +160,7 @@ async function restoreSession() {
   authBusy = false;
   authReady = true;
   render();
-  if (authSession?.user && activePath === "/alex") loadConversations();
+  if (authSession?.user && activePath === ALEX_PATH) loadConversations();
 }
 async function loadConversations() {
   conversationsLoading = true;
@@ -198,7 +221,7 @@ const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") =
 
 function sidebar() {
   return `<aside class="sidebar">
-    <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная">
+    <a class="brand" href="${appUrl(HOME_PATH)}" data-route="${HOME_PATH}" aria-label="DUMICH AI — Главная">
       <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span>
     </a>
     <nav class="side-nav" aria-label="Основная навигация">${NAV.map(n => navItem(n)).join("")}</nav>
@@ -207,7 +230,7 @@ function sidebar() {
 }
 function topbar() {
   return `<header class="topbar">
-    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span></a>
+    <a class="mobile-brand" href="${appUrl(HOME_PATH)}" data-route="${HOME_PATH}" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span></a>
     <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
       ${statusPill()}
@@ -217,42 +240,8 @@ function topbar() {
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
-    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
+    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl(SETTINGS_PATH)}" data-route="${SETTINGS_PATH}">Настройки</a><button data-action="signout">Выйти</button></div>
   </header>`;
-}
-function emptyKpi(label, description, glyph = "database", state = "") {
-  return `<article class="card kpi-card ${state}"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">—</div><p>${description}</p><span class="source-note">Нет данных</span></article>`;
-}
-function alexFeature() {
-  return `<section class="card alex-feature">
-    <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
-    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>ALEX — AI ДИРЕКТОР</h2><span class="status-tag status-tag--muted"><i></i> Ожидает подключения</span></div>
-    <p>Единое рабочее пространство для анализа, управленческих решений и контроля исполнения.</p>
-    <a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть ALEX ${icon("arrow")}</a></div>
-  </section>`;
-}
-function dashboard() {
-  return `<main class="workspace">
-    <section class="welcome-row">
-      <div>${pageTitle("Добрый день.", "ОБЩИЙ ОБЗОР")}<p class="welcome-subtitle">Вот что происходит в вашем бизнесе сегодня.</p></div>
-      <div class="context-controls"><button class="context-select" disabled>${icon("building")}<span>Все объекты</span>${icon("chevron")}</button><button class="context-select date-select" disabled>${icon("calendar")}<span id="today-context"></span></button></div>
-    </section>
-    <section class="kpi-grid" aria-label="Ключевые показатели">
-      ${emptyKpi("ВЫРУЧКА", "Финансовые данные не подключены.", "wallet")}
-      ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Нет данных для расчёта.", "chart")}
-      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых событий.", "alert")}
-      ${emptyKpi("КРИТИЧЕСКИЕ", "Нет подтверждённых событий.", "alert")}
-    </section>
-    <section class="dashboard-grid">
-      ${alexFeature()}
-      <article class="card focus-card"><div class="section-head"><div><span class="eyebrow">КОНТРОЛЬ ИСПОЛНЕНИЯ</span><h2>Сегодня в фокусе</h2></div><span class="subtle-count">Нет данных</span></div><div class="empty-panel"><span class="empty-icon">${icon("check")}</span><b>Задачи пока не подключены</b><p>Здесь появятся поручения, сроки и вопросы, требующие вашего решения.</p><a href="${appUrl("/tasks")}" data-route="/tasks">Перейти к задачам ${icon("arrow")}</a></div></article>
-    </section>
-    <section class="lower-grid">
-      <article class="card analytics-card"><div class="section-head"><div><span class="eyebrow">ФИНАНСОВАЯ ДИНАМИКА</span><h2>Динамика выручки</h2></div><a href="${appUrl("/analytics")}" data-route="/analytics" class="text-link">Аналитика ${icon("arrow")}</a></div><div class="chart-empty"><div class="chart-grid-lines"><span></span><span></span><span></span><span></span></div><div class="chart-empty-message">${icon("chart")}<b>График появится после подключения данных</b><small>Нет подтверждённых значений за выбранный период</small></div></div></article>
-      <article class="card metrics-card"><div class="section-head"><div><span class="eyebrow">ОБЗОР БИЗНЕСА</span><h2>Ключевые показатели</h2></div></div><div class="metric-empty-list"><div><span>Себестоимость</span><b>—</b></div><div><span>Фонд оплаты труда</span><b>—</b></div><div><span>Средний чек</span><b>—</b></div><p>Показатели станут доступны после подключения финансовых источников.</p></div></article>
-    </section>
-    <footer class="workspace-footer">DUMICH AI <span>Нет источника — нет факта. Отсутствующие данные не считаются нулём.</span></footer>
-  </main>`;
 }
 function memoryPage() {
  return `<main class="workspace memory-workspace">
@@ -294,9 +283,6 @@ function alexPage() {
   </section>
  </main>`;
 }
-function placeholderPage(item) {
- return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
-}
 function mobileNav() {
  const items = MOBILE.map(id => {
    if (id === "more") return `<button class="mobile-nav-item ${moreOpen ? "is-active" : ""}" data-action="more">${icon("menu")}<span>Ещё</span></button>`;
@@ -314,6 +300,14 @@ function setDates() {
  if (a) a.textContent = date;
  if (b) b.textContent = date;
 }
+function workspaceContext() {
+  return {
+    route: activePath ? activePath.slice(1) : "",
+    paths: Object.fromEntries(NAV.map(item => [item.id, item.path])),
+    scope: [currentOrganization?.id || "no-organization", currentUser?.id || authSession?.user?.id || authSession?.user?.email || "local-user"].join(":"),
+    render
+  };
+}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
@@ -323,17 +317,16 @@ function render() {
    app.innerHTML = authScreen();
    return;
  }
- const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/settings" ? memoryPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === ALEX_PATH ? alexPage() : activePath === SETTINGS_PATH ? memoryPage() : activePath ? renderWorkspace(activePath.slice(1), workspaceContext()) : '<main class="workspace"><section class="card placeholder-card"><h1>Страница не найдена</h1><p>Такого раздела нет в реестре приложения.</p></section></main>';
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
 }
 function navigate(path) {
- activePath = NAV.some(n => n.path === path) ? path : "/not-found";
+ activePath = NAV.some(n => n.path === path) ? path : null;
  history.pushState({}, "", appUrl(path));
- searchOpen = noticeOpen = profileOpen = moreOpen = false;
+ noticeOpen = profileOpen = moreOpen = false;
  render();
- if (activePath === "/alex") loadConversations();
+ if (activePath === ALEX_PATH) loadConversations();
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
@@ -344,6 +337,7 @@ document.addEventListener("click", event => {
    render();
    return;
  }
+ if (handleWorkspaceClick(event, workspaceContext())) return;
  const conversationButton = event.target.closest("[data-conversation]");
  if (conversationButton) { loadConversation(conversationButton.dataset.conversation); return; }
  const route = event.target.closest("[data-route]");
@@ -377,6 +371,7 @@ document.addEventListener("click", event => {
  }
 });
 document.addEventListener("submit", async event => {
+ if (handleWorkspaceSubmit(event, workspaceContext())) return;
  if (event.target.id === "memory-form") {
    event.preventDefault();
    const form = event.target;
@@ -420,6 +415,7 @@ document.addEventListener("submit", async event => {
  }
 });
 document.addEventListener("input", event => {
+ if (handleWorkspaceFilter(event)) return;
  if (event.target.id !== "global-search") return;
  const q = event.target.value.trim().toLocaleLowerCase("ru");
  const box = document.querySelector("#search-results");
@@ -428,5 +424,6 @@ document.addEventListener("input", event => {
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });
-window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); });
+document.addEventListener("change", event => { handleWorkspaceFilter(event); });
+window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === ALEX_PATH && authSession?.user) loadConversations(); });
 restoreSession();
