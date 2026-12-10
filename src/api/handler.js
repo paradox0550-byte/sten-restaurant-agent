@@ -138,7 +138,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     try {
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
-        return await handleYouGileRequest({ request, path, url, tenantId, env, pool: tenantPool, clock });
+        return await handleYouGileRequest({ request, path, url, tenantId, actorId: actor, env, pool: tenantPool, clock });
       }
 
       if (request.method === "GET" && path === "/v1/conversations") {
