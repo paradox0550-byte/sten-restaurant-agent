@@ -466,6 +466,7 @@
     "migrations/004_tenant_row_level_security.sql",
     "migrations/005_dumich_conversations.sql",
     "migrations/006_dev_audit_least_privilege.sql",
+    "migrations/007_dev_document_acl.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",
