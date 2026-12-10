@@ -55,3 +55,19 @@ jobs:
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in {1..30}; do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           npx playwright test tests/browser/graphite.spec.cjs --workers=1
+  postgres-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Disposable PostgreSQL 18 privilege regression
+        run: |
+          docker run --detach --name dumich-sql-fixture --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=neondb -v "$PWD:/fixture:ro" postgres:18
+          trap 'docker rm -f dumich-sql-fixture >/dev/null 2>&1 || true' EXIT
+          for i in {1..60}; do
+            docker exec dumich-sql-fixture pg_isready -U postgres -d neondb && break
+            sleep 1
+          done
+          docker exec dumich-sql-fixture psql -X -v ON_ERROR_STOP=1 -U postgres -d neondb -f /fixture/tests/sql/dev-audit-least-privilege.test.sql
