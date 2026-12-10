@@ -21,3 +21,12 @@ test("YouGile REST refuses absent trusted actor before accessing configuration",
  assert.equal(response.status,403);
  assert.equal((await response.json()).error,"actor_required");
 });
+
+test("document context requires explicit grant, confirmation and clearance",async()=>{
+ for(const opts of [{grant:false},{confirmed:false},{clearance:"public"},{personalData:true},{classification:"confidential"},{objectMember:false}]){
+ const events=[];
+ const gateway=createDocumentContextGateway({verifyJwt:async()=>actor,membership:async()=>({...membership,clearance:opts.clearance??"internal"}),document:async()=>({...doc,personalData:opts.personalData??false,classification:opts.classification??"internal"}),objectMember:async()=>opts.objectMember??true,grant:async()=>opts.grant??true,audit:async e=>events.push(e)});
+ const r=await gateway({token:"fixture",documentId:"doc-a",confirmed:opts.confirmed??true,traceId:"trace-a"});
+ assert.equal(r.status,403);assert.equal(r.context,undefined);assert.equal(events[0].event,"document.access_denied");
+ }
+});
