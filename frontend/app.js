@@ -1,5 +1,6 @@
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
-const createInternalNeonAuth = location.hostname==="127.0.0.1" && new URLSearchParams(location.search).get("fixture")==="1" ? null : (await import("https://esm.sh/@neon/auth@0.8.2")).createInternalNeonAuth;
+const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
+const createInternalNeonAuth = LOCAL_FIXTURE ? null : (await import("https://esm.sh/@neon/auth@0.8.2")).createInternalNeonAuth;
 const NAV = [
   { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
   { id: "alex", label: "ALEX AI", path: "/alex", icon: "spark", mobile: true },
@@ -16,7 +17,7 @@ const NAV = [
 const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
-const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}`;
+const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}${LOCAL_FIXTURE?"?fixture=1":""}`;
 function readRoute() {
   const params = new URLSearchParams(location.search);
   const redirected = params.get("route");
@@ -34,7 +35,6 @@ let searchOpen = false;
 let noticeOpen = false;
 let profileOpen = false;
 let moreOpen = false;
-const LOCAL_FIXTURE = location.hostname==="127.0.0.1" && new URLSearchParams(location.search).get("fixture")==="1";
 const CONFIG = LOCAL_FIXTURE ? {} : (window.DUMICH_CONFIG || {});
 const API_BASE = String(CONFIG.apiBaseUrl || "").replace(/\/$/, "");
 const neonAuth = CONFIG.neonAuthBaseUrl ? createInternalNeonAuth(CONFIG.neonAuthBaseUrl) : null;
@@ -99,6 +99,8 @@ function authScreen() {
   </section></main>`;
 }
 async function apiRequest(path, options = {}) {
+  if (LOCAL_FIXTURE) throw new Error("Live API disabled in fixture mode.");
+  const epoch = sessionEpoch;
   if (!authClient || !API_BASE) throw new Error("Не настроено подключение к API или Neon Auth.");
   const token = await neonAuth?.getJWTToken?.();
   if (!token) throw new Error("Сессия истекла. Войдите повторно.");
@@ -113,7 +115,7 @@ async function apiRequest(path, options = {}) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401) {
+    if (response.status === 401 && epoch === sessionEpoch) {
       clearPrivateState();
       authReady = true;
       render();
@@ -495,6 +497,8 @@ document.addEventListener("click", event => {
  if (action === "new-conversation") createConversation();
  if (action === "signout") {
    clearPrivateState();
+   if(LOCAL_FIXTURE){authReady=true;render();return;}
+   render();
    authClient?.signOut().finally(() => {
      authError = ""; authReady = true; render();
    });
