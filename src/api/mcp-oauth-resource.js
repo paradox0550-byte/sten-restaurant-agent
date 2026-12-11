@@ -22,7 +22,7 @@ export function createMcpOAuthResource(env = process.env) {
     },
     challenge(request, response) {
       const url = new URL(request.url);
-      if (response.status !== 401 || url.origin !== resource.origin || url.pathname.replace(/\\/+$/, "") !== "/mcp") return response;
+      if (response.status !== 401 || url.origin !== resource.origin || !["/mcp", "/mcp/"].includes(url.pathname)) return response;
       const headers = new Headers(response.headers);
       headers.set("www-authenticate", 'Bearer resource_metadata="' + metadata + '"');
       return new Response(response.body, { status: response.status, headers });
