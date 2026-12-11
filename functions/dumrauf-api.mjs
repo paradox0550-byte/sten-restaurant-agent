@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { createDumraufApiHandler } from "../src/api/handler.js";
+import { createMcpOAuthResource } from "../src/api/mcp-oauth-resource.js";
 
 // Dedicated application connection only. Never fall back to the injected owner URL.
 const databaseUrl = process.env.DUMRAUF_DATABASE_URL;
@@ -18,4 +19,10 @@ if (pool) {
 
 const handler = createDumraufApiHandler({ pool });
 
-export default handler;
+const oauth = createMcpOAuthResource();
+export default async function (request) {
+  const discovery = oauth?.discovery(request);
+  if (discovery) return discovery;
+  const response = await handler(request);
+  return oauth ? oauth.challenge(request, response) : response;
+}
