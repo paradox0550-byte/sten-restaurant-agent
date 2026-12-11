@@ -105,11 +105,24 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       }
       let claims;
       try {
-        claims = await verifyNeonAuthToken(bearer, env);
+        const isMcp = new URL(request.url).pathname.replace(/\/+$/, "") === "/mcp";
+        const oauth = isMcp && env.DUMICH_MCP_RESOURCE_URL ? {
+          issuer: env.DUMICH_MCP_AUTHORIZATION_SERVER,
+          audience: env.DUMICH_MCP_RESOURCE_URL
+        } : null;
+        claims = await verifyNeonAuthToken(bearer, env, oauth);
       } catch (error) {
         const code = error?.code ?? "JWT_VERIFICATION_FAILED";
         console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: error?.stage ?? "token_verification", code, httpStatus: error?.httpStatus ?? null, kid: error?.kid ?? null }));
         return json({ error: code.toLowerCase(), message: error?.message ?? "Token verification failed" }, 401);
+      }
+      // OAuth resource tokens must never authorize the general application API.
+      const mcpResource = env.DUMICH_MCP_RESOURCE_URL;
+      if (mcpResource) {
+        const isMcp = new URL(request.url).pathname.replace(/\/+$/, "") === "/mcp";
+        const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+        const forMcp = audiences.includes(mcpResource);
+        if (isMcp !== forMcp) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       }
       if (documentPath && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       let membership;

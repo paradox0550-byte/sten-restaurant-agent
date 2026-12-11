@@ -19,14 +19,17 @@ async function getJwks(url) {
   return value;
 }
 
-export async function verifyNeonAuthToken(token, env = process.env) {
+export async function verifyNeonAuthToken(token, env = process.env, oauth = null) {
   if (typeof token !== "string" || !token || token.length > 16_384) throw new Error("Missing access token");
-  const jwksUrl = env.NEON_AUTH_JWKS_URL;
+  const jwksUrl = oauth ? new URL(oauth.issuer.replace(/\/+$/, "") + "/.well-known/jwks.json").href : env.NEON_AUTH_JWKS_URL;
   // Neon Managed Auth uses the origin (not the /neondb/auth path) as JWT iss.
   // Prefer branch-injected base URL; if the runtime omits it, derive the same
   // trusted origin from the configured JWKS endpoint before using legacy config.
   let issuer = "";
-  if (env.NEON_AUTH_BASE_URL) {
+  if (oauth) {
+    issuer = oauth.issuer;
+    if (!oauth.audience || new URL(issuer).protocol !== "https:") throw new Error("Invalid OAuth resource configuration");
+  } else if (env.NEON_AUTH_BASE_URL) {
     try { issuer = new URL(env.NEON_AUTH_BASE_URL).origin; }
     catch { throw Object.assign(new Error("Invalid Neon Auth base URL"), { code: "NEON_AUTH_BASE_URL_INVALID", stage: "configuration" }); }
   } else if (jwksUrl) {
@@ -44,7 +47,7 @@ export async function verifyNeonAuthToken(token, env = process.env) {
   if (header.alg !== "EdDSA" || typeof header.kid !== "string") throw Object.assign(new Error("Unsupported JWT algorithm or missing kid"), { code: "JWT_ALGORITHM_OR_KID_INVALID", stage: "header" });
   if (claims.iss !== issuer) throw Object.assign(new Error("JWT issuer mismatch"), { code: "JWT_ISSUER_MISMATCH", stage: "claims" });
   if (typeof claims.sub !== "string" || !claims.sub) throw Object.assign(new Error("JWT subject is missing"), { code: "JWT_SUBJECT_MISSING", stage: "claims" });
-  const expectedAudience = env.NEON_AUTH_AUDIENCE;
+  const expectedAudience = oauth ? oauth.audience : env.NEON_AUTH_AUDIENCE;
   if (expectedAudience && !(Array.isArray(claims.aud) ? claims.aud.includes(expectedAudience) : claims.aud === expectedAudience)) {
     throw Object.assign(new Error("JWT audience mismatch"), { code: "JWT_AUDIENCE_MISMATCH", stage: "claims" });
   }
