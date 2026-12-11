@@ -1,6 +1,9 @@
 name: Deploy DUMRAUF API to Neon Production
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-neon-production.yml']
   workflow_dispatch:
     inputs:
       verify_alex_model:
@@ -17,6 +20,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Only this explicitly authorized release marker can deploy on a push.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'DUMICH OAuth release 2026-12-12: deploy')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
