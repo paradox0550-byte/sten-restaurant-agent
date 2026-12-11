@@ -50,6 +50,8 @@ jobs:
 
       - name: Deploy to Neon production
         env:
+          DUMICH_MCP_RESOURCE_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp
+          DUMICH_MCP_AUTHORIZATION_SERVER: https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
           DUMRAUF_TENANT_ID: ${{ secrets.DUMRAUF_TENANT_ID }}
