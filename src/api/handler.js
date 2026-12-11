@@ -105,7 +105,12 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       }
       let claims;
       try {
-        claims = await verifyNeonAuthToken(bearer, env);
+        const isMcp = new URL(request.url).pathname.replace(/\/+$/, "") === "/mcp";
+        const oauth = isMcp && env.DUMICH_MCP_RESOURCE_URL ? {
+          issuer: env.DUMICH_MCP_AUTHORIZATION_SERVER,
+          audience: env.DUMICH_MCP_RESOURCE_URL
+        } : null;
+        claims = await verifyNeonAuthToken(bearer, env, oauth);
       } catch (error) {
         const code = error?.code ?? "JWT_VERIFICATION_FAILED";
         console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: error?.stage ?? "token_verification", code, httpStatus: error?.httpStatus ?? null, kid: error?.kid ?? null }));
