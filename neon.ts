@@ -7,6 +7,8 @@ export default defineConfig({
       name: "DUMRAUF API",
       source: "./functions/dumrauf-api.mjs",
       env: {
+        DUMICH_MCP_CLIENT_ID: { value: process.env.DUMICH_MCP_CLIENT_ID, required: false },
+        DUMICH_MCP_CLIENT_CALLBACK: { value: process.env.DUMICH_MCP_CLIENT_CALLBACK, required: false },
         DUMICH_MCP_RESOURCE_URL: {
           value: process.env.DUMICH_MCP_RESOURCE_URL,
           required: false,

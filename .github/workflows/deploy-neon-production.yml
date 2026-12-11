@@ -1,7 +1,15 @@
 name: Deploy DUMRAUF API to Neon Production
 
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-neon-production.yml']
   workflow_dispatch:
+    inputs:
+      verify_alex_model:
+        description: 'Run optional live paid-model probe'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,6 +20,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Only this explicitly authorized release marker can deploy on a push.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'DUMICH OAuth release 2026-12-12: deploy')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -50,6 +60,8 @@ jobs:
 
       - name: Deploy to Neon production
         env:
+          DUMICH_MCP_CLIENT_ID: XAfBjaYvKlmvLcjjVdQbLZNwMAwLFiXE
+          DUMICH_MCP_CLIENT_CALLBACK: https://chatgpt.com/connector/oauth/AXni308vhkyI
           DUMICH_MCP_RESOURCE_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp
           DUMICH_MCP_AUTHORIZATION_SERVER: https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
@@ -74,7 +86,20 @@ jobs:
           status=$(curl --silent --show-error -D "$RUNNER_TEMP/mcp-headers" -o /dev/null -w "%{http_code}" "$RESOURCE")
           test "$status" = 401
           grep -i "^www-authenticate:" "$RUNNER_TEMP/mcp-headers" | grep -F "$metadata"
+          curl --fail --silent --show-error "$ISSUER/.well-known/oauth-authorization-server" | jq -e --arg issuer "$ISSUER" '.issuer == $issuer and (.code_challenge_methods_supported | index("S256") != null)' >/dev/null
+          for page in login consent; do
+            curl --fail --silent --show-error "${RESOURCE%/mcp}/oauth/$page" | grep -Fq "DUMICH AI OAuth"
+          done
+      - name: Verify legacy authenticated API without model calls
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_API_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$DUMRAUF_API_URL/v1/health" -o /dev/null
+          curl --fail --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$DUMRAUF_API_URL/mcp" | jq -e 'any(.result.tools[]?; .name == "dumich_health")' >/dev/null
       - name: Verify live ALEX agent and model-selected memory.read
+        if: ${{ inputs.verify_alex_model == true }}
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
           DUMRAUF_API_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech

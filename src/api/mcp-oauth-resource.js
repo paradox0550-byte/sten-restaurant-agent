@@ -1,4 +1,4 @@
-// OAuth protected resource discovery only; does not issue or accept new tokens.
+// OAuth resource discovery and browser UI; Neon issues and validates authorization requests.
 function httpsUrl(value) {
   try {
     const url = new URL(value);
@@ -15,6 +15,9 @@ export function createMcpOAuthResource(env = process.env) {
     metadata,
     discovery(request) {
       const url = new URL(request.url);
+      if (url.origin === resource.origin && ["/oauth/login", "/oauth/consent"].includes(url.pathname)) {
+        return oauthPage(request, resource, issuer, env);
+      }
       if (url.origin !== resource.origin || !["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"].includes(url.pathname)) return null;
       const headers = { "cache-control": "no-store", "content-type": "application/json" };
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { ...headers, allow: "GET" } });
@@ -28,4 +31,78 @@ export function createMcpOAuthResource(env = process.env) {
       return new Response(response.body, { status: response.status, headers });
     }
   };
+}
+
+
+// The browser sends the signed authorization request unchanged to Neon.
+// This UI never issues tokens, stores credentials, or redirects to query-supplied URLs.
+function oauthPage(request, resource, issuer, env) {
+  const headers = {
+    "cache-control": "no-store",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+  };
+  if (request.method !== "GET") return new Response(null, {status:405,headers:{...headers,allow:"GET"}});
+  const clientId = env.DUMICH_MCP_CLIENT_ID;
+  const callback = httpsUrl(env.DUMICH_MCP_CLIENT_CALLBACK);
+  if (!clientId || !callback || callback.origin !== "https://chatgpt.com" || !callback.pathname.startsWith("/connector/oauth/")) {
+    return new Response("OAuth client not configured",{status:503,headers});
+  }
+  const nonce = crypto.randomUUID();
+  const consent = new URL(request.url).pathname === "/oauth/consent";
+  const config = JSON.stringify({issuer:issuer.href.replace(/\/+$/,""),resource:resource.href,clientId,callback:callback.href,consent}).replace(/</g,"\\u003c");
+  const script = function (cfg) {
+    const query = location.search.slice(1);
+    const params = new URLSearchParams(query);
+    const status = document.getElementById("status");
+    const btns = [...document.querySelectorAll("button")];
+    const show = message => { status.textContent = message; };
+    const scope = params.get("scope");
+    document.getElementById("scope").textContent = scope || "Разрешения по умолчанию Neon: профиль, email и поддержание сессии.";
+    if (!params.get("sig") || !params.get("ba_param") || params.get("client_id") !== cfg.clientId) {
+      show("Недействительный или неподдерживаемый запрос. Начните подключение заново в ChatGPT.");
+      return;
+    }
+    function navigate(value) {
+      const next = new URL(value);
+      const base = new URL(cfg.resource);
+      const cb = new URL(cfg.callback);
+      if (next.username || next.password || next.protocol !== "https:") throw Error("Invalid redirect");
+      if ((next.origin === base.origin && ["/oauth/login","/oauth/consent"].includes(next.pathname)) ||
+          (next.origin === cb.origin && next.pathname === cb.pathname)) {
+        location.assign(next.href); return;
+      }
+      throw Error("Unexpected redirect");
+    }
+    async function send(path, body) {
+      const response = await fetch(cfg.issuer + path, {method:"POST",credentials:"include",redirect:"error",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({...body,oauth_query:query})});
+      const result = await response.json();
+      if (!response.ok || result.error) throw Error("Auth rejected");
+      if (typeof result.url === "string") navigate(result.url);
+      else if (typeof result.redirect_uri === "string") navigate(result.redirect_uri);
+      else throw Error("No next step");
+    }
+    async function action(path,body) {
+      btns.forEach(b=>b.disabled=true);
+      show("Проверяем запрос…");
+      try { await send(path,body); }
+      catch { show("Не удалось завершить авторизацию. Проверьте учетную запись или начните подключение заново."); btns.forEach(b=>b.disabled=false); }
+    }
+    if (cfg.consent) {
+      document.getElementById("allow").onclick=()=>action("/oauth2/consent",{accept:true});
+      document.getElementById("deny").onclick=()=>action("/oauth2/consent",{accept:false});
+    } else {
+      document.getElementById("login").onclick=()=>{
+        const email=document.getElementById("email"), password=document.getElementById("password");
+        if (!email.reportValidity() || !password.reportValidity()) return;
+        const body={email:email.value,password:password.value};password.value="";
+        void action("/sign-in/email",body);
+      };
+    }
+    btns.forEach(b=>b.disabled=false);
+  };
+  const markup = consent ? '<h1>Разрешить доступ DUMICH ChatGPT?</h1><p>ChatGPT получит доступ к MCP-инструментам DUMICH в пределах вашей активной роли. Инструменты записи сохраняют собственные проверки и подтверждения.</p><p>Запрошенные области доступа: <span id="scope"></span></p><button id="allow" disabled>Разрешить</button> <button id="deny" disabled>Отказать</button>' : '<h1>Вход в DUMICH AI</h1><p>Подключение ChatGPT через Neon Auth.</p><label>Электронная почта <input id="email" type="email" autocomplete="username" required></label><label>Пароль <input id="password" type="password" autocomplete="current-password" required></label><p hidden id="scope"></p><button id="login" disabled>Войти</button>';
+  const html = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DUMICH AI OAuth</title><style nonce="'+nonce+'">body{font:16px system-ui;background:#0b1117;color:#f4f3ef;max-width:440px;margin:12vh auto;padding:24px}label,input{display:block;width:100%;box-sizing:border-box}input,button{padding:12px;margin:8px 0;border-radius:8px;border:1px solid #536571;font:inherit}button{background:#13c8be;color:#0b1117;font-weight:600}button:disabled{opacity:.5}#status{overflow-wrap:anywhere}</style><main><p>DUMRAUF INTELLIGENCE</p>'+markup+'<p id="status" role="status"></p></main><script nonce="'+nonce+'">('+script.toString()+')('+config+');</script></html>';
+  return new Response(html,{headers:{...headers,"content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src "+issuer.origin+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
 }

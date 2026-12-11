@@ -25,3 +25,25 @@ test("challenge preserves existing response and is limited to MCP 401", async ()
   const denied = new Response("denied",{status:401});
   assert.equal(oauth.challenge(new Request("https://api.example.test/v1/memory"),denied),denied);
 });
+
+test("OAuth pages require explicit public client configuration and never reflect the request query", async () => {
+  const disabled = createMcpOAuthResource(env);
+  assert.equal(disabled.discovery(new Request("https://api.example.test/oauth/login")).status,503);
+  const oauth = createMcpOAuthResource({...env,DUMICH_MCP_CLIENT_ID:"public-client",DUMICH_MCP_CLIENT_CALLBACK:"https://chatgpt.com/connector/oauth/example"});
+  for(const name of ["login","consent"]) {
+    const response = oauth.discovery(new Request("https://api.example.test/oauth/"+name+"?bad=%3Cscript%3E"));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+    assert.match(response.headers.get("content-security-policy"),/frame-ancestors 'none'/);
+    const html = await response.text();
+    assert.ok(!html.includes("%3Cscript%3E"));
+    assert.match(html,/DUMICH AI OAuth/);
+    const script = html.match(/<script nonce="[^"]+">([\s\S]*)<\/script>/)[1];
+    assert.doesNotThrow(()=>new Function(script));
+  }
+  assert.equal(oauth.discovery(new Request("https://api.example.test/oauth/login",{method:"POST"})).status,405);
+  assert.equal(oauth.discovery(new Request("https://other.example.test/oauth/login")),null);
+  const invalid = createMcpOAuthResource({...env,DUMICH_MCP_CLIENT_ID:"public-client",DUMICH_MCP_CLIENT_CALLBACK:"https://evil.example/connector/oauth/example"});
+  assert.equal(invalid.discovery(new Request("https://api.example.test/oauth/consent")).status,503);
+});
