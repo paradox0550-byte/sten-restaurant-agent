@@ -7,6 +7,14 @@ export default defineConfig({
       name: "DUMRAUF API",
       source: "./functions/dumrauf-api.mjs",
       env: {
+        DUMICH_MCP_RESOURCE_URL: {
+          value: process.env.DUMICH_MCP_RESOURCE_URL,
+          required: false,
+        },
+        DUMICH_MCP_AUTHORIZATION_SERVER: {
+          value: process.env.DUMICH_MCP_AUTHORIZATION_SERVER,
+          required: false,
+        },
         DUMRAUF_API_TOKEN: {
           value: process.env.DUMRAUF_API_TOKEN,
           required: true,

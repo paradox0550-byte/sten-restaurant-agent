@@ -11,7 +11,14 @@ const tool = (name, description, properties = {}, required = []) => ({
   name, description,
   inputSchema: { type: "object", properties, required, additionalProperties: false }
 });
+const diagnostics = [
+  tool("dumich_health", "Проверка доступности MCP-обработчика. Не проверяет внешние сервисы."),
+  tool("dumich_version", "Версия текущего MCP-протокола и сервера."),
+  tool("dumich_capabilities", "Перечень реально объявленных инструментов MCP."),
+  tool("dumich_integration_status", "Статус конфигурации YouGile без раскрытия секретов. Не является проверкой подключения.")
+];
 const tools = [
+  ...diagnostics,
   tool("yougile_list_projects", "Получить проекты подключённой компании YouGile.", { limit: { type: "integer", minimum: 1, maximum: 100 } }),
   tool("yougile_list_boards", "Получить доски подключённой компании YouGile.", { limit: { type: "integer", minimum: 1, maximum: 100 } }),
   tool("yougile_list_columns", "Получить колонки конкретной доски YouGile.", { boardId: { type: "string", minLength: 1 } }, ["boardId"]),
@@ -46,7 +53,6 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
   if (!env.DUMRAUF_TENANT_ID || tenantId !== env.DUMRAUF_TENANT_ID) return json({error:"yougile_tenant_not_configured"},403);
   if (request.method === "GET") return json({ error: "method_not_allowed", message: "Use Streamable HTTP POST for MCP requests." }, 405);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!env.YOUGILE_API_KEY) return json({ error: "yougile_not_configured" }, 503);
   if (!pool) return json({ error: "database_not_configured" }, 503);
   let message;
   try { message = await readBody(request); } catch (error) { return json({ error: error.message }, error.status ?? 400); }
@@ -63,12 +69,17 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
     });
   }
   if (message.method === "ping") return result(id, {});
-  if (message.method === "tools/list") return result(id, { tools });
+  if (message.method === "tools/list") return result(id, { tools: env.YOUGILE_API_KEY ? tools : diagnostics });
   if (message.method !== "tools/call") return rpcError(id, -32601, "Method not found");
   const name = message.params?.name;
   const args = message.params?.arguments ?? {};
   const known = tools.some(item => item.name === name);
   if (!known) return rpcError(id, -32602, "Unknown tool");
+  if (name === "dumich_health") return result(id, textResult({ mcp: "available", upstreamVerified: false }));
+  if (name === "dumich_version") return result(id, textResult({ protocolVersion: VERSION, serverVersion: "1.0.0" }));
+  if (name === "dumich_capabilities") return result(id, textResult({ tools: (env.YOUGILE_API_KEY ? tools : diagnostics).map(item => item.name) }));
+  if (name === "dumich_integration_status") return result(id, textResult({ yougile: { configured: Boolean(env.YOUGILE_API_KEY), connectivity: "not_checked" } }));
+  if (!env.YOUGILE_API_KEY) return result(id, { ...textResult({ error: "yougile_not_configured" }), isError: true });
   const client = createYouGileClient({ apiKey: env.YOUGILE_API_KEY, baseUrl: env.YOUGILE_BASE_URL || "https://yougile.com/api-v2", fetchImpl });
   try {
     let value;

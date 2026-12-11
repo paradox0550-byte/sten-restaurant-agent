@@ -47,3 +47,24 @@ test("MCP advertises structure preparation but no direct structure write tools",
   assert.ok(!names.includes("yougile_create_board"));
   assert.ok(!names.includes("yougile_create_column"));
 });
+
+test("DUMICH diagnostics work without YouGile credentials and never reveal secrets", async () => {
+  const env = { DUMRAUF_TENANT_ID: "tenant-1" };
+  const call = async (name) => {
+    const response = await handleYouGileMcp({...base,env,request:req({jsonrpc:"2.0",id:9,method:"tools/call",params:{name,arguments:{}}})});
+    return (await response.json()).result;
+  };
+  const health = await call("dumich_health");
+  assert.deepEqual(JSON.parse(health.content[0].text),{mcp:"available",upstreamVerified:false});
+  const status = await call("dumich_integration_status");
+  assert.deepEqual(JSON.parse(status.content[0].text),{yougile:{configured:false,connectivity:"not_checked"}});
+  const caps = JSON.parse((await call("dumich_capabilities")).content[0].text);
+  assert.ok(caps.tools.includes("dumich_health"));
+  assert.ok(!caps.tools.includes("yougile_prepare_task"));
+  assert.equal((await call("yougile_list_projects")).isError,true);
+});
+test("DUMICH diagnostics retain tenant and actor checks", async () => {
+  const request = req({jsonrpc:"2.0",id:10,method:"tools/call",params:{name:"dumich_health"}});
+  assert.equal((await handleYouGileMcp({...base,tenantId:"other",request})).status,403);
+  assert.equal((await handleYouGileMcp({...base,actorId:"",request})).status,403);
+});
