@@ -17,12 +17,14 @@ if (pool) {
   });
 }
 
-const handler = createDumraufApiHandler({ pool });
+const apiHandler = createDumraufApiHandler({ pool });
 
 const oauth = createMcpOAuthResource();
-export default async function (request) {
+async function handler(request) {
   const discovery = oauth?.discovery(request);
   if (discovery) return discovery;
-  const response = await handler(request);
+  const response = await apiHandler(request);
   return oauth ? oauth.challenge(request, response) : response;
 }
+
+export default handler;
