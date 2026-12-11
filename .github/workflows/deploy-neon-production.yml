@@ -62,6 +62,18 @@ jobs:
           NEON_AUTH_JWKS_URL: ${{ secrets.NEON_AUTH_JWKS_URL }}
         run: npx --yes neon@latest deploy --project-id rough-cherry-52252655 --branch Agent --yes --no-env-pull
       
+      - name: Verify public MCP OAuth discovery (no model API calls)
+        shell: bash
+        env:
+          RESOURCE: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp
+          ISSUER: https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth
+        run: |
+          set -euo pipefail
+          metadata="${RESOURCE%/mcp}/.well-known/oauth-protected-resource/mcp"
+          curl --retry 3 --fail --silent --show-error "$metadata" | jq -e --arg resource "$RESOURCE" --arg issuer "$ISSUER" '.resource == $resource and (.authorization_servers | index($issuer) != null)'
+          status=$(curl --silent --show-error -D "$RUNNER_TEMP/mcp-headers" -o /dev/null -w "%{http_code}" "$RESOURCE")
+          test "$status" = 401
+          grep -i "^www-authenticate:" "$RUNNER_TEMP/mcp-headers" | grep -F "$metadata"
       - name: Verify live ALEX agent and model-selected memory.read
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
