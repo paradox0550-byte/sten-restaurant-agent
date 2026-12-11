@@ -151,3 +151,11 @@ test("agent API reports provider quota exhaustion as a retryable service error w
     globalThis.fetch = originalFetch;
   }
 });
+
+test("legacy service token still reaches health and MCP with discovery configured", async () => {
+  const handler = createDumraufApiHandler({pool:fakePool(), env:{...env,DUMICH_MCP_RESOURCE_URL:"https://api.example/mcp",DUMICH_MCP_AUTHORIZATION_SERVER:"https://oauth.example/neondb/auth"}});
+  assert.equal((await handler(request("/v1/health"))).status,200);
+  const response = await handler(request("/mcp",{method:"POST",body:{jsonrpc:"2.0",id:1,method:"tools/list"}}));
+  assert.equal(response.status,200);
+  assert.ok((await response.json()).result.tools.some(item=>item.name==="dumich_health"));
+});
