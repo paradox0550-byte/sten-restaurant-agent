@@ -2,6 +2,11 @@ name: Deploy DUMRAUF API to Neon Production
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_alex_model:
+        description: 'Run optional live paid-model probe'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,7 +79,16 @@ jobs:
           status=$(curl --silent --show-error -D "$RUNNER_TEMP/mcp-headers" -o /dev/null -w "%{http_code}" "$RESOURCE")
           test "$status" = 401
           grep -i "^www-authenticate:" "$RUNNER_TEMP/mcp-headers" | grep -F "$metadata"
+      - name: Verify legacy authenticated API without model calls
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+          DUMRAUF_API_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$DUMRAUF_API_URL/v1/health" -o /dev/null
+          curl --fail --silent --show-error -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$DUMRAUF_API_URL/mcp" | jq -e 'any(.result.tools[]?; .name == "dumich_health")' >/dev/null
       - name: Verify live ALEX agent and model-selected memory.read
+        if: ${{ inputs.verify_alex_model == true }}
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
           DUMRAUF_API_URL: https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
