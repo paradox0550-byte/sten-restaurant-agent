@@ -62,10 +62,9 @@ export function createPostgresTaskBoardRepository({pool,actor}){
   move:({boardId,taskId,status,revision})=>{
    if(!["new","in_progress","review","done"].includes(status)||!Number.isSafeInteger(revision)||revision<0||role==="viewer"||role==="analyst")throw Error("Недопустимое изменение");
    return transaction(async c=>{
-    const r=await c.query("UPDATE dumich_tasks.tasks t SET status=$5,revision=revision+1 WHERE t.tenant_id=$1 AND t.board_id=$2 AND t.task_id=$3 AND t.revision=$4 AND EXISTS(SELECT 1 FROM dumich_tasks.members m WHERE m.tenant_id=t.tenant_id AND m.board_id=t.board_id AND m.actor_id=$6 AND m.role IN ('owner','editor')) RETURNING task_id AS id,status,revision",[tenantId,boardId,taskId,revision,status,id]);
+    const r=await c.query("SELECT dumich_tasks.move_task($1::uuid,$2::uuid,$3,$4::bigint) AS revision",[boardId,taskId,status,revision]);
     if(r.rowCount!==1)throw Error("Задача недоступна или изменена");
-    await c.query("INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES($1,'task.move',now(),$2,'success',$3::jsonb)",[tenantId,id,JSON.stringify({boardId,taskId,status,revision})]);
-    return r.rows[0];
+    return {id:taskId,status,revision:r.rows[0].revision};
    });
   }
  });
