@@ -8,6 +8,13 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  try{
  const runtime=createConnectRuntime({pool,actor,env});
  if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.list(),catalog:connectProviders});
+ const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report)$/.exec(path);
+ if(rm){
+ if(env.DUMICH_CONNECT_REMARKED_ENABLED!=="true")return json({error:"feature_disabled"},503);
+ if(request.method==="GET"&&rm[2]==="latest")return json({snapshot:await runtime.latestGuestSales(rm[1])});
+ if(request.method==="POST"&&rm[2]==="report"){const b=await readJson(request,4096);return json({report:await runtime.guestSales(rm[1],{start:b?.start,end:b?.end})});}
+ return json({error:"not_found"},404);
+ }
  const yg=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/yougile\/(project|boards|columns|prepare|execute)$/.exec(path);
  if(yg)return await handleConnectedYouGile({request,operation:yg[2],id:yg[1],pool,actor,env,json,readJson,runtime});
  if(request.method!=="POST")return json({error:"not_found"},404);
