@@ -484,6 +484,7 @@
     "migrations/011_dev_task_board_create_acl.sql",
     "migrations/012_dev_task_board_members_acl.sql",
     "migrations/013_dev_organization_registry.sql",
+    "migrations/014_dev_organization_write_acl.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",

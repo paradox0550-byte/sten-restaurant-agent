@@ -1,3 +1,4 @@
+import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
 import {handleTaskBoardRequest} from "./task-board-handler.js";
 import {handleDocumentRequest} from "./document-handler.js";
 import { timingSafeEqual, randomUUID } from "node:crypto";
@@ -94,11 +95,12 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
     const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
+    const orgPath = /^\/v1\/organization(?:\/|$)/.test(new URL(request.url).pathname);
     const boardPath = /^\/v1\/task-boards(?:\/|$)/.test(new URL(request.url).pathname);
     const documentPath = /^\/v1\/documents(?:\/|$)/.test(new URL(request.url).pathname);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
-      if (documentPath || boardPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if (documentPath || boardPath || orgPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
       if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
@@ -126,7 +128,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const forMcp = audiences.includes(mcpResource);
         if (isMcp !== forMcp) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       }
-      if ((documentPath || boardPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if ((documentPath || boardPath || orgPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       let membership;
       try {
         membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
@@ -157,6 +159,18 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if (orgPath) {
+        if(env.DUMICH_ORGANIZATION_ENABLED!=="true")return json({error:"feature_disabled"},503);
+        if(!["owner","admin"].includes(authContext.role))return json({error:"forbidden"},403);
+        const registry=createOrganizationRepository({pool,actor:{id:actor,tenantId,role:authContext.role}});
+        if(request.method==="GET"&&path==="/v1/organization")return json(await registry.list());
+        const match=/^\/v1\/organization\/objects(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i.exec(path);
+        if(request.method!=="POST"||!match)return json({error:"not_found"},404);
+        const b=await readJson(request,16384);
+        if(!b||typeof b.name!=="string"||!b.name.trim()||b.name.trim().length>200||!["restaurant","cafe","bar","hotel","resort","sanatorium","foodservice","other"].includes(b.kind)||typeof b.timezone!=="string"||b.timezone.length>100||typeof b.active!=="boolean")return json({error:"invalid_object"},400);
+        try{return json(await registry.save({...b,name:b.name.trim()},match[1]??null),match[1]?200:201);}
+        catch(e){if(e.code==="42501")return json({error:"forbidden"},403);if(e.code==="22023"||e.code==="23514")return json({error:"invalid_object"},400);throw e;}
+      }
       if (boardPath) {
         if (env.DUMICH_TASK_BOARDS_ENABLED !== "true") return json({error:"feature_disabled"},503);
         return await handleTaskBoardRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool,json});

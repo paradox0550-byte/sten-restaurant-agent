@@ -189,7 +189,7 @@ async function apiRequest(path, options = {}) {
   const epoch = sessionEpoch;
   if (!authClient || !API_BASE) throw new Error("Не настроено подключение к API или Neon Auth.");
   const token = await neonAuth?.getJWTToken?.();
-  if (!token) throw new Error("Сессия истекла. Войдите повторно.");
+  if (!token || epoch!==sessionEpoch) throw new Error("Сессия истекла. Войдите повторно.");
   const response = await fetch(API_BASE + path, {
     ...options,
     headers: {
@@ -517,7 +517,32 @@ async function boardAction(action,body={}){
  if(epoch===sessionEpoch)Object.assign(nativeBoards,{boards:list.boards,detail:detail?.board||null});
  }catch(e){if(epoch===sessionEpoch)nativeBoards.error=e.message;}finally{if(epoch===sessionEpoch){nativeBoards.busy=false;if(activePath==="/tasks")render();}}
 }
-function objectsPage(){return `<main class="workspace"><h1>Организация и объекты</h1><section class="card memory-card"><h2>${escapeHtml(currentOrganization?.name||"Организация не определена")}</h2><p>Объекты гостеприимства: рестораны, кафе, бары, отели, курорты и управляющие компании.</p><p role="status">Реестр объектов ещё не подключён к API. Данные не подменяются демонстрационными объектами.</p></section></main>`;}
+let orgRegistry={epoch:-1,busy:false,data:null,error:""};
+const objectKinds={restaurant:"Ресторан",cafe:"Кафе",bar:"Бар",hotel:"Отель",resort:"Курорт",sanatorium:"Санаторий",foodservice:"Общественное питание",other:"Другой объект"};
+async function loadOrganization(input=null,id=null){
+ const epoch=sessionEpoch;
+ if(orgRegistry.epoch!==epoch)orgRegistry={epoch,busy:false,data:null,error:""};
+ if(orgRegistry.busy||LOCAL_FIXTURE)return;
+ orgRegistry.busy=true;orgRegistry.error="";
+ if(activePath==="/objects")render();
+ try{
+ if(input){await apiRequest("/v1/organization/objects"+(id?"/"+encodeURIComponent(id):""),{method:"POST",body:JSON.stringify(input)});}
+ if(epoch!==sessionEpoch)return;
+ const data=await apiRequest("/v1/organization");
+ if(epoch===sessionEpoch)orgRegistry.data=data;
+ }catch(e){if(epoch===sessionEpoch)orgRegistry.error=e.message;}
+ finally{if(epoch===sessionEpoch){orgRegistry.busy=false;if(activePath==="/objects")render();}}
+}
+function objectForm(o,disabled){
+ return `<form data-object-form data-id="${escapeHtml(o?.id||"")}"><label>Название<input name="name" required maxlength="200" value="${escapeHtml(o?.name||"")}"></label><label>Тип<select name="kind">${Object.entries(objectKinds).map(([k,v])=>`<option value="${k}" ${o?.kind===k?"selected":""}>${v}</option>`).join("")}</select></label><label>Часовой пояс<input name="timezone" required maxlength="100" value="${escapeHtml(o?.timezone||"Europe/Moscow")}"></label><label><input type="checkbox" name="active" ${o?.active!==false?"checked":""}> Активен</label><button ${disabled}>${o?"Сохранить":"Создать объект"}</button></form>`;
+}
+function objectsPage(){
+ const s=orgRegistry.epoch===sessionEpoch?orgRegistry:{data:null,busy:false,error:""};
+ const d=s.data,disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ return `<main class="workspace"><h1>Организация и объекты</h1><section class="card memory-card"><h2>${escapeHtml(d?.organization?.name||currentOrganization?.name||"Организация")}</h2><button data-org-refresh ${disabled}>Обновить реестр</button><p role="status">${escapeHtml(s.error|| (s.busy?"Загрузка…":""))}</p>${d?.organization?`<h3>Новый объект</h3>${objectForm(null,disabled)}<h3>Объекты (${d.objects.length})</h3>${d.objects.map(o=>`<details class="card"><summary>${escapeHtml(o.name)} · ${escapeHtml(objectKinds[o.kind])} · ${o.active?"Активен":"Неактивен"}</summary>${objectForm(o,disabled)}</details>`).join("")||"<p>Объектов пока нет.</p>"}`:d?"<p>Организация ещё не зарегистрирована.</p>":""}</section></main>`;
+}
+document.addEventListener("click",e=>{if(e.target.closest("[data-org-refresh]"))void loadOrganization();});
+document.addEventListener("submit",e=>{const f=e.target.closest("[data-object-form]");if(!f)return;e.preventDefault();const d=new FormData(f);void loadOrganization({name:d.get("name"),kind:d.get("kind"),timezone:d.get("timezone"),active:d.has("active")},f.dataset.id||null);});
 function nativeBoardPanel(){
  const s=nativeBoards.epoch===sessionEpoch?nativeBoards:{boards:[],detail:null,error:"",busy:false};
  const d=s.detail,disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
@@ -578,6 +603,7 @@ function render() {
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
+ if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
 }
 function navigate(path) {
  activePath = NAV.some(n => n.path === path) ? path : "/not-found";
