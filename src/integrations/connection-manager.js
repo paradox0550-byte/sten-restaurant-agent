@@ -76,7 +76,8 @@ export async function handleConnectionRequest({request,path,authContext,pool,env
   try {
     if(path==="/v1/connections" && request.method==="GET"){
       const result=await pool.query("SELECT "+columns+" FROM public.dumich_connections WHERE tenant_id=$1",[tenantId]);
-      return json({canManage,providers:providers.map(p=>({...p,connection:publicConnection(result.rows.find(r=>r.provider===p.id))}))});
+      const events=canManage ? (await pool.query("SELECT provider,action,state,created_at FROM public.dumich_connection_events WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 30",[tenantId])).rows : [];
+      return json({canManage,providers:providers.map(p=>({...p,connection:publicConnection(result.rows.find(r=>r.provider===p.id))})),events});
     }
     if(!canManage)return json({error:"forbidden"},403);
     const match=/^\/v1\/connections\/([a-z_]+)\/(save|check|pause|resume|disconnect)$/.exec(path);
