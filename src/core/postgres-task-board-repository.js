@@ -24,14 +24,11 @@ export function createPostgresTaskBoardRepository({pool,actor}){
  return Object.freeze({
   createBoard:({title})=>{writable();title=titleOf(title);return transaction(async c=>{
    const boardId=randomUUID();
-   await c.query("INSERT INTO dumich_tasks.boards(tenant_id,board_id,title) VALUES($1,$2,$3)",[tenantId,boardId,title]);
-   await c.query("INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) VALUES($1,$2,$3,1,'owner')",[tenantId,boardId,id]);
-   await audit(c,"board.create",{boardId});return {id:boardId,title};
+   await c.query("SELECT dumich_tasks.create_board($1::uuid,$2)",[boardId,title]);return {id:boardId,title};
   });},
   createTask:({boardId,title,assigneeId=null})=>{writable();title=titleOf(title);return transaction(async c=>{
-   await access(c,boardId);const taskId=randomUUID();
-   await c.query("INSERT INTO dumich_tasks.tasks(tenant_id,board_id,task_id,title,assignee_id) VALUES($1,$2,$3,$4,$5)",[tenantId,boardId,taskId,title,assigneeId]);
-   await audit(c,"task.create",{boardId,taskId});return {id:taskId,title,status:"new"};
+   const taskId=randomUUID();
+   await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[boardId,taskId,title,assigneeId]);return {id:taskId,title,status:"new"};
   });},
   addMember:({boardId,actorId,memberRole})=>{writable();if(typeof actorId!=="string"||!actorId.trim()||!["editor","viewer"].includes(memberRole))throw Error("Некорректный участник");return transaction(async c=>{
    await access(c,boardId,true);
