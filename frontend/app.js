@@ -1,3 +1,4 @@
+import {analyzeGuests} from "./frontend/guest-analytics.js";
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
 const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
 const createInternalNeonAuth = LOCAL_FIXTURE ? null : (await import("https://esm.sh/@neon/auth@0.8.2")).createInternalNeonAuth;
@@ -643,6 +644,9 @@ function setDates() {
  if (a) a.textContent = date;
  if (b) b.textContent = date;
 }
+let guestAnalytics=null,guestError="";
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1><section class="card memory-card"><h2>Premium Bonus / ReMarked</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
+document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=err.message;}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
@@ -653,7 +657,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/guests" ? guestsPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
