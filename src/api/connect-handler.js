@@ -1,0 +1,22 @@
+import {randomUUID} from "node:crypto";
+import {createConnectRuntime,connectProviders} from "../integrations/connect-runtime.js";
+export async function handleConnectRequest({request,path,pool,actor,env,json,readJson}){
+ if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
+ if(env.DUMICH_CONNECT_ENABLED!=="true")return json({error:"feature_disabled"},503);
+ try{
+ const runtime=createConnectRuntime({pool,actor,env});
+ if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.list(),catalog:connectProviders});
+ if(request.method!=="POST")return json({error:"not_found"},404);
+ if(path==="/v1/integrations/connections"){
+  const body=await readJson(request,24000);return json(await runtime.save(randomUUID(),body),201);
+ }
+ const m=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/(save|check|pause|resume|disconnect|schedule)$/.exec(path);
+ if(!m)return json({error:"not_found"},404);
+ const body=await readJson(request,24000);
+ return json(m[2]==="save"?await runtime.save(m[1],body):await runtime.change(m[1],m[2],body));
+ }catch(e){
+ const status=({"42501":403,"40001":409,"23505":409,"23514":400,"22023":400,"22P02":400})[e?.code]??([400,403,409,413,503].includes(e?.status)?e.status:503);
+ const error=status===403?"forbidden":status===409?"connection_changed_or_duplicate":status===400?"invalid_connection_settings":status===413?"body_too_large":"connection_unavailable";
+ return json({error},status);
+ }
+}
