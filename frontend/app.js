@@ -2,6 +2,15 @@ import {buildManagementOverview} from "./frontend/management-overview.js";
 import {analyzeGuests} from "./frontend/guest-analytics.js";
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
 const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
+// Capture authorization code in memory only and remove query before remote imports.
+let googleCallback=null;
+{
+ const q=new URLSearchParams(location.search);
+ if(q.has("state")&&(q.has("code")||q.has("error"))){
+  googleCallback={state:q.get("state"),code:q.get("code"),denied:q.has("error")};
+  history.replaceState({}, "", location.pathname);
+ }
+}
 const createInternalNeonAuth = LOCAL_FIXTURE ? null : (await import("https://esm.sh/@neon/auth@0.8.2")).createInternalNeonAuth;
 const NAV = [
   {
@@ -116,7 +125,7 @@ function readRoute() {
   if (BASE_PATH !== "/" && path.startsWith(BASE_PATH)) path = "/" + path.slice(BASE_PATH.length);
   return path === "/" ? "/home" : path;
 }
-let activePath = readRoute();
+let activePath = googleCallback ? "/integrations" : readRoute();
 let searchOpen = false;
 let noticeOpen = false;
 let profileOpen = false;
@@ -146,6 +155,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ googleCallback=null;googleOAuthMessage="";
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
  decisionDraft=null;
@@ -244,6 +254,7 @@ async function restoreSession() {
   authBusy = false;
   authReady = true;
   render();
+  if(googleCallback){const cb=googleCallback;googleCallback=null;if(authSession?.user)void finishGoogleOAuth(cb);else{authError="Сессия DUMICH истекла. Войдите и начните подключение Google заново.";render();}}
   if (authSession?.user && activePath === "/alex") loadConversations();
 }
 async function loadConversations() {
@@ -594,7 +605,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-native-boa
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();void boardAction(e.target.dataset.nativeForm,Object.fromEntries(new FormData(e.target)));}});
 function tasksPage(){return `<main class="workspace"><h1>Задачи и поручения</h1>${nativeBoardPanel()}${unifiedPanel()}${decisionPanel()}<p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
 let hubState={epoch:-1,busy:false,providers:null,error:""};
-const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",yougile:"YouGile",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
+const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",yougile:"YouGile",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive",google_calendar:"Google Calendar","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
 const hubCategories={pos:"Кассы и ресторанный учёт",tasks:"Управление задачами",loyalty:"Гости и лояльность",communications:"Коммуникации",documents:"Документы",finance:"Финансы",pms:"Управление отелями"};
 async function loadHub(preference=null){
  const epoch=sessionEpoch;
@@ -644,6 +655,32 @@ async function scopedYouGileAction(id,operation,boardId=null,body=null){
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-yg-boards]");if(b)void scopedYouGileAction(b.dataset.ygBoards,"boards");const c=e.target.closest("[data-yg-board]");if(c)void scopedYouGileAction(c.dataset.ygId,"columns",c.dataset.ygBoard);});
 document.addEventListener("submit",e=>{const f=e.target;if(!f.dataset.ygPrepare)return;e.preventDefault();const d=new FormData(f);void scopedYouGileAction(f.dataset.ygPrepare,"prepare",null,{title:d.get("title"),description:d.get("description"),columnId:d.get("columnId"),boardId:scopedYouGile.boardId});});
+let googleOAuthMessage="";
+const googleProvider=p=>["gmail","google_drive","google_calendar"].includes(p);
+const googleAccess={gmail:"Чтение метаданных Gmail без текста писем",google_drive:"Чтение метаданных файлов без содержимого",google_calendar:"Чтение календарей и событий"};
+function googleConnectForm(provider,objectId=null){
+ const data=connectState.data;
+ return `<form data-google-oauth="${escapeHtml(provider)}"><label>Ресторан<select name="objectId" required>${(data?.objects||[]).filter(o=>!objectId||o.id===objectId).map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join("")}</select></label><p>${escapeHtml(googleAccess[provider])}. Используйте выделенный рабочий аккаунт ресторана.</p><label><input type="checkbox" name="confirm" required> Разрешаю подключение этого аккаунта к выбранному ресторану</label><button ${connectState.busy?"disabled":""}>Продолжить с Google</button></form>`;
+}
+async function startGoogleOAuth(form){
+ if(LOCAL_FIXTURE||connectState.busy)return;
+ const d=new FormData(form);if(!d.has("confirm"))return;
+ const epoch=sessionEpoch;connectState.busy=true;googleOAuthMessage="";render();
+ try{
+ const result=await apiRequest("/v1/integrations/connections/google/begin",{method:"POST",body:JSON.stringify({provider:form.dataset.googleOauth,objectId:d.get("objectId"),confirm:true})});
+ if(epoch!==sessionEpoch)return;
+ const url=new URL(result.authorizationUrl);if(url.origin!=="https://accounts.google.com"||url.pathname!=="/o/oauth2/v2/auth")throw Error("Invalid authorization URL");
+ location.assign(url.href);
+ }catch{if(epoch===sessionEpoch){googleOAuthMessage="Google OAuth недоступен: проверьте конфигурацию и права администратора.";connectState.busy=false;render();}}
+}
+async function finishGoogleOAuth(cb){
+ const epoch=sessionEpoch;activePath="/integrations";history.replaceState({},"",appUrl("/integrations"));
+ if(cb.denied||!cb.code||!cb.state){googleOAuthMessage="Подключение Google отменено.";render();return;}
+ try{await apiRequest("/v1/integrations/connections/google/finish",{method:"POST",body:JSON.stringify({state:cb.state,code:cb.code})});if(epoch===sessionEpoch)googleOAuthMessage="Google: разрешения подтверждены, подключение сохранено.";}
+ catch{if(epoch===sessionEpoch)googleOAuthMessage="Не удалось завершить Google OAuth. Начните подключение заново; проверьте согласие и выбранный рабочий аккаунт.";}
+ finally{if(epoch===sessionEpoch){connectState={epoch:-1,busy:false,data:null,error:""};render();}}
+}
+document.addEventListener("submit",e=>{if(e.target.dataset.googleOauth){e.preventDefault();void startGoogleOAuth(e.target);}});
 function connectPanel(){
  if(LOCAL_FIXTURE)return '<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Локальный fixture: ввод реальных секретов отключён.</p></section>';
  const s=connectState.epoch===sessionEpoch?connectState:{data:null,busy:false,error:""};
@@ -651,6 +688,7 @@ function connectPanel(){
  const field=(name,value="",type="text",required=true)=>`<label>${escapeHtml(name)}<input name="${escapeHtml(name)}" type="${type}" value="${escapeHtml(value)}" maxlength="${type==="password"?4096:200}" ${type==="password"?'autocomplete="new-password" spellcheck="false"':""} ${required?"required":""} ${disabled}></label>`;
  const form=(provider,c=null)=>{
  const spec=d.catalog[provider],configured=c?.configured===true;
+ if(googleProvider(provider))return googleConnectForm(provider,c?.object_id||null);
  return `<form class="memory-form" data-connect-save="${escapeHtml(provider)}" data-id="${escapeHtml(c?.connection_id||"")}" data-revision="${c?.revision||0}">
  <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
  ${field("label",c?.label||hubNames[provider]||provider)}
@@ -664,10 +702,10 @@ function connectPanel(){
  const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
  const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>ID подключения: ${escapeHtml(c.connection_id)}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
- ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
+ ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
  ${c.provider==="yougile"&&c.enabled&&c.state==="verified"?yougileScopePanel(c):""}${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
- return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
- ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>spec.fields.length?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
+ return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p role="status">${escapeHtml(googleOAuthMessage)}</p><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
+ ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>(spec.fields.length||googleProvider(p))?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
  ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
 }
 async function connectAction(path="",body=null){
@@ -686,7 +724,7 @@ async function connectAction(path="",body=null){
 document.addEventListener("click",e=>{
  if(e.target.closest("[data-connect-refresh]"))void connectAction();
  const b=e.target.closest("[data-connect-action]");if(!b)return;
- if(b.dataset.connectAction==="disconnect"&&!confirm("Удалить сохранённые ключи? Отзыв ключа у провайдера выполняется отдельно."))return;
+ if(b.dataset.connectAction==="disconnect"&&!confirm("Удалить сохранённые ключи? Отзыв доступа у провайдера выполняется отдельно (для Google — в настройках аккаунта)."))return;
  if(b.dataset.connectAction==="telegram/activate"){
  if(!confirm("Подключить бота к DUMICH для мониторинга указанной рабочей группы? Убедитесь, что сотрудники уведомлены. Существующий webhook другого сервиса не будет заменён."))return;
  void connectAction("/"+b.dataset.id+"/telegram/activate",{revision:Number(b.dataset.revision),confirm:true});return;
