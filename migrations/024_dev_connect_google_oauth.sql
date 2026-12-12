@@ -13,7 +13,7 @@ CREATE TABLE dumich_connect.google_attempts(
  connection_id uuid NOT NULL,expected_revision bigint NOT NULL CHECK(expected_revision>=0),
  envelope jsonb NOT NULL,expires_at timestamptz NOT NULL,consumed boolean NOT NULL DEFAULT false,
  PRIMARY KEY(tenant_id,attempt_id),
- UNIQUE(tenant_id,object_id,provider),
+ UNIQUE(tenant_id,actor_id,object_id,provider),
  FOREIGN KEY(tenant_id,object_id) REFERENCES dumich_org.objects(tenant_id,object_id)
 );
 ALTER TABLE dumich_connect.google_attempts ENABLE ROW LEVEL SECURITY;
@@ -34,7 +34,7 @@ BEGIN
   IF p IS NULL OR p NOT IN ('gmail','google_drive','google_calendar') OR NOT EXISTS(SELECT 1 FROM dumich_org.objects WHERE tenant_id=t AND object_id=o AND active) THEN RAISE EXCEPTION 'Object unavailable' USING ERRCODE='42501'; END IF;
   SELECT * INTO r FROM dumich_connect.connections WHERE tenant_id=t AND object_id=o AND provider=p FOR UPDATE;
   k:=COALESCE(r.connection_id,gen_random_uuid());rev:=COALESCE(r.revision,0);
-  -- One pending flow per object/provider. Another admin cannot replace an active attempt.
+  -- One pending flow per actor/object/provider; completion checks connection revision.
   DELETE FROM dumich_connect.google_attempts WHERE tenant_id=t AND actor_id=a AND (expires_at<=now() OR (object_id=o AND provider=p));
   INSERT INTO dumich_connect.google_attempts(tenant_id,actor_id,attempt_id,state_digest,object_id,provider,connection_id,expected_revision,envelope,expires_at)
   VALUES(t,a,(b->>'attemptId')::uuid,h,o,p,k,rev,b->'envelope',now()+interval '10 minutes');
