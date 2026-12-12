@@ -29,7 +29,7 @@ export function createYouGilePostgresStore({ pool, clock = () => new Date() } = 
     return result.rows[0];
   }
 
-  async function consumeApproval({ tenantId, actorId, approvalId, fingerprint }) {
+  async function consumeApproval({ tenantId, actorId, approvalId, fingerprint, connectionScope = null }) {
     const result = await pool.query(
       `UPDATE yougile_task_approvals
           SET status = 'executing', consumed_by = $2, consumed_at = $5
@@ -39,13 +39,15 @@ export function createYouGilePostgresStore({ pool, clock = () => new Date() } = 
           AND fingerprint = $4
           AND status = 'pending'
           AND expires_at > $5
+          AND COALESCE(payload->'connectionScope','null'::jsonb) = $6::jsonb
         RETURNING approval_id, tenant_id, requested_by, consumed_by, fingerprint, payload, status, expires_at`,
       [
         required(tenantId, "tenantId"),
         required(actorId, "actorId"),
         required(approvalId, "approvalId"),
         required(fingerprint, "fingerprint"),
-        clock()
+        clock(),
+        JSON.stringify(connectionScope)
       ]
     );
     return result.rows[0] ?? null;
