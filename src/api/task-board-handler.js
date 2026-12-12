@@ -16,5 +16,7 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json}){
  if(parts.length===2&&kind==="members"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer"].includes(body.role))return json({member:await repo.addMember({boardId,actorId:body.actorId,memberRole:body.role})},201);
  if(parts.length===3&&kind==="members"&&taskId==="change"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer","remove"].includes(body.role))return json({member:await repo.changeMember({boardId,actorId:body.actorId,memberRole:body.role})});
  if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="move"&&["new","in_progress","review","done"].includes(body.status)&&Number.isSafeInteger(body.revision)&&body.revision>=0)return json({task:await repo.move({boardId,taskId,status:body.status,revision:body.revision})});
+ if(parts.length===2&&kind==="link"&&(body.objectId===null||uuid.test(body.objectId??"")))return json(await repo.editItem({boardId,objectId:body.objectId,operation:"link"}));
+ if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="assign"&&(body.assigneeId===null||typeof body.assigneeId==="string")&&Number.isSafeInteger(body.revision)&&body.revision>=0)return json(await repo.editItem({boardId,taskId,assigneeId:body.assigneeId,revision:body.revision,operation:"assign"}));
  return json({error:"invalid_operation"},400);
 }

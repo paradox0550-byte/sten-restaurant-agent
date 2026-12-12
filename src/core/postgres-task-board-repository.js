@@ -31,14 +31,17 @@ export function createPostgresTaskBoardRepository({pool,actor}){
   changeMember:({boardId,actorId,memberRole})=>{writable();if(!["editor","viewer","remove"].includes(memberRole))throw Error("Некорректная роль");return transaction(async c=>{
    await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,\'change\',$3)",[boardId,actorId,memberRole]);return {actorId,role:memberRole};
   });},
+  editItem:({boardId,taskId=null,assigneeId=null,revision=null,objectId=null,operation})=>{writable();return transaction(async c=>{
+   await c.query("SELECT dumich_tasks.edit_board_item($1::uuid,$2::uuid,$3,$4::bigint,$5::uuid,$6)",[boardId,taskId,assigneeId,revision,objectId,operation]);return {ok:true};
+  });},
   detail:({boardId})=>transaction(async c=>{
-   const b=await c.query("SELECT b.board_id AS id,b.title,m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3",[tenantId,boardId,id]);
+   const b=await c.query("SELECT b.board_id AS id,b.title,b.object_id AS \"objectId\",m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3",[tenantId,boardId,id]);
    if(b.rowCount!==1)throw Error("Доска недоступна");
    const tasks=await c.query("SELECT task_id AS id,title,status,assignee_id AS \"assigneeId\",revision FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 ORDER BY created_at,task_id LIMIT 500",[tenantId,boardId]);
    const members=await c.query("SELECT actor_id AS \"actorId\",role FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 ORDER BY slot",[tenantId,boardId]);
    return {...b.rows[0],tasks:tasks.rows,members:members.rows};
   }),
-  list:()=>transaction(async c=>(await c.query("SELECT b.board_id AS id,b.title,m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND m.actor_id=$2 ORDER BY b.board_id LIMIT 100",[tenantId,id])).rows),
+  list:()=>transaction(async c=>(await c.query("SELECT b.board_id AS id,b.title,b.object_id AS \"objectId\",m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND m.actor_id=$2 ORDER BY b.board_id LIMIT 100",[tenantId,id])).rows),
   move:({boardId,taskId,status,revision})=>{
    if(!["new","in_progress","review","done"].includes(status)||!Number.isSafeInteger(revision)||revision<0||role==="viewer"||role==="analyst")throw Error("Недопустимое изменение");
    return transaction(async c=>{
