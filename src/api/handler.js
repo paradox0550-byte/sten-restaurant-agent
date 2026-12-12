@@ -1,3 +1,4 @@
+import { handleConnectionRequest } from "../integrations/connection-manager.js";
 import {handleDocumentRequest} from "./document-handler.js";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
@@ -142,6 +143,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if (path === "/v1/connections" || path.startsWith("/v1/connections/")) return await handleConnectionRequest({request,path,authContext,pool:tenantPool,env,json,readJson});
       if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
