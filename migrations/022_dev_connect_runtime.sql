@@ -139,10 +139,23 @@ REVOKE ALL ON FUNCTION dumich_connect.manage(text,uuid,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_connect.manage(text,uuid,jsonb) TO dumich_app_dev;
 -- Scheduler can enumerate due metadata only, never read credentials or change state directly.
 GRANT USAGE ON SCHEMA dumich_connect TO dumich_connect_due_reader,dumich_connect_scheduler;
+GRANT USAGE ON SCHEMA public,dumich_org TO dumich_connect_due_reader;
+GRANT SELECT(tenant_id,auth_user_id,status,role) ON public.dumrauf_auth_memberships TO dumich_connect_due_reader;
+CREATE POLICY due_members ON public.dumrauf_auth_memberships FOR SELECT TO dumich_connect_due_reader USING(true);
+GRANT SELECT(tenant_id,object_id,active) ON dumich_org.objects TO dumich_connect_due_reader;
+CREATE POLICY due_objects ON dumich_org.objects FOR SELECT TO dumich_connect_due_reader USING(true);
+GRANT SELECT(tenant_id,connection_id,object_id,provider,enabled,state) ON dumich_connect.connections TO dumich_connect_due_reader;
+CREATE POLICY due_connections ON dumich_connect.connections FOR SELECT TO dumich_connect_due_reader USING(true);
 GRANT SELECT(tenant_id,connection_id,actor_id,enabled,next_at,claim_until) ON dumich_connect.schedules TO dumich_connect_due_reader;
 CREATE POLICY due_reader ON dumich_connect.schedules FOR SELECT TO dumich_connect_due_reader USING(true);
 CREATE FUNCTION dumich_connect.due_connections() RETURNS TABLE(tenant_id text,connection_id uuid,actor_id text) LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT tenant_id,connection_id,actor_id FROM dumich_connect.schedules WHERE enabled AND next_at<=now() AND (claim_until IS NULL OR claim_until<=now()) ORDER BY next_at,connection_id LIMIT 25;
+ SELECT s.tenant_id,s.connection_id,s.actor_id FROM dumich_connect.schedules s
+ JOIN dumich_connect.connections c ON c.tenant_id=s.tenant_id AND c.connection_id=s.connection_id
+ JOIN dumich_org.objects o ON o.tenant_id=c.tenant_id AND o.object_id=c.object_id
+ WHERE s.enabled AND s.next_at<=now() AND (s.claim_until IS NULL OR s.claim_until<=now())
+ AND c.enabled AND c.state='verified' AND c.provider='iiko' AND o.active
+ AND EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships m WHERE m.tenant_id=s.tenant_id AND m.auth_user_id=s.actor_id AND m.status='active' AND m.role IN ('owner','admin'))
+ ORDER BY s.next_at,s.connection_id LIMIT 25;
 $$;
 ALTER FUNCTION dumich_connect.due_connections() OWNER TO dumich_connect_due_reader;
 REVOKE ALL ON FUNCTION dumich_connect.due_connections() FROM PUBLIC;
