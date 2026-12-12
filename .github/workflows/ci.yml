@@ -1,7 +1,7 @@
 name: DUMICH AI CI
 on:
   push:
-    branches: [main, consolidation/dumich-108-main, dev/dumich-1.1-universal, feat/connect-2-runtime]
+    branches: [main, consolidation/dumich-108-main, dev/dumich-1.1-universal, feat/connect-2-runtime, feat/connect-premium-bonus-import]
   pull_request:
     branches: [main, dev/dumich-1.1-universal]
 permissions:
