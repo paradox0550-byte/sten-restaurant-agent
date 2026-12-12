@@ -40,6 +40,17 @@ export function createPostgresTaskBoardRepository({pool,actor}){
    if(r.rowCount!==1)throw Error("Нет свободного места или сотрудник недоступен");
    await audit(c,"board.member.add",{boardId,actorId,memberRole});return {actorId,role:memberRole};
   });},
+  changeMember:({boardId,actorId,memberRole})=>{writable();if(!["editor","viewer","remove"].includes(memberRole))throw Error("Некорректная роль");return transaction(async c=>{
+   await c.query("SELECT board_id FROM dumich_tasks.boards WHERE tenant_id=$1 AND board_id=$2 FOR UPDATE",[tenantId,boardId]);
+   await access(c,boardId,true);
+   const target=await c.query("SELECT role FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3 AND slot>1 FOR UPDATE",[tenantId,boardId,actorId]);
+   if(target.rowCount!==1)throw Error("Участник недоступен");
+   if(memberRole==="remove"){
+    await c.query("UPDATE dumich_tasks.tasks SET assignee_id=NULL,revision=revision+1 WHERE tenant_id=$1 AND board_id=$2 AND assignee_id=$3",[tenantId,boardId,actorId]);
+    await c.query("DELETE FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3 AND slot>1",[tenantId,boardId,actorId]);
+   }else await c.query("UPDATE dumich_tasks.members SET role=$4 WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3 AND slot>1",[tenantId,boardId,actorId,memberRole]);
+   await audit(c,"board.member.change",{boardId,actorId,memberRole});return {actorId,role:memberRole};
+  });},
   list:()=>transaction(async c=>(await c.query("SELECT b.board_id AS id,b.title,m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND m.actor_id=$2 ORDER BY b.board_id LIMIT 100",[tenantId,id])).rows),
   move:({boardId,taskId,status,revision})=>{
    if(!["new","in_progress","review","done"].includes(status)||!Number.isSafeInteger(revision)||revision<0||role==="viewer"||role==="analyst")throw Error("Недопустимое изменение");
