@@ -55,7 +55,7 @@ export function createConnectRepository({pool,actor}){
  }
  return Object.freeze({invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
 }
-const boundedFetch=fetchImpl=>async(url,options={})=>{
+export const boundedFetch=fetchImpl=>async(url,options={})=>{
  const u=new URL(url);
  if(u.protocol!=="https:"||!["api.telegram.org","yougile.com","app.remarked.ru","api-ru.iiko.services"].includes(u.hostname)||u.username||u.password||u.port)throw fail("UPSTREAM_UNAVAILABLE",502);
  const response=await fetchImpl(url,{...options,redirect:"error",signal:options.signal??AbortSignal.timeout(12000)});
@@ -121,6 +121,19 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  }
  return Object.freeze({
  list:repository.list,
+ // Server-only capability. Never serialize credentials to a response.
+ async withActiveConnection(id,provider,work){
+  const {row,credentials}=await resolve(id,"sync");
+  if(row.provider!==provider||typeof work!=="function")throw fail("invalid_provider");
+  const assertCurrent=async()=>{
+   const current=await repository.resolve(id,"sync");
+   if(current.tenant_id!==actor.tenantId||current.provider!==provider||current.object_id!==row.object_id||String(current.revision)!==String(row.revision))throw fail("revision_changed",409);
+  };
+  await assertCurrent();
+  const result=await work({row,credentials,assertCurrent});
+  await assertCurrent();
+  return result;
+ },
  async save(id,body){
  const settings=settingsOf(body);if(!uuid(id))throw fail("invalid_connection");
  const envelope=body.credentials?vaultFor(env).seal({tenantId:actor.tenantId,objectId:settings.objectId,provider:settings.provider,connectionId:id},body.credentials):undefined;
