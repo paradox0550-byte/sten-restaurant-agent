@@ -1,3 +1,4 @@
+import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
 import {randomUUID} from "node:crypto";
 import {createConnectRuntime,connectProviders} from "../integrations/connect-runtime.js";
 export async function handleConnectRequest({request,path,pool,actor,env,json,readJson}){
@@ -10,6 +11,8 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  if(path==="/v1/integrations/connections"){
   const body=await readJson(request,24000);return json(await runtime.save(randomUUID(),body),201);
  }
+ const telegram=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/telegram\/activate$/.exec(path);
+ if(telegram){const body=await readJson(request,4096);if(body?.confirm!==true)return json({error:"explicit_confirmation_required"},400);return json(await activateTelegramWebhook({pool,actor,env,id:telegram[1],revision:body.revision,runtime}));}
  const m=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/(save|check|pause|resume|disconnect|schedule)$/.exec(path);
  if(!m)return json({error:"not_found"},404);
  const body=await readJson(request,24000);
