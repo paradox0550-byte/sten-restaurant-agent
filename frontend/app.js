@@ -146,6 +146,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
  decisionDraft=null;
@@ -614,6 +615,36 @@ async function telegramAction(action=null,body=null){
  const epoch=sessionEpoch;if(tgState.epoch!==epoch)tgState={epoch,data:null,error:"",busy:false};if(tgState.busy||LOCAL_FIXTURE)return;tgState.busy=true;tgState.error="";
  try{if(action)await apiRequest("/v1/telegram/"+action,{method:"POST",body:JSON.stringify(body)});if(epoch!==sessionEpoch)return;const data=await apiRequest("/v1/telegram");if(epoch===sessionEpoch)tgState.data=data;}catch(e){if(epoch===sessionEpoch)tgState.error=e.message;}finally{if(epoch===sessionEpoch){tgState.busy=false;if(activePath==="/integrations")render();}}
 }
+let notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
+async function notifyAction(id=null,op=null,body=null){
+ if(LOCAL_FIXTURE||notifyState.busy)return;
+ const epoch=sessionEpoch;if(notifyState.epoch!==epoch)notifyState={epoch,data:null,error:"",busy:false,command:null};
+ const s=notifyState;s.busy=true;s.error="";s.command=null;if(activePath==="/integrations")render();
+ try{
+ const base="/v1/telegram/notifications";
+ if(op){const result=await apiRequest(base+"/"+encodeURIComponent(id)+"/"+op,{method:"POST",body:JSON.stringify(body||{})});if(epoch!==sessionEpoch)return;if(op==="enroll")s.command={id,command:result.command,botId:result.botId};}
+ const data=await apiRequest(base);if(epoch===sessionEpoch)s.data=data;
+ }catch{if(epoch===sessionEpoch)s.error="Уведомления недоступны. Проверьте активный webhook, права и подписку директора.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/integrations")render();}}
+}
+function notificationPanel(){
+ const s=notifyState.epoch===sessionEpoch?notifyState:{data:null,error:"",busy:false,command:null},disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ return `<section class="card memory-card"><h2>Telegram · уведомления и отчёты</h2><p>Личные уведомления только после добровольной подписки. Для каждого ресторана нужен активный бот с webhook.</p><button data-notify-load ${disabled}>Загрузить настройки</button><p role="status">${escapeHtml(s.error)}</p>
+ ${s.data?s.data.connections.map(c=>{const f=c.config;return `<section class="card"><h3>${escapeHtml(c.objectName)}</h3><p>Бот ID: ${escapeHtml(c.botId)} · ${escapeHtml(c.timezone)} · ${c.optedIn?"Подписан":"Не подписан"}</p>
+ <button data-notify-enroll="${escapeHtml(c.connectionId)}" ${disabled}>Получить личный код подключения</button><button data-notify-stop="${escapeHtml(c.connectionId)}" ${disabled}>Отписаться</button>
+ ${s.command?.id===c.connectionId?`<p>Отправьте в личном чате именно этого бота команду (действует 10 минут, никому не передавайте):</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(s.command.command)}</pre><button data-notify-load>Проверить подписку / скрыть код</button>`:""}
+ ${s.data.admin?`<form data-notify-config="${escapeHtml(c.connectionId)}" data-revision="${f?.revision||0}"><label>ID директора (активный owner/admin)<input name="directorId" value="${escapeHtml(f?.director_id||currentUser?.id||"")}" required maxlength="256"></label><label>Время ежедневного отчёта (местное)<input type="time" name="reportTime" value="${escapeHtml((f?.report_time||"09:00").slice(0,5))}" required></label><label>Напоминание за минут<input type="number" name="reminderMinutes" min="5" max="1440" value="${f?.reminder_minutes||15}" required></label><label>Эскалация через минут<input type="number" name="escalationMinutes" min="5" max="10080" value="${f?.escalation_minutes||60}" required></label><label><input type="checkbox" name="enabled" ${f?.enabled?"checked":""}> Разрешаю автоматические уведомления</label><button ${disabled}>Сохранить</button></form><button data-notify-disable="${escapeHtml(c.connectionId)}" ${disabled}>Остановить рассылку ресторана</button><p>Очередь: ${escapeHtml(JSON.stringify(c.queue||{}))}</p>`:""}</section>`;}).join("")||"<p>Нет доступных активных ботов.</p>":""}</section>`;
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-notify-load]"))void notifyAction();
+ const a=e.target.closest("[data-notify-enroll]");if(a&&confirm("Получить одноразовый код для личных рабочих уведомлений?"))void notifyAction(a.dataset.notifyEnroll,"enroll",{confirm:true});
+ const b=e.target.closest("[data-notify-stop]");if(b)void notifyAction(b.dataset.notifyStop,"stop",{});
+ const d=e.target.closest("[data-notify-disable]");if(d&&confirm("Остановить рассылку этого ресторана?"))void notifyAction(d.dataset.notifyDisable,"disable",{});
+});
+document.addEventListener("submit",e=>{
+ const f=e.target;if(!f.dataset.notifyConfig)return;e.preventDefault();const d=new FormData(f);
+ void notifyAction(f.dataset.notifyConfig,"configure",{directorId:d.get("directorId"),reportTime:d.get("reportTime"),reminderMinutes:Number(d.get("reminderMinutes")),escalationMinutes:Number(d.get("escalationMinutes")),enabled:d.has("enabled"),revision:Number(f.dataset.revision)});
+});
 function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><h2>Telegram-агент</h2><button data-tg-load ${disabled}>Настройки агента</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<form data-tg-form="chat"><label>ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p><form data-tg-form="route"><input name="chatId" placeholder="ID группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="ID доски" required><input name="managerId" placeholder="ID менеджера" required><button ${disabled}>Сохранить маршрут</button></form><h3>На проверке</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(i.department)} · ${escapeHtml(i.priority)} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}"><input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")}`:""}</section>`;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
@@ -708,7 +739,7 @@ document.addEventListener("submit",e=>{
 function integrationsPage(){
  const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}${notificationPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
