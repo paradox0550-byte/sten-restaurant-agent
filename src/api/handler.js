@@ -1,3 +1,4 @@
+import {handleConnectRequest} from "./connect-handler.js";
 import {handleIikoFinance} from "./iiko-finance-handler.js";
 import {telegramWebhook,telegramAdmin} from "./telegram-handler.js";
 import {createIntegrationHub} from "../core/integration-hub.js";
@@ -169,6 +170,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if(iikoPath)return await handleIikoFinance({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(telegramPath){if(env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);return await telegramAdmin({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},json,readJson});}
       if(hubPath){
+        if(path==="/v1/integrations/connections"||path.startsWith("/v1/integrations/connections/"))return await handleConnectRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
         if(env.DUMICH_INTEGRATION_HUB_ENABLED!=="true")return json({error:"feature_disabled"},503);
         const hub=createIntegrationHub({pool,actor:{id:actor,tenantId,role:authContext.role}});
         if(request.method==="GET"&&path==="/v1/integrations")return json(await hub.list());
