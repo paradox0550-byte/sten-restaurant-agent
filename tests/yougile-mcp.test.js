@@ -68,3 +68,25 @@ test("DUMICH diagnostics retain tenant and actor checks", async () => {
   assert.equal((await handleYouGileMcp({...base,tenantId:"other",request})).status,403);
   assert.equal((await handleYouGileMcp({...base,actorId:"",request})).status,403);
 });
+
+
+test("MCP discovery declares OAuth and accurate read/write annotations", async () => {
+  for (const env of [base.env, { DUMRAUF_TENANT_ID: "tenant-1" }]) {
+    const response = await handleYouGileMcp({...base,env,request:req({jsonrpc:"2.0",id:12,method:"tools/list"})});
+    const {result:{tools}} = await response.json();
+    assert.ok(tools.length >= 4);
+    for (const tool of tools) {
+      assert.deepEqual(tool.securitySchemes,[{type:"oauth2",scopes:["openid"]}]);
+      assert.deepEqual(tool._meta.securitySchemes,tool.securitySchemes);
+      assert.equal(tool.annotations.readOnlyHint,!tool.name.startsWith("yougile_prepare_"));
+      assert.equal(tool.annotations.destructiveHint,false);
+      assert.equal(tool.annotations.openWorldHint,tool.name.startsWith("yougile_"));
+      assert.equal(typeof tool.title,"string");
+    }
+  }
+});
+test("MCP transport declines standalone SSE with explicit Allow header", async () => {
+  const response = await handleYouGileMcp({...base,request:new Request("https://example.test/mcp")});
+  assert.equal(response.status,405);
+  assert.equal(response.headers.get("allow"),"POST");
+});
