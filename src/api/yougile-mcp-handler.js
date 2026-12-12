@@ -24,6 +24,7 @@ function discoveryLog(event, details = {}) {
 }
 const diagnostics = [
   tool("dumich_health", "Проверка доступности MCP-обработчика. Не проверяет внешние сервисы."),
+  tool("dumich_database_health", "Проверка соединения с базой в текущем рабочем пространстве. Не читает бизнес-данные."),
   tool("dumich_version", "Версия текущего MCP-протокола и сервера."),
   tool("dumich_capabilities", "Перечень реально объявленных инструментов MCP."),
   tool("dumich_integration_status", "Статус конфигурации YouGile без раскрытия секретов. Не является проверкой подключения.")
@@ -61,7 +62,12 @@ async function readBody(request) {
 }
 export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, clock, fetchImpl = globalThis.fetch }) {
   if (typeof actorId !== "string" || !actorId.trim()) { discoveryLog("rejected", { reason: "actor_required" }); return json({error:"actor_required"},403); }
-  if (!env.DUMRAUF_TENANT_ID || tenantId !== env.DUMRAUF_TENANT_ID) { discoveryLog("rejected", { reason: "tenant_mismatch" }); return json({error:"yougile_tenant_not_configured"},403); }
+  // The host has verified the JWT, active membership and role before dispatch.
+  if (typeof tenantId !== "string" || !tenantId.trim()) { discoveryLog("rejected", { reason: "tenant_required" }); return json({error:"tenant_required"},403); }
+  // The legacy deployment-wide YouGile credential is NOT shared with other tenants.
+  const legacyTenant = Boolean(env.DUMRAUF_TENANT_ID && tenantId === env.DUMRAUF_TENANT_ID);
+  const integrationAvailable = legacyTenant && Boolean(env.YOUGILE_API_KEY);
+  const visibleTools = integrationAvailable ? tools : diagnostics;
   if (request.method === "GET") { discoveryLog("get_not_supported"); return new Response(null, {status:405,headers:{allow:"POST","cache-control":"no-store"}}); }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!pool) { discoveryLog("rejected", {reason:"database_not_configured"}); return json({ error: "database_not_configured" }, 503); }
@@ -77,12 +83,12 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
       protocolVersion: requested === VERSION ? requested : VERSION,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "dumrauf-yougile", version: "1.0.0" },
-      instructions: "DUMRAUF YouGile tools. Task preparation never creates a task. After showing the exact draft, wait for the user to approve through the protected GitHub yougile-production environment. No execute tool is exposed to the model."
+      instructions: integrationAvailable ? "DUMRAUF YouGile tools. Task preparation never creates a task. After showing the exact draft, wait for the user to approve through the protected GitHub yougile-production environment. No execute tool is exposed to the model." : "DUMICH diagnostics for the authenticated workspace. External integrations are not enabled for this workspace."
     });
   }
   if (message.method === "ping") return result(id, {});
   if (message.method === "tools/list") {
-    const listed = env.YOUGILE_API_KEY ? tools : diagnostics;
+    const listed = visibleTools;
     discoveryLog("tools_list", { count: listed.length });
     return result(id, { tools: listed });
   }
@@ -92,10 +98,25 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
   const known = tools.some(item => item.name === name);
   if (!known) return rpcError(id, -32602, "Unknown tool");
   if (name === "dumich_health") return result(id, textResult({ mcp: "available", upstreamVerified: false }));
+  if (name === "dumich_database_health") {
+    try {
+      const probe = await pool.query("SELECT 1 AS connectivity_check");
+      const ok = probe.rows?.[0]?.connectivity_check === 1;
+      discoveryLog("database_health", { ok });
+      return result(id, { ...textResult({ database: ok ? "available" : "unavailable" }), isError: !ok });
+    } catch {
+      discoveryLog("database_health", { ok: false });
+      return result(id, { ...textResult({ database: "unavailable" }), isError: true });
+    }
+  }
   if (name === "dumich_version") return result(id, textResult({ protocolVersion: VERSION, serverVersion: "1.0.0" }));
-  if (name === "dumich_capabilities") return result(id, textResult({ tools: (env.YOUGILE_API_KEY ? tools : diagnostics).map(item => item.name) }));
-  if (name === "dumich_integration_status") return result(id, textResult({ yougile: { configured: Boolean(env.YOUGILE_API_KEY), connectivity: "not_checked" } }));
-  if (!env.YOUGILE_API_KEY) return result(id, { ...textResult({ error: "yougile_not_configured" }), isError: true });
+  if (name === "dumich_capabilities") return result(id, textResult({ tools: visibleTools.map(item => item.name) }));
+  if (name === "dumich_integration_status") return result(id, textResult({ yougile: { configured: integrationAvailable, connectivity: "not_checked" } }));
+  if (!integrationAvailable) {
+    // Check execution separately from discovery: a forged tools/call cannot use the shared key.
+    discoveryLog("integration_denied");
+    return result(id, { ...textResult({ error: "yougile_not_configured" }), isError: true });
+  }
   const client = createYouGileClient({ apiKey: env.YOUGILE_API_KEY, baseUrl: env.YOUGILE_BASE_URL || "https://yougile.com/api-v2", fetchImpl });
   try {
     let value;
