@@ -35,7 +35,7 @@ export function settingsOf(body){
  if(revision===0&&!body.credentials)throw fail("credential_required");
  return {provider,objectId,label:label.trim(),externalId:externalId.trim(),revision,settings};
 }
-function vaultFor(env){
+export function vaultFor(env){
  try{
  const raw=JSON.parse(env.DUMICH_CONNECT_KEYS_JSON??"{}");
  if(!record(raw))throw Error();
