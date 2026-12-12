@@ -15,7 +15,8 @@ export const connectProviders=Object.freeze({
  remarked:{fields:["purchasesToken"],mapping:"ID точки продаж ReMarked",sync:true},
  premium_bonus:{fields:["apiKey"],mapping:"ID заведения Premium Bonus",sync:false},
  gmail:{fields:[],mapping:"Google OAuth",sync:false},
- google_drive:{fields:[],mapping:"Google OAuth",sync:false}
+ google_drive:{fields:[],mapping:"Google OAuth",sync:false},
+ google_calendar:{fields:[],mapping:"Google OAuth",sync:false}
 });
 function record(v){return v&&typeof v==="object"&&!Array.isArray(v);}
 export function settingsOf(body){
@@ -35,7 +36,7 @@ export function settingsOf(body){
  if(revision===0&&!body.credentials)throw fail("credential_required");
  return {provider,objectId,label:label.trim(),externalId:externalId.trim(),revision,settings};
 }
-function vaultFor(env){
+export function vaultFor(env){
  try{
  const raw=JSON.parse(env.DUMICH_CONNECT_KEYS_JSON??"{}");
  if(!record(raw))throw Error();
@@ -150,7 +151,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  async change(id,op,body){
  if(!uuid(id)||!record(body)||!Number.isSafeInteger(body.revision)||body.revision<1)throw fail("invalid_settings");
  if(op==="check"){
-  const row=await repository.resolve(id,"check");if(Number(row.revision)!==body.revision)throw fail("revision_changed",409);
+  const row=await repository.resolve(id,"check");if(["gmail","google_drive","google_calendar"].includes(row.provider))throw fail("use_google_check",400);if(Number(row.revision)!==body.revision)throw fail("revision_changed",409);
   let result;try{const resolved=await resolve(id,"check");if(Number(resolved.row.revision)!==body.revision)throw fail("revision_changed",409);result=await adapters.check(resolved.row,resolved.credentials);}catch(e){result={verified:false,errorCode:errorCode(e),health:{authorization:"not_confirmed",permission:"not_confirmed",mapping:"not_confirmed"}};}
   return repository.invoke("check",id,{revision:body.revision,...result});
  }
