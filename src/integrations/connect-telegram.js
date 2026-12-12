@@ -1,0 +1,69 @@
+import {createHash,randomBytes} from "node:crypto";
+import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
+import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
+const fail=(code,status)=>Object.assign(Error(code),{code,status});
+const digest=s=>createHash("sha256").update(s).digest("hex");
+const isUuid=s=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
+export function webhookUrl(base,id){
+ if(!isUuid(id))throw fail("invalid_connection",400);
+ let u;try{u=new URL(base);}catch{throw fail("webhook_base_unavailable",503);}
+ if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||u.port||u.pathname!=="/")throw fail("webhook_base_unavailable",503);
+ return u.origin+"/webhooks/telegram/"+id;
+}
+async function bindingTx(pool,actor,args){
+ const c=await pool.connect();let discard;
+ try{
+ await c.query("BEGIN");
+ await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+ await c.query("SELECT dumich_connect.bind_telegram($1::uuid,$2::bigint,$3,$4,$5,$6)",args);
+ await c.query("COMMIT");
+ }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
+}
+export async function activateTelegramWebhook({pool,actor,env,id,revision,fetchImpl=globalThis.fetch,runtime=createConnectRuntime({pool,actor,env}),bind=(...args)=>bindingTx(pool,actor,args)}){
+ if(env.DUMICH_CONNECT_TELEGRAM_ENABLED!=="true"||env.DUMICH_TELEGRAM_ENABLED!=="true")throw fail("feature_disabled",503);
+ if(!Number.isSafeInteger(revision)||revision<1)throw fail("invalid_revision",400);
+ const url=webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id);
+ const guarded=boundedFetch(fetchImpl);
+ return runtime.withActiveConnection(id,"telegram",async({row,credentials,assertCurrent})=>{
+  if(Number(row.revision)!==revision)throw fail("revision_changed",409);
+  const token=credentials.token;
+  if(typeof token!=="string"||!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(token))throw fail("AUTH_DENIED",403);
+  const call=async(method,body)=>{
+   const response=await guarded("https://api.telegram.org/bot"+token+"/"+method,{method:body?"POST":"GET",...(body?{headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{})});
+   const data=await response.json();if(data?.ok!==true)throw fail("INVALID_RESPONSE",502);return data.result;
+  };
+  const bot=await call("getMe");
+  if(bot?.is_bot!==true||!Number.isSafeInteger(bot.id)||bot.id<=0)throw fail("INVALID_RESPONSE",502);
+  const member=await call("getChatMember",{chat_id:row.external_id,user_id:bot.id});
+  if(!["member","administrator","creator"].includes(member?.status)||(!bot.can_read_all_group_messages&&member.status==="member"))throw fail("PERMISSION_UNVERIFIED",403);
+  const existing=await call("getWebhookInfo");
+  if(typeof existing?.url!=="string")throw fail("INVALID_RESPONSE",502);
+  if(existing.url&&existing.url!==url)throw fail("webhook_already_in_use",409);
+  const secret=randomBytes(32).toString("base64url"),hash=digest(secret),botId=String(bot.id);
+  await bind(id,revision,botId,hash,"reserve",null);
+  try{
+   await assertCurrent();
+   if(await call("setWebhook",{url,secret_token:secret,allowed_updates:["message"],drop_pending_updates:false})!==true)throw fail("INVALID_RESPONSE",502);
+   await bind(id,revision,botId,hash,"active",null);
+   return {ok:true,webhook:"registered",messageAccess:"bot_privacy_checked"};
+  }catch(e){
+   try{await bind(id,revision,botId,hash,"error",errorCode(e));}catch{}
+   throw fail("telegram_activation_unconfirmed",503);
+  }
+ });
+}
+export async function connectedTelegramWebhook({request,pool,env,json,readJson,id}){
+ if(env.DUMICH_CONNECT_ENABLED!=="true"||env.DUMICH_CONNECT_TELEGRAM_ENABLED!=="true"||env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);
+ if(request.method!=="POST")return json({error:"method_not_allowed"},405);
+ const secret=request.headers.get("x-telegram-bot-api-secret-token")||"";
+ if(!isUuid(id)||! /^[A-Za-z0-9_-]{43}$/.test(secret))return json({error:"forbidden"},403);
+ try{
+ const update=await readJson(request,262144);
+ const chat=String(update?.message?.chat?.id??"");
+ const item=normalizeTelegramUpdate(update,new Set([chat]));
+ if(!item)return json({ok:true});
+ const result=await pool.query("SELECT dumich_connect.accept_telegram($1::uuid,$2,$3,$4,$5,$6,$7) AS accepted",[id,digest(secret),item.chatId,item.messageId,item.updateId,item.department,item.priority]);
+ // Acknowledge and discard paused, wrong-chat, revoked or duplicate deliveries.
+ return json({ok:true});
+ }catch{return json({error:"telegram_ingest_failed"},503);}
+}
