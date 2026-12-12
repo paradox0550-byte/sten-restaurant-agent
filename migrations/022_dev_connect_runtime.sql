@@ -6,6 +6,7 @@ ALTER TABLE dumich_connect.connections ADD COLUMN external_id text CHECK(length(
  ADD COLUMN health jsonb NOT NULL DEFAULT '{}'::jsonb,
  ADD COLUMN checked_at timestamptz;
 ALTER TABLE dumich_connect.connections ADD CONSTRAINT supported_provider CHECK(provider IN ('iiko','premium_bonus','remarked','telegram','yougile','gmail','google_drive'));
+CREATE UNIQUE INDEX connect_iiko_mapping_unique ON dumich_connect.connections(tenant_id,external_id) WHERE provider='iiko' AND state<>'disabled';
 CREATE TABLE dumich_connect.schedules(
  tenant_id text NOT NULL,connection_id uuid NOT NULL,actor_id text NOT NULL,
  interval_minutes integer NOT NULL CHECK(interval_minutes BETWEEN 60 AND 10080),
@@ -63,8 +64,8 @@ BEGIN
   INSERT INTO dumich_connect.connections(tenant_id,connection_id,object_id,provider,label,external_id,settings,revision)
   VALUES(t,k,(b->>'objectId')::uuid,b->>'provider',b->>'label',b->>'externalId',b->'settings',1) RETURNING * INTO r;
  ELSE
-  IF r.connection_id IS NULL OR NOT EXISTS(SELECT 1 FROM dumich_org.objects WHERE tenant_id=t AND object_id=r.object_id AND active) THEN RAISE EXCEPTION 'Object unavailable' USING ERRCODE='42501'; END IF;
-  IF op<>'resolve' AND (b->>'revision')::bigint IS DISTINCT FROM r.revision THEN RAISE EXCEPTION 'Revision changed' USING ERRCODE='40001'; END IF;
+  IF r.connection_id IS NULL OR (op<>'disconnect' AND NOT EXISTS(SELECT 1 FROM dumich_org.objects WHERE tenant_id=t AND object_id=r.object_id AND active)) THEN RAISE EXCEPTION 'Object unavailable' USING ERRCODE='42501'; END IF;
+  IF op NOT IN ('resolve','snapshot') AND (b->>'revision')::bigint IS DISTINCT FROM r.revision THEN RAISE EXCEPTION 'Revision changed' USING ERRCODE='40001'; END IF;
   IF op='save' THEN
    IF r.object_id IS DISTINCT FROM (b->>'objectId')::uuid OR r.provider IS DISTINCT FROM b->>'provider' THEN RAISE EXCEPTION 'Scope immutable' USING ERRCODE='22023'; END IF;
    IF b->'envelope' IS NULL AND NOT EXISTS(SELECT 1 FROM dumich_connect.credentials WHERE tenant_id=t AND connection_id=k) THEN RAISE EXCEPTION 'Credential required' USING ERRCODE='22023'; END IF;
@@ -86,6 +87,10 @@ BEGIN
     health=CASE WHEN op='disconnect' THEN '{}'::jsonb ELSE health END,revision=revision+1,updated_at=now() WHERE tenant_id=t AND connection_id=k;
   UPDATE dumich_connect.schedules SET enabled=false,claim_id=NULL,claim_until=NULL WHERE tenant_id=t AND connection_id=k;
   event_action:=op;
+ ELSIF op='snapshot' THEN
+  IF NOT r.enabled OR r.state<>'verified' OR r.provider<>'iiko' THEN RAISE EXCEPTION 'Connection unavailable' USING ERRCODE='42501'; END IF;
+  SELECT jsonb_build_object('report',report,'updatedAt',updated_at) INTO result FROM dumich_connect.finance_snapshots WHERE tenant_id=t AND connection_id=k AND revision=r.revision ORDER BY period_end DESC,updated_at DESC LIMIT 1;
+  RETURN result;
  ELSIF op='resolve' THEN
   IF b->>'purpose'='sync' AND (NOT r.enabled OR r.state<>'verified') THEN RAISE EXCEPTION 'Connection disabled' USING ERRCODE='42501'; END IF;
   SELECT jsonb_build_object('keyVersion',key_version,'iv',iv,'ciphertext',ciphertext,'tag',tag) INTO result FROM dumich_connect.credentials WHERE tenant_id=t AND connection_id=k;
