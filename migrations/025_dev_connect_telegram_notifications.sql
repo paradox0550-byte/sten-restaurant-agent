@@ -33,7 +33,7 @@ CREATE TABLE dumich_connect.notify_config(
  FOREIGN KEY(tenant_id,connection_id) REFERENCES dumich_connect.connections(tenant_id,connection_id));
 CREATE TABLE dumich_connect.notify_recipients(
  tenant_id text NOT NULL,connection_id uuid NOT NULL,actor_id text NOT NULL,
- chat_id text NOT NULL CHECK(chat_id ~ '^[1-9][0-9]{0,19} boolean NOT NULL DEFAULT true,
+ chat_id text NOT NULL CHECK(chat_id ~ '^[1-9][0-9]{0,19}$'),bot_id text NOT NULL CHECK(bot_id ~ '^[0-9]{1,20}$'),opted_in boolean NOT NULL DEFAULT true,
  revision bigint NOT NULL DEFAULT 1,updated_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(tenant_id,connection_id,actor_id),
  UNIQUE(tenant_id,connection_id,chat_id),
