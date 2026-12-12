@@ -146,7 +146,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
- integrationStatus=null; integrationBusy=false;
+ integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
  decisionDraft=null;
  taskDraft=null; taskStatus="";
@@ -353,7 +353,7 @@ function topbar() {
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
-    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
+    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><a href="${appUrl("/integrations")}" data-route="/integrations">Подключения</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
 function emptyKpi(label, description, glyph = "database", state = "") {
@@ -460,8 +460,9 @@ async function loadIikoLive(form){
 }
 function iikoLivePanel(){
  const s=iikoLive.epoch===sessionEpoch?iikoLive:{report:null,error:"",busy:false};const r=s.report;
- return `<section class="card memory-card"><h2>iiko · Продажи и себестоимость</h2><form data-iiko-live><label>ID объекта<input name="objectId" required></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить OLAP</button></form><p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${escapeHtml(r.currency)} · ${r.taxBasis==="net"?"Без НДС":"С НДС"}</p><dl>${[["Выручка",r.revenue],["Себестоимость",r.cost],["Food Cost, %",r.foodCost],["ФОТ",r.payroll],["Аренда",r.rent],["Прочие расходы",r.otherExpenses],["Операционная прибыль",r.operatingProfit]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Неполный P&L. Дополните расходы в существующей финансовой форме после сверки периода и налоговой базы.</p>`:""}</section>`;
+ return `<section class="card memory-card"><h2>iiko · Продажи и себестоимость</h2><form data-iiko-live><label>ID объекта<input name="objectId" required></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить OLAP</button><button type="button" data-iiko-snapshot ${s.busy||LOCAL_FIXTURE?"disabled":""}>Последняя синхронизация</button></form><p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${escapeHtml(r.currency)} · ${r.taxBasis==="net"?"Без НДС":"С НДС"}</p><dl>${[["Выручка",r.revenue],["Себестоимость",r.cost],["Food Cost, %",r.foodCost],["ФОТ",r.payroll],["Аренда",r.rent],["Прочие расходы",r.otherExpenses],["Операционная прибыль",r.operatingProfit]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Неполный P&L. Дополните расходы в существующей финансовой форме после сверки периода и налоговой базы.</p>`:""}</section>`;
 }
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-iiko-snapshot]");if(!b||LOCAL_FIXTURE||iikoLive.busy)return;const objectId=b.form.elements.objectId.value;if(!objectId)return;const epoch=sessionEpoch;iikoLive={epoch,busy:true,report:null,error:""};try{const data=await apiRequest("/v1/finance/iiko/latest?objectId="+encodeURIComponent(objectId));if(epoch===sessionEpoch){iikoLive.report=data.snapshot?.report??null;if(!iikoLive.report)iikoLive.error="Синхронизированных данных пока нет";}}catch{if(epoch===sessionEpoch)iikoLive.error="Снимок недоступен";}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}});
 document.addEventListener("submit",e=>{if(e.target.matches("[data-iiko-live]")){e.preventDefault();void loadIikoLive(e.target);}});
 function financePage() {
  return `<main class="workspace"><h1>Финансы и экономика</h1>${iikoLivePanel()}<p>Локальные расчёты · данные не отправляются на сервер. Передача сводки ALEX только после отправки сообщения.</p>
@@ -616,10 +617,98 @@ async function telegramAction(action=null,body=null){
 function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><h2>Telegram-агент</h2><button data-tg-load ${disabled}>Настройки агента</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<form data-tg-form="chat"><label>ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p><form data-tg-form="route"><input name="chatId" placeholder="ID группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="ID доски" required><input name="managerId" placeholder="ID менеджера" required><button ${disabled}>Сохранить маршрут</button></form><h3>На проверке</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(i.department)} · ${escapeHtml(i.priority)} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}"><input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")}`:""}</section>`;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
+let connectState={epoch:-1,busy:false,data:null,error:""};
+let scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
+const connectLabels={unverified:"Не проверено",verified:"Проверка пройдена",error:"Ошибка",disabled:"Отключено",AUTH_DENIED:"Нет доступа",RATE_LIMIT:"Лимит запросов",UPSTREAM_UNAVAILABLE:"Сервис недоступен",PERMISSION_UNVERIFIED:"Права не подтверждены",VAULT_UNAVAILABLE:"Хранилище недоступно",INVALID_RESPONSE:"Некорректный ответ"};
+function yougileScopePanel(c){
+ const s=scopedYouGile.epoch===sessionEpoch&&scopedYouGile.id===c.connection_id?scopedYouGile:null;
+ return `<section class="card"><h4>YouGile · привязанный проект</h4><button type="button" data-yg-boards="${escapeHtml(c.connection_id)}" ${s?.busy?"disabled":""}>Загрузить доски проекта</button>
+ ${s?`<p role="status">${escapeHtml(s.error)}</p>${s.boards.map(b=>`<button type="button" data-yg-board="${escapeHtml(b.id)}" data-yg-id="${escapeHtml(c.connection_id)}" ${s.busy?"disabled":""}>${escapeHtml(b.title||b.id)}</button>`).join(" ")}
+ ${s.boardId&&s.columns.length?`<form data-yg-prepare="${escapeHtml(c.connection_id)}"><label>Колонка<select name="columnId">${s.columns.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.title||x.id)}</option>`).join("")}</select></label><label>Задача<input name="title" maxlength="200" required></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><button ${s.busy?"disabled":""}>Подготовить задачу</button></form>`:""}
+ ${s.draft?`<p>Черновик подготовлен; выполнение требует отдельного доверенного подтверждения.</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(s.draft,null,2))}</pre>`:""}`:""}</section>`;
+}
+async function scopedYouGileAction(id,operation,boardId=null,body=null){
+ if(LOCAL_FIXTURE||scopedYouGile.busy)return;const epoch=sessionEpoch;
+ if(scopedYouGile.epoch!==epoch||scopedYouGile.id!==id||operation==="boards")scopedYouGile={epoch,id,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
+ const s=scopedYouGile;s.busy=true;s.error="";s.draft=null;
+ if(operation==="columns"){s.boardId=null;s.columns=[];}
+ if(activePath==="/integrations")render();
+ try{
+ const data=await apiRequest("/v1/integrations/connections/"+encodeURIComponent(id)+"/yougile/"+operation+(boardId?"?boardId="+encodeURIComponent(boardId):""),body?{method:"POST",body:JSON.stringify(body)}:{});
+ if(epoch!==sessionEpoch||s!==scopedYouGile)return;
+ if(operation==="boards")s.boards=data.boards;
+ if(operation==="columns"){s.columns=data.columns;s.boardId=boardId;}
+ if(operation==="prepare")s.draft=data;
+ }catch{if(epoch===sessionEpoch&&s===scopedYouGile)s.error="Не удалось подтвердить доступ к проекту, доске или колонке.";}
+ finally{if(epoch===sessionEpoch&&s===scopedYouGile){s.busy=false;if(activePath==="/integrations")render();}}
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-yg-boards]");if(b)void scopedYouGileAction(b.dataset.ygBoards,"boards");const c=e.target.closest("[data-yg-board]");if(c)void scopedYouGileAction(c.dataset.ygId,"columns",c.dataset.ygBoard);});
+document.addEventListener("submit",e=>{const f=e.target;if(!f.dataset.ygPrepare)return;e.preventDefault();const d=new FormData(f);void scopedYouGileAction(f.dataset.ygPrepare,"prepare",null,{title:d.get("title"),description:d.get("description"),columnId:d.get("columnId"),boardId:scopedYouGile.boardId});});
+function connectPanel(){
+ if(LOCAL_FIXTURE)return '<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Локальный fixture: ввод реальных секретов отключён.</p></section>';
+ const s=connectState.epoch===sessionEpoch?connectState:{data:null,busy:false,error:""};
+ const d=s.data, disabled=s.busy?"disabled":"";
+ const field=(name,value="",type="text",required=true)=>`<label>${escapeHtml(name)}<input name="${escapeHtml(name)}" type="${type}" value="${escapeHtml(value)}" maxlength="${type==="password"?4096:200}" ${type==="password"?'autocomplete="new-password" spellcheck="false"':""} ${required?"required":""} ${disabled}></label>`;
+ const form=(provider,c=null)=>{
+ const spec=d.catalog[provider],configured=c?.configured===true;
+ return `<form class="memory-form" data-connect-save="${escapeHtml(provider)}" data-id="${escapeHtml(c?.connection_id||"")}" data-revision="${c?.revision||0}">
+ <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ ${field("label",c?.label||hubNames[provider]||provider)}
+ <label>${escapeHtml(spec.mapping)}<input name="externalId" required maxlength="200" value="${escapeHtml(c?.external_id||"")}" ${disabled}></label>
+ ${provider==="iiko"?`<label>Валюта<input name="currency" maxlength="3" required value="${escapeHtml(c?.settings?.currency||"RUB")}"></label><label>НДС<select name="taxBasis"><option value="gross" ${c?.settings?.taxBasis==="gross"?"selected":""}>С НДС</option><option value="net" ${c?.settings?.taxBasis==="net"?"selected":""}>Без НДС</option></select></label>`:""}
+ <p>${configured?"Оставьте все поля секретов пустыми для сохранения текущего ключа; для замены заполните все поля.":"Введите реквизиты, полученные у провайдера."}</p>
+ ${spec.fields.map(n=>field(n,"","password",!configured)).join("")}
+ <label><input type="checkbox" name="confirmMapping" required> Подтверждаю соответствие внешнего ID выбранному ресторану</label>
+ <button ${disabled}>Сохранить настройки</button></form>`;
+ };
+ const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
+ const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>ID подключения: ${escapeHtml(c.connection_id)}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>
+ <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
+ ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
+ ${c.provider==="yougile"&&c.enabled&&c.state==="verified"?yougileScopePanel(c):""}${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
+ return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
+ ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>spec.fields.length?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
+ ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
+}
+async function connectAction(path="",body=null){
+ if(LOCAL_FIXTURE)return;
+ const epoch=sessionEpoch;if(connectState.epoch!==epoch)connectState={epoch,busy:false,data:null,error:""};
+ if(connectState.busy)return;scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};connectState.busy=true;connectState.error="";
+ if(activePath==="/integrations")render();
+ try{
+ const base="/v1/integrations/connections";
+ if(body)await apiRequest(base+path,{method:"POST",body:JSON.stringify(body)});
+ if(epoch!==sessionEpoch)return;
+ const data=await apiRequest(base);if(epoch===sessionEpoch)connectState.data=data;
+ }catch{if(epoch===sessionEpoch)connectState.error="Операция недоступна. Проверьте права, конфигурацию Dev или обновите список после изменения подключения.";}
+ finally{if(epoch===sessionEpoch){connectState.busy=false;if(activePath==="/integrations")render();}}
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-connect-refresh]"))void connectAction();
+ const b=e.target.closest("[data-connect-action]");if(!b)return;
+ if(b.dataset.connectAction==="disconnect"&&!confirm("Удалить сохранённые ключи? Отзыв ключа у провайдера выполняется отдельно."))return;
+ if(b.dataset.connectAction==="telegram/activate"){
+ if(!confirm("Подключить бота к DUMICH для мониторинга указанной рабочей группы? Убедитесь, что сотрудники уведомлены. Существующий webhook другого сервиса не будет заменён."))return;
+ void connectAction("/"+b.dataset.id+"/telegram/activate",{revision:Number(b.dataset.revision),confirm:true});return;
+ }
+ void connectAction("/"+b.dataset.id+"/"+b.dataset.connectAction,{revision:Number(b.dataset.revision)});
+});
+document.addEventListener("submit",e=>{
+ const f=e.target;if(f.dataset.connectSave){
+ e.preventDefault();const p=f.dataset.connectSave,d=new FormData(f),spec=connectState.data?.catalog[p];if(!spec||!d.has("confirmMapping"))return;
+ const credentials=Object.fromEntries(spec.fields.map(k=>[k,String(d.get(k)||"")]));
+ spec.fields.forEach(k=>{f.elements[k].value="";});
+ const existing=connectState.data.connections.find(c=>c.connection_id===f.dataset.id);
+ const body={provider:p,objectId:existing?.object_id||d.get("objectId"),label:d.get("label"),externalId:d.get("externalId"),revision:Number(f.dataset.revision),settings:p==="iiko"?{currency:String(d.get("currency")).toUpperCase(),taxBasis:d.get("taxBasis")}:{},...(Object.values(credentials).some(Boolean)?{credentials}:{})};
+ void connectAction(existing?"/"+existing.connection_id+"/save":"",body);
+ }else if(f.matches("[data-connect-schedule]")){
+ e.preventDefault();const d=new FormData(f);void connectAction("/"+f.dataset.id+"/schedule",{revision:Number(f.dataset.revision),enabled:d.has("enabled"),intervalMinutes:Number(d.get("intervalMinutes"))});
+ }
+});
 function integrationsPage(){
  const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Центр интеграций</h1>${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
@@ -657,7 +746,23 @@ function setDates() {
  if (b) b.textContent = date;
 }
 let guestAnalytics=null,guestError="";
-function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1><section class="card memory-card"><h2>Premium Bonus / ReMarked</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
+let remarkedReport={epoch:-1,report:null,error:"",busy:false};
+function remarkedLivePanel(){
+ const s=remarkedReport.epoch===sessionEpoch?remarkedReport:{report:null,error:"",busy:false};const r=s.report;
+ return `<section class="card memory-card"><h2>ReMarked · PurchasesApi</h2><p>Агрегаты продаж по привязанной точке. Идентификаторы гостей, имена и телефоны не сохраняются. Повторные гости считаются только за выбранный период.</p>
+ <form data-remarked-report><label>ID подключения из центра интеграций<input name="connectionId" required maxlength="36"></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить продажи</button><button type="button" data-remarked-latest ${s.busy||LOCAL_FIXTURE?"disabled":""}>Последняя синхронизация</button></form>
+ <p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${escapeHtml(r.mapping)}</p><dl>${[["Чеки продаж",r.salesReceipts],["Сумма продаж",r.salesAmount],["Гости с идентификатором",r.identifiedGuests],["Повторные гости",r.repeatGuests],["Повторные, %",r.repeatRate],["Анонимные чеки",r.anonymousReceipts],["Исключённые типы заказов",r.excludedOtherOrderTypes]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Это не LTV и не полный RFM; возвраты и прочие типы заказов исключены.</p>`:""}</section>`;
+}
+async function loadRemarkedReport(form,latest=false){
+ if(LOCAL_FIXTURE||remarkedReport.busy)return;const epoch=sessionEpoch;const d=Object.fromEntries(new FormData(form));remarkedReport={epoch,report:null,error:"",busy:true};
+ try{const data=await apiRequest("/v1/integrations/connections/"+encodeURIComponent(d.connectionId)+"/remarked/"+(latest?"latest":"report"),latest?{}:{method:"POST",body:JSON.stringify({start:d.start,end:d.end})});
+ if(epoch===sessionEpoch){remarkedReport.report=latest?data.snapshot?.report??null:data.report;if(!remarkedReport.report)remarkedReport.error="Синхронизированных данных пока нет";}}
+ catch{if(epoch===sessionEpoch)remarkedReport.error="Не удалось загрузить подтверждённые данные ReMarked.";}
+ finally{if(epoch===sessionEpoch){remarkedReport.busy=false;if(activePath==="/guests")render();}}
+}
+document.addEventListener("submit",e=>{if(e.target.matches("[data-remarked-report]")){e.preventDefault();void loadRemarkedReport(e.target);}});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-remarked-latest]");if(b)void loadRemarkedReport(b.form,true);});
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${remarkedLivePanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
 document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=err.message;}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 function render() {
  if (!authReady) {
@@ -673,6 +778,7 @@ function render() {
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
+ if(activePath==="/integrations"&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
  if(activePath==="/integrations"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
 }
