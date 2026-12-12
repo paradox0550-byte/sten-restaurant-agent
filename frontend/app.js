@@ -59,8 +59,9 @@ let chatBusy = false;
 let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
+let connections = null, connectionBusy = false, connectionError = "";
 function clearPrivateState() {
- integrationStatus=null; integrationBusy=false;
+ integrationStatus=null; integrationBusy=false; connections=null; connectionBusy=false; connectionError="";
  unifiedResult=null;
  decisionDraft=null;
  taskDraft=null; taskStatus="";
@@ -159,6 +160,7 @@ async function restoreSession() {
   authReady = true;
   render();
   if (authSession?.user && activePath === "/alex") loadConversations();
+  if (authSession?.user && activePath === "/integrations") void loadConnections();
 }
 async function loadConversations() {
   if (chatBusy || conversationsLoading) return;
@@ -267,7 +269,7 @@ function topbar() {
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
-    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
+    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><a href="${appUrl("/integrations")}" data-route="/integrations">Подключения</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
 function emptyKpi(label, description, glyph = "database", state = "") {
@@ -416,8 +418,52 @@ function unifiedPanel(){if(!LOCAL_FIXTURE)return "";return `<section class="card
 async function runUnified(action){if(!LOCAL_FIXTURE||unifiedBusy)return;const epoch=sessionEpoch;const d=unifiedResult?.decision;if(action==="prepare"&&!confirm("Разрешить передачу синтетического документа mock ALEX?"))return;if(["execute","advance"].includes(action)&&!confirm("Подтвердить показанную тестовую задачу?"))return;unifiedBusy=true;render();try{const r=await fetch("/__local/unified/"+action,{method:action==="fact"?"GET":"POST",headers:{Authorization:"Bearer fixture-manager","X-Local-Preview":"1","Content-Type":"application/json"},...(action==="fact"?{}:{body:JSON.stringify({documentConfirmed:action==="prepare",id:d?.id,confirmed:["execute","advance"].includes(action),fingerprint:d?.approval?.prepared?.approvalFingerprint,status:d?.executionStatus==="in_progress"?"done":"in_progress"})})});const result=await r.json();if(epoch===sessionEpoch)unifiedResult=result;}catch{if(epoch===sessionEpoch)unifiedResult={error:"Local test API unavailable"};}finally{unifiedBusy=false;if(epoch===sessionEpoch&&activePath==="/tasks")render();}}
 function decisionPanel(){return `<section class="card memory-card"><h2>Decision Center · локальный анализ</h2><form class="memory-form" data-decision="compare"><label>Объект<input name="scope" required></label><label>Период<input name="period" type="month" required></label><label>Показатель<input name="metric" required></label><label>Единица<input name="unit" required></label><label>Факт<input name="actual" type="number" step="any" required></label><label>Цель<input name="target" type="number" step="any" required></label><label>Допуск<input name="tolerance" type="number" min="0" step="any" required></label><label>Направление<select name="direction"><option value="max">Не выше цели</option><option value="min">Не ниже цели</option></select></label><label>Источник факта<input name="source" required></label><label>Источник цели<input name="plan" required></label><label><input type="checkbox" name="approved" required> Цель утверждена, единицы и контекст сопоставимы</label><button class="outline-button">Сравнить</button></form>${decisionDraft?`<pre>${escapeHtml(JSON.stringify(decisionDraft,null,2))}</pre>${decisionDraft.deviation?`<button class="outline-button" data-decision-alex>Подготовить запрос ALEX</button>`:""}`:""}</section>`;}
 function tasksPage(){return `<main class="workspace"><h1>Задачи · тестовый режим</h1>${unifiedPanel()}${decisionPanel()}<p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
+const connectionStates={unverified:"Не проверено",verified:"Ключ проверен",error:"Ошибка проверки",paused:"Приостановлено",disconnected:"Отключено"};
+function connectionPanel(){
+ if(LOCAL_FIXTURE)return '<section class="card memory-card"><h2>Connection Manager</h2><p>В локальном fixture ввод и отправка реальных ключей отключены.</p></section>';
+ const disabled=connectionBusy?"disabled":"";
+ const cards=(connections?.providers||[]).map(p=>{
+   const c=p.connection, state=c?.state||"disconnected", revision=c?.revision||0;
+   const active=c?.configured, can=connections.canManage;
+   const buttons=can&&active?[
+     p.probe&&state!=="paused"?["check","Проверить ключ"]:null,
+     state==="paused"?["resume","Возобновить"]:["pause","Приостановить"],
+     ["disconnect","Отключить и удалить ключ"]
+   ].filter(Boolean).map(([action,label])=>`<button type="button" class="outline-button" data-connection-action="${action}" data-provider="${escapeHtml(p.id)}" data-revision="${revision}" ${disabled}>${label}</button>`).join(" "):"";
+   return `<section class="card memory-card"><div class="section-head"><div><span class="eyebrow">INTEGRATION SETTINGS</span><h2>${escapeHtml(p.name)}</h2></div><span class="status-tag">${escapeHtml(connectionStates[state]||"Неизвестно")}</span></div>
+     <p>${p.probe?"Доступна проверка ключа. Синхронизация не запускается.":"Сохранение ключа доступно; проверка и синхронизация ещё не реализованы."}</p>
+     ${c?.checkedAt?`<p>Последняя проверка: ${escapeHtml(new Date(c.checkedAt).toLocaleString("ru-RU"))}</p>`:""}
+     ${can?`<form class="memory-form" data-connection-save="${escapeHtml(p.id)}" data-revision="${revision}">
+       <label>Название подключения<input name="label" required maxlength="100" value="${escapeHtml(c?.label||p.name)}" ${disabled}></label>
+       <label>${escapeHtml(p.credential)}<input name="credential" type="password" maxlength="4096" autocomplete="new-password" spellcheck="false" ${active?"":"required"} ${disabled} placeholder="${active?"Оставьте пустым, чтобы сохранить текущий ключ":"Введите ключ"}"></label>
+       <button class="auth-submit" ${disabled}>${active?"Сохранить настройки / заменить ключ":"Сохранить подключение"}</button>
+     </form>${buttons}`:`<p>${escapeHtml(c?.label||p.name)} · Только просмотр</p>`}
+   </section>`;
+ }).join("");
+ return `<section class="card memory-card"><h2>Connection Manager</h2><p>Ключи хранятся на сервере в зашифрованном виде. Проверка ключа не означает, что данные уже синхронизируются.</p>
+ <button class="outline-button" data-connections-refresh ${disabled}>${connectionBusy?"Загрузка…":"Обновить подключения"}</button>
+ ${connectionError?`<p role="alert" class="auth-error">${escapeHtml(connectionError)}</p>`:""}
+ ${connections&&!connections.canManage?"<p>Изменять подключения могут только владелец и администратор.</p>":""}</section>${cards}`;
+}
+async function loadConnections(){
+ if(LOCAL_FIXTURE||connectionBusy||!currentOrganization)return;
+ const epoch=sessionEpoch;connectionBusy=true;connectionError="";if(activePath==="/integrations")render();
+ try{const data=await apiRequest("/v1/connections");if(epoch===sessionEpoch)connections=data;}
+ catch{if(epoch===sessionEpoch)connectionError="Не удалось загрузить подключения. Проверьте доступность API и миграции.";}
+ finally{if(epoch===sessionEpoch){connectionBusy=false;if(activePath==="/integrations")render();}}
+}
+async function changeConnection(provider,action,body){
+ if(LOCAL_FIXTURE||connectionBusy||!connections?.canManage)return;
+ if(action==="disconnect"&&!confirm("Удалить сохранённый ключ? Отзыв ключа у провайдера выполняется отдельно."))return;
+ const epoch=sessionEpoch;connectionBusy=true;connectionError="";render();
+ try{
+  const result=await apiRequest("/v1/connections/"+encodeURIComponent(provider)+"/"+action,{method:"POST",body:JSON.stringify(body)});
+  if(epoch===sessionEpoch)connections={...connections,providers:connections.providers.map(p=>p.id===provider?{...p,connection:result.connection}:p)};
+ }catch{if(epoch===sessionEpoch)connectionError="Операция не выполнена. Обновите список, проверьте настройки и повторите.";}
+ finally{if(epoch===sessionEpoch){connectionBusy=false;if(activePath==="/integrations")render();}}
+}
 function integrationsPage(){
- return `<main class="workspace"><h1>Интеграции</h1><section class="card memory-card"><h2>DUMICH Core</h2><p>${LOCAL_FIXTURE?"Локальный fixture: реальные проверки отключены.":"Проверка текущей авторизованной сессии и доступности Core. Не проверяет модель, права на документы или YouGile."}</p><button class="outline-button" data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section><section class="card memory-card"><h2>Document Core / YouGile</h2><p>Live операции не активированы. Document ACL: требуется проверка реальных разрешений. YouGile: требуется проверка организации и серверного подтверждения.</p></section></main>`;
+ return `<main class="workspace"><h1>Интеграции</h1>${connectionPanel()}<section class="card memory-card"><h2>DUMICH Core</h2><p>${LOCAL_FIXTURE?"Локальный fixture: реальные проверки отключены.":"Проверка текущей авторизованной сессии и доступности Core. Не проверяет модель, права на документы или YouGile."}</p><button class="outline-button" data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section><section class="card memory-card"><h2>Document Core / YouGile</h2><p>Live операции не активированы. Document ACL: требуется проверка реальных разрешений. YouGile: требуется проверка организации и серверного подтверждения.</p></section></main>`;
 }
 async function checkCore(){
  if(LOCAL_FIXTURE||integrationBusy||!currentUser||!currentOrganization)return;
@@ -474,9 +520,12 @@ function navigate(path) {
  searchOpen = noticeOpen = profileOpen = moreOpen = false;
  render();
  if (activePath === "/alex") loadConversations();
+ if (activePath === "/integrations") void loadConnections();
  window.scrollTo({top:0, behavior:"auto"});
 }
 document.addEventListener("click", event => {
+ if(event.target.closest("[data-connections-refresh]")){void loadConnections();return;}
+ const connectionAction=event.target.closest("[data-connection-action]");if(connectionAction){void changeConnection(connectionAction.dataset.provider,connectionAction.dataset.connectionAction,{revision:Number(connectionAction.dataset.revision)});return;}
  if(event.target.closest("[data-core-check]")){void checkCore();return;}
  const unifiedButton=event.target.closest("[data-unified]");if(unifiedButton){void runUnified(unifiedButton.dataset.unified);return;}
  if(event.target.closest("[data-decision-alex]")&&decisionDraft?.deviation&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй отклонение по введённым пользователем данным. Отдели факты от гипотез, предложи ответственного, срок и критерий проверки. Не выполняй внешних действий. "+JSON.stringify(decisionDraft);navigate("/alex");return;}
@@ -527,6 +576,7 @@ document.addEventListener("click", event => {
 document.addEventListener("input", event=>{const form=event.target.form;if(form?.dataset.finance){saveFinanceDraft(form);if(form.dataset.finance==="pnl"||form.dataset.finance==="investment"){delete financeContexts[form.dataset.finance];delete financeResults[form.dataset.finance];form.parentElement.querySelectorAll("[data-finance-share]").forEach(b=>b.disabled=true);}}});
 document.addEventListener("change",event=>{const form=event.target.form;if(form?.dataset.finance)saveFinanceDraft(form);});
 document.addEventListener("submit", async event => {
+ if(event.target.dataset.connectionSave){event.preventDefault();const form=event.target;const data=new FormData(form);const body={label:String(data.get("label")),revision:Number(form.dataset.revision)};if(data.get("credential"))body.credential=String(data.get("credential"));form.elements.credential.value="";await changeConnection(form.dataset.connectionSave,"save",body);return;}
  if(event.target.dataset.decision==="compare"){event.preventDefault();const d=Object.fromEntries(new FormData(event.target));const a=Number(d.actual),t=Number(d.target),tol=Number(d.tolerance);if(!d.approved||![a,t,tol].every(Number.isFinite)||tol<0)return;decisionDraft={scope:d.scope,period:d.period,metric:d.metric,unit:d.unit,actual:a,target:t,tolerance:tol,direction:d.direction,source:d.source,plan:d.plan,delta:a-t,deviation:(d.direction==="max"?a-t:t-a)>tol};render();return;}
  if(event.target.dataset.task==="prepare"){event.preventDefault();const d=new FormData(event.target);taskDraft=Object.fromEntries(["title","description","project","board","column"].map(k=>[k,String(d.get(k)||"").trim()]));taskStatus="Ожидает локального подтверждения";render();return;}
  if(event.target.dataset.document==="preview"){event.preventDefault();await previewDocument(event.target);return;}
@@ -584,5 +634,5 @@ document.addEventListener("input", event => {
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });
-window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); });
+window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); if(activePath==="/integrations" && authSession?.user) void loadConnections(); });
 restoreSession();
