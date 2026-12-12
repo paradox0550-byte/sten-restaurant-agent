@@ -185,7 +185,7 @@ REVOKE ALL ON FUNCTION dumich_connect.notify_private(uuid,text,text,text,text) F
 GRANT EXECUTE ON FUNCTION dumich_connect.notify_private(uuid,text,text,text,text) TO dumich_app_dev;
 -- Candidates are generated exclusively from current scoped native task boards.
 CREATE FUNCTION dumich_connect.notify_candidates() RETURNS TABLE(tenant_id text,connection_id uuid,object_id uuid,object_name text,timezone text,connection_revision bigint,config_revision bigint,recipient_id text,recipient_revision bigint,chat_id text,kind text,event_key text,board_id uuid,task_id uuid,local_day date)
-LANGUAGE sql STABLE SET search_path=pg_catalog AS $
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WITH cfg AS (
  SELECT x.*,f.director_id,f.enabled_at,f.report_time,f.reminder_minutes,f.escalation_minutes,f.revision AS config_revision,(now() AT TIME ZONE x.timezone)::date AS today
  FROM dumich_connect.notify_active() x JOIN dumich_connect.notify_config f USING(tenant_id,connection_id)
@@ -214,10 +214,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $
  FROM events e JOIN dumich_connect.notify_recipients p ON p.tenant_id=e.tenant_id AND p.connection_id=e.connection_id AND p.actor_id=e.recipient AND p.opted_in AND p.bot_id=e.bot_id
  WHERE dumich_connect.notify_actor_allowed(e.tenant_id,e.object_id,e.recipient)
  AND (e.kind NOT IN ('escalation','daily_report') OR EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships m WHERE m.tenant_id=e.tenant_id AND m.auth_user_id=e.recipient AND m.status='active' AND m.role IN ('owner','admin')));
-$;
+$$;
 ALTER FUNCTION dumich_connect.notify_candidates() OWNER TO dumich_notify_internal;
 REVOKE ALL ON FUNCTION dumich_connect.notify_candidates() FROM PUBLIC;
-CREATE FUNCTION dumich_connect.notify_plan() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_connect.notify_plan() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE n integer;
 BEGIN
  DELETE FROM dumich_connect.notify_codes WHERE expires_at<=now();
@@ -228,8 +228,8 @@ BEGIN
  ORDER BY CASE c.kind WHEN 'escalation' THEN 0 WHEN 'overdue' THEN 1 WHEN 'reminder' THEN 2 WHEN 'assigned' THEN 3 ELSE 4 END,c.tenant_id,c.connection_id,c.event_key LIMIT 1000
  ON CONFLICT(tenant_id,connection_id,event_key) DO NOTHING;
  GET DIAGNOSTICS n=ROW_COUNT;RETURN n;
-END $;
-CREATE FUNCTION dumich_connect.notify_claim() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+END $$;
+CREATE FUNCTION dumich_connect.notify_claim() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE q dumich_connect.notify_queue%ROWTYPE;
 BEGIN
  UPDATE dumich_connect.notify_queue SET state='uncertain',finished_at=now() WHERE state='claimed' AND claimed_at<now()-interval '10 minutes';
@@ -238,9 +238,9 @@ BEGIN
  RETURNING * INTO q;
  IF NOT FOUND THEN RETURN NULL;END IF;
  RETURN jsonb_build_object('tenantId',q.tenant_id,'id',q.id,'claimId',q.claim_id);
-END $;
+END $$;
 -- Revalidate immediately before delivery; no task titles or raw messages in payload.
-CREATE FUNCTION dumich_connect.notify_payload(t text,k uuid,lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_connect.notify_payload(t text,k uuid,lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE q dumich_connect.notify_queue%ROWTYPE; c record; secret jsonb; data jsonb; stats jsonb;
 BEGIN
  SELECT * INTO q FROM dumich_connect.notify_queue WHERE tenant_id=t AND id=k AND state='claimed' AND claim_id=lease AND claimed_at>=now()-interval '10 minutes';
@@ -256,8 +256,8 @@ BEGIN
  data:=data||jsonb_build_object('stats',stats);
  END IF;
  RETURN jsonb_build_object('scope',jsonb_build_object('tenantId',t,'connectionId',q.connection_id,'objectId',c.object_id,'provider','telegram'),'envelope',secret,'chatId',c.chat_id,'botId',(SELECT w.bot_id FROM dumich_connect.telegram_webhooks w WHERE w.tenant_id=t AND w.connection_id=q.connection_id),'data',data);
-END $;
-CREATE FUNCTION dumich_connect.notify_finish(t text,k uuid,lease uuid,outcome text,retry_seconds integer DEFAULT 60) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+END $$;
+CREATE FUNCTION dumich_connect.notify_finish(t text,k uuid,lease uuid,outcome text,retry_seconds integer DEFAULT 60) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  IF outcome IS NULL OR outcome NOT IN ('sent','failed','uncertain','cancelled','retry') THEN RAISE EXCEPTION 'Invalid state' USING ERRCODE='22023';END IF;
  UPDATE dumich_connect.notify_queue SET state=CASE WHEN outcome='retry' AND attempts<5 THEN 'pending' WHEN outcome='retry' THEN 'failed' ELSE outcome END,
@@ -265,7 +265,7 @@ BEGIN
  finished_at=CASE WHEN outcome='retry' AND attempts<5 THEN NULL ELSE now() END,claim_id=NULL
  WHERE tenant_id=t AND id=k AND state='claimed' AND claim_id=lease;
  RETURN FOUND;
-END $;
+END $$;
 ALTER FUNCTION dumich_connect.notify_plan() OWNER TO dumich_notify_internal;
 ALTER FUNCTION dumich_connect.notify_claim() OWNER TO dumich_notify_internal;
 ALTER FUNCTION dumich_connect.notify_payload(text,uuid,uuid) OWNER TO dumich_notify_internal;
@@ -425,7 +425,7 @@ REVOKE ALL ON FUNCTION dumich_connect.notify_private(uuid,text,text,text,text) F
 GRANT EXECUTE ON FUNCTION dumich_connect.notify_private(uuid,text,text,text,text) TO dumich_app_dev;
 -- Candidates are generated exclusively from current scoped native task boards.
 CREATE FUNCTION dumich_connect.notify_candidates() RETURNS TABLE(tenant_id text,connection_id uuid,object_id uuid,object_name text,timezone text,connection_revision bigint,config_revision bigint,recipient_id text,recipient_revision bigint,chat_id text,kind text,event_key text,board_id uuid,task_id uuid,local_day date)
-LANGUAGE sql STABLE SET search_path=pg_catalog AS $
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WITH cfg AS (
  SELECT x.*,f.director_id,f.enabled_at,f.report_time,f.reminder_minutes,f.escalation_minutes,f.revision AS config_revision,(now() AT TIME ZONE x.timezone)::date AS today
  FROM dumich_connect.notify_active() x JOIN dumich_connect.notify_config f USING(tenant_id,connection_id)
@@ -454,10 +454,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $
  FROM events e JOIN dumich_connect.notify_recipients p ON p.tenant_id=e.tenant_id AND p.connection_id=e.connection_id AND p.actor_id=e.recipient AND p.opted_in
  WHERE dumich_connect.notify_actor_allowed(e.tenant_id,e.object_id,e.recipient)
  AND (e.kind NOT IN ('escalation','daily_report') OR EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships m WHERE m.tenant_id=e.tenant_id AND m.auth_user_id=e.recipient AND m.status='active' AND m.role IN ('owner','admin')));
-$;
+$$;
 ALTER FUNCTION dumich_connect.notify_candidates() OWNER TO dumich_notify_internal;
 REVOKE ALL ON FUNCTION dumich_connect.notify_candidates() FROM PUBLIC;
-CREATE FUNCTION dumich_connect.notify_plan() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_connect.notify_plan() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE n integer;
 BEGIN
  DELETE FROM dumich_connect.notify_codes WHERE expires_at<=now();
@@ -468,8 +468,8 @@ BEGIN
  ORDER BY CASE c.kind WHEN 'escalation' THEN 0 WHEN 'overdue' THEN 1 WHEN 'reminder' THEN 2 WHEN 'assigned' THEN 3 ELSE 4 END,c.tenant_id,c.connection_id,c.event_key LIMIT 1000
  ON CONFLICT(tenant_id,connection_id,event_key) DO NOTHING;
  GET DIAGNOSTICS n=ROW_COUNT;RETURN n;
-END $;
-CREATE FUNCTION dumich_connect.notify_claim() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+END $$;
+CREATE FUNCTION dumich_connect.notify_claim() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE q dumich_connect.notify_queue%ROWTYPE;
 BEGIN
  UPDATE dumich_connect.notify_queue SET state='uncertain',finished_at=now() WHERE state='claimed' AND claimed_at<now()-interval '10 minutes';
@@ -478,9 +478,9 @@ BEGIN
  RETURNING * INTO q;
  IF NOT FOUND THEN RETURN NULL;END IF;
  RETURN jsonb_build_object('tenantId',q.tenant_id,'id',q.id,'claimId',q.claim_id);
-END $;
+END $$;
 -- Revalidate immediately before delivery; no task titles or raw messages in payload.
-CREATE FUNCTION dumich_connect.notify_payload(t text,k uuid,lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_connect.notify_payload(t text,k uuid,lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE q dumich_connect.notify_queue%ROWTYPE; c record; secret jsonb; data jsonb; stats jsonb;
 BEGIN
  SELECT * INTO q FROM dumich_connect.notify_queue WHERE tenant_id=t AND id=k AND state='claimed' AND claim_id=lease AND claimed_at>=now()-interval '10 minutes';
@@ -496,8 +496,8 @@ BEGIN
  data:=data||jsonb_build_object('stats',stats);
  END IF;
  RETURN jsonb_build_object('scope',jsonb_build_object('tenantId',t,'connectionId',q.connection_id,'objectId',c.object_id,'provider','telegram'),'envelope',secret,'chatId',c.chat_id,'data',data);
-END $;
-CREATE FUNCTION dumich_connect.notify_finish(t text,k uuid,lease uuid,outcome text,retry_seconds integer DEFAULT 60) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+END $$;
+CREATE FUNCTION dumich_connect.notify_finish(t text,k uuid,lease uuid,outcome text,retry_seconds integer DEFAULT 60) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  IF outcome IS NULL OR outcome NOT IN ('sent','failed','uncertain','cancelled','retry') THEN RAISE EXCEPTION 'Invalid state' USING ERRCODE='22023';END IF;
  UPDATE dumich_connect.notify_queue SET state=CASE WHEN outcome='retry' AND attempts<5 THEN 'pending' WHEN outcome='retry' THEN 'failed' ELSE outcome END,
@@ -505,7 +505,7 @@ BEGIN
  finished_at=CASE WHEN outcome='retry' AND attempts<5 THEN NULL ELSE now() END,claim_id=NULL
  WHERE tenant_id=t AND id=k AND state='claimed' AND claim_id=lease;
  RETURN FOUND;
-END $;
+END $$;
 ALTER FUNCTION dumich_connect.notify_plan() OWNER TO dumich_notify_internal;
 ALTER FUNCTION dumich_connect.notify_claim() OWNER TO dumich_notify_internal;
 ALTER FUNCTION dumich_connect.notify_payload(text,uuid,uuid) OWNER TO dumich_notify_internal;
@@ -665,7 +665,7 @@ REVOKE ALL ON FUNCTION dumich_connect.notify_private(uuid,text,text,text,text) F
 GRANT EXECUTE ON FUNCTION dumich_connect.notify_private(uuid,text,text,text,text) TO dumich_app_dev;
 -- Candidates are generated exclusively from current scoped native task boards.
 CREATE FUNCTION dumich_connect.notify_candidates() RETURNS TABLE(tenant_id text,connection_id uuid,object_id uuid,object_name text,timezone text,connection_revision bigint,config_revision bigint,recipient_id text,recipient_revision bigint,chat_id text,kind text,event_key text,board_id uuid,task_id uuid,local_day date)
-LANGUAGE sql STABLE SET search_path=pg_catalog AS $
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
  WITH cfg AS (
  SELECT x.*,f.director_id,f.enabled_at,f.report_time,f.reminder_minutes,f.escalation_minutes,f.revision AS config_revision,(now() AT TIME ZONE x.timezone)::date AS today
  FROM dumich_connect.notify_active() x JOIN dumich_connect.notify_config f USING(tenant_id,connection_id)
@@ -694,10 +694,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $
  FROM events e JOIN dumich_connect.notify_recipients p ON p.tenant_id=e.tenant_id AND p.connection_id=e.connection_id AND p.actor_id=e.recipient AND p.opted_in
  WHERE dumich_connect.notify_actor_allowed(e.tenant_id,e.object_id,e.recipient)
  AND (e.kind NOT IN ('escalation','daily_report') OR EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships m WHERE m.tenant_id=e.tenant_id AND m.auth_user_id=e.recipient AND m.status='active' AND m.role IN ('owner','admin')));
-$;
+$$;
 ALTER FUNCTION dumich_connect.notify_candidates() OWNER TO dumich_notify_internal;
 REVOKE ALL ON FUNCTION dumich_connect.notify_candidates() FROM PUBLIC;
-CREATE FUNCTION dumich_connect.notify_plan() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_connect.notify_plan() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE n integer;
 BEGIN
  DELETE FROM dumich_connect.notify_codes WHERE expires_at<=now();
@@ -708,8 +708,8 @@ BEGIN
  ORDER BY CASE c.kind WHEN 'escalation' THEN 0 WHEN 'overdue' THEN 1 WHEN 'reminder' THEN 2 WHEN 'assigned' THEN 3 ELSE 4 END,c.tenant_id,c.connection_id,c.event_key LIMIT 1000
  ON CONFLICT(tenant_id,connection_id,event_key) DO NOTHING;
  GET DIAGNOSTICS n=ROW_COUNT;RETURN n;
-END $;
-CREATE FUNCTION dumich_connect.notify_claim() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+END $$;
+CREATE FUNCTION dumich_connect.notify_claim() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE q dumich_connect.notify_queue%ROWTYPE;
 BEGIN
  UPDATE dumich_connect.notify_queue SET state='uncertain',finished_at=now() WHERE state='claimed' AND claimed_at<now()-interval '10 minutes';
@@ -718,9 +718,9 @@ BEGIN
  RETURNING * INTO q;
  IF NOT FOUND THEN RETURN NULL;END IF;
  RETURN jsonb_build_object('tenantId',q.tenant_id,'id',q.id,'claimId',q.claim_id);
-END $;
+END $$;
 -- Revalidate immediately before delivery; no task titles or raw messages in payload.
-CREATE FUNCTION dumich_connect.notify_payload(t text,k uuid,lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_connect.notify_payload(t text,k uuid,lease uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE q dumich_connect.notify_queue%ROWTYPE; c record; secret jsonb; data jsonb; stats jsonb;
 BEGIN
  SELECT * INTO q FROM dumich_connect.notify_queue WHERE tenant_id=t AND id=k AND state='claimed' AND claim_id=lease AND claimed_at>=now()-interval '10 minutes';
@@ -736,8 +736,8 @@ BEGIN
  data:=data||jsonb_build_object('stats',stats);
  END IF;
  RETURN jsonb_build_object('scope',jsonb_build_object('tenantId',t,'connectionId',q.connection_id,'objectId',c.object_id,'provider','telegram'),'envelope',secret,'chatId',c.chat_id,'data',data);
-END $;
-CREATE FUNCTION dumich_connect.notify_finish(t text,k uuid,lease uuid,outcome text,retry_seconds integer DEFAULT 60) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+END $$;
+CREATE FUNCTION dumich_connect.notify_finish(t text,k uuid,lease uuid,outcome text,retry_seconds integer DEFAULT 60) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  IF outcome IS NULL OR outcome NOT IN ('sent','failed','uncertain','cancelled','retry') THEN RAISE EXCEPTION 'Invalid state' USING ERRCODE='22023';END IF;
  UPDATE dumich_connect.notify_queue SET state=CASE WHEN outcome='retry' AND attempts<5 THEN 'pending' WHEN outcome='retry' THEN 'failed' ELSE outcome END,
@@ -745,7 +745,7 @@ BEGIN
  finished_at=CASE WHEN outcome='retry' AND attempts<5 THEN NULL ELSE now() END,claim_id=NULL
  WHERE tenant_id=t AND id=k AND state='claimed' AND claim_id=lease;
  RETURN FOUND;
-END $;
+END $$;
 ALTER FUNCTION dumich_connect.notify_plan() OWNER TO dumich_notify_internal;
 ALTER FUNCTION dumich_connect.notify_claim() OWNER TO dumich_notify_internal;
 ALTER FUNCTION dumich_connect.notify_payload(text,uuid,uuid) OWNER TO dumich_notify_internal;
