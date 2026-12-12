@@ -7,6 +7,7 @@ ALTER TABLE dumich_connect.connections ADD COLUMN external_id text CHECK(length(
  ADD COLUMN checked_at timestamptz;
 ALTER TABLE dumich_connect.connections ADD CONSTRAINT supported_provider CHECK(provider IN ('iiko','premium_bonus','remarked','telegram','yougile','gmail','google_drive'));
 CREATE UNIQUE INDEX connect_iiko_mapping_unique ON dumich_connect.connections(tenant_id,external_id) WHERE provider='iiko' AND state<>'disabled';
+CREATE UNIQUE INDEX connect_remarked_mapping_unique ON dumich_connect.connections(tenant_id,external_id) WHERE provider='remarked' AND state<>'disabled';
 CREATE TABLE dumich_connect.schedules(
  tenant_id text NOT NULL,connection_id uuid NOT NULL,actor_id text NOT NULL,
  interval_minutes integer NOT NULL CHECK(interval_minutes BETWEEN 60 AND 10080),
@@ -20,7 +21,7 @@ CREATE TABLE dumich_connect.events(
  error_code text CHECK(error_code IN ('AUTH_DENIED','RATE_LIMIT','UPSTREAM_UNAVAILABLE','PERMISSION_UNVERIFIED','VAULT_UNAVAILABLE','INVALID_RESPONSE')),
  occurred_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant_id,event_id),
  FOREIGN KEY(tenant_id,connection_id) REFERENCES dumich_connect.connections(tenant_id,connection_id));
-CREATE TABLE dumich_connect.finance_snapshots(
+CREATE TABLE dumich_connect.sync_snapshots(
  tenant_id text NOT NULL,connection_id uuid NOT NULL,period_start date NOT NULL,period_end date NOT NULL,
  revision bigint NOT NULL,report jsonb NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(tenant_id,connection_id,period_start,period_end),
@@ -34,14 +35,14 @@ CREATE POLICY connect_runtime_member ON public.dumrauf_auth_memberships FOR SELE
 GRANT SELECT ON dumich_org.objects TO dumich_connect_runtime;
 CREATE POLICY connect_runtime_objects ON dumich_org.objects FOR SELECT TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true));
 DO $$ DECLARE tab text; BEGIN
- FOREACH tab IN ARRAY ARRAY['connections','credentials','schedules','events','finance_snapshots'] LOOP
+ FOREACH tab IN ARRAY ARRAY['connections','credentials','schedules','events','sync_snapshots'] LOOP
  EXECUTE format('ALTER TABLE dumich_connect.%I ENABLE ROW LEVEL SECURITY',tab);
  EXECUTE format('ALTER TABLE dumich_connect.%I FORCE ROW LEVEL SECURITY',tab);
  EXECUTE format('REVOKE ALL ON dumich_connect.%I FROM PUBLIC,dumich_app_dev',tab);
  EXECUTE format('CREATE POLICY runtime_scope ON dumich_connect.%I TO dumich_connect_runtime USING (tenant_id=current_setting(''app.tenant_id'',true)) WITH CHECK (tenant_id=current_setting(''app.tenant_id'',true))',tab);
  END LOOP;
 END $$;
-GRANT SELECT,INSERT,UPDATE ON dumich_connect.connections,dumich_connect.schedules,dumich_connect.finance_snapshots TO dumich_connect_runtime;
+GRANT SELECT,INSERT,UPDATE ON dumich_connect.connections,dumich_connect.schedules,dumich_connect.sync_snapshots TO dumich_connect_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON dumich_connect.credentials TO dumich_connect_runtime;
 GRANT SELECT,INSERT ON dumich_connect.events TO dumich_connect_runtime;
 
@@ -88,8 +89,8 @@ BEGIN
   UPDATE dumich_connect.schedules SET enabled=false,claim_id=NULL,claim_until=NULL WHERE tenant_id=t AND connection_id=k;
   event_action:=op;
  ELSIF op='snapshot' THEN
-  IF NOT r.enabled OR r.state<>'verified' OR r.provider<>'iiko' THEN RAISE EXCEPTION 'Connection unavailable' USING ERRCODE='42501'; END IF;
-  SELECT jsonb_build_object('report',report,'updatedAt',updated_at) INTO result FROM dumich_connect.finance_snapshots WHERE tenant_id=t AND connection_id=k AND revision=r.revision ORDER BY period_end DESC,updated_at DESC LIMIT 1;
+  IF NOT r.enabled OR r.state<>'verified' OR r.provider NOT IN ('iiko','remarked') THEN RAISE EXCEPTION 'Connection unavailable' USING ERRCODE='42501'; END IF;
+  SELECT jsonb_build_object('report',report,'updatedAt',updated_at) INTO result FROM dumich_connect.sync_snapshots WHERE tenant_id=t AND connection_id=k AND revision=r.revision ORDER BY period_end DESC,updated_at DESC LIMIT 1;
   RETURN result;
  ELSIF op='resolve' THEN
   IF b->>'purpose'='sync' AND (NOT r.enabled OR r.state<>'verified') THEN RAISE EXCEPTION 'Connection disabled' USING ERRCODE='42501'; END IF;
@@ -103,14 +104,14 @@ BEGIN
   UPDATE dumich_connect.schedules SET enabled=enabled AND event_outcome='success',claim_id=NULL,claim_until=NULL WHERE tenant_id=t AND connection_id=k;
   event_action:='check';
  ELSIF op='schedule' THEN
-  IF r.provider<>'iiko' OR NOT r.enabled OR r.state<>'verified' THEN RAISE EXCEPTION 'Sync unavailable' USING ERRCODE='22023'; END IF;
+  IF r.provider NOT IN ('iiko','remarked') OR NOT r.enabled OR r.state<>'verified' THEN RAISE EXCEPTION 'Sync unavailable' USING ERRCODE='22023'; END IF;
   INSERT INTO dumich_connect.schedules(tenant_id,connection_id,actor_id,interval_minutes,enabled,next_at)
   VALUES(t,k,a,(b->>'intervalMinutes')::integer,(b->>'enabled')::boolean,now())
   ON CONFLICT(tenant_id,connection_id) DO UPDATE SET actor_id=a,interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,next_at=now(),claim_id=NULL,claim_until=NULL,failures=0;
   UPDATE dumich_connect.connections SET revision=revision+1,updated_at=now() WHERE tenant_id=t AND connection_id=k;
   event_action:='schedule';
  ELSIF op='claim' THEN
-  IF r.provider<>'iiko' OR NOT r.enabled OR r.state<>'verified' THEN RETURN NULL; END IF;
+  IF r.provider NOT IN ('iiko','remarked') OR NOT r.enabled OR r.state<>'verified' THEN RETURN NULL; END IF;
   SELECT * INTO s FROM dumich_connect.schedules WHERE tenant_id=t AND connection_id=k FOR UPDATE;
   IF NOT FOUND OR NOT s.enabled OR s.actor_id<>a OR s.next_at>now() OR (s.claim_until IS NOT NULL AND s.claim_until>now()) THEN RETURN NULL; END IF;
   UPDATE dumich_connect.schedules SET claim_id=(b->>'claimId')::uuid,claim_until=now()+interval '5 minutes' WHERE tenant_id=t AND connection_id=k;
@@ -120,7 +121,7 @@ BEGIN
   IF NOT FOUND OR s.claim_id IS DISTINCT FROM (b->>'claimId')::uuid OR s.claim_until<=now() OR NOT s.enabled OR s.actor_id<>a OR NOT r.enabled OR r.state<>'verified' THEN RAISE EXCEPTION 'Claim expired' USING ERRCODE='40001'; END IF;
   err:=b->>'errorCode';event_outcome:=CASE WHEN err IS NULL THEN 'success' ELSE 'error' END;
   IF err IS NULL THEN
-   INSERT INTO dumich_connect.finance_snapshots(tenant_id,connection_id,period_start,period_end,revision,report)
+   INSERT INTO dumich_connect.sync_snapshots(tenant_id,connection_id,period_start,period_end,revision,report)
    VALUES(t,k,(b->>'start')::date,(b->>'end')::date,r.revision,b->'report')
    ON CONFLICT(tenant_id,connection_id,period_start,period_end) DO UPDATE SET report=excluded.report,revision=excluded.revision,updated_at=now();
   END IF;
@@ -153,7 +154,7 @@ CREATE FUNCTION dumich_connect.due_connections() RETURNS TABLE(tenant_id text,co
  JOIN dumich_connect.connections c ON c.tenant_id=s.tenant_id AND c.connection_id=s.connection_id
  JOIN dumich_org.objects o ON o.tenant_id=c.tenant_id AND o.object_id=c.object_id
  WHERE s.enabled AND s.next_at<=now() AND (s.claim_until IS NULL OR s.claim_until<=now())
- AND c.enabled AND c.state='verified' AND c.provider='iiko' AND o.active
+ AND c.enabled AND c.state='verified' AND c.provider IN ('iiko','remarked') AND o.active
  AND EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships m WHERE m.tenant_id=s.tenant_id AND m.auth_user_id=s.actor_id AND m.status='active' AND m.role IN ('owner','admin'))
  ORDER BY s.next_at,s.connection_id LIMIT 25;
 $$;
