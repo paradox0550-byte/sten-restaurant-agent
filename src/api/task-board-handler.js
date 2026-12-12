@@ -4,6 +4,7 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json}){
  const parts=path.split("/").slice(3);
  const repo=createPostgresTaskBoardRepository({pool,actor});
  if(request.method==="GET"&&parts.length===0)return json({boards:await repo.list()});
+ if(request.method==="GET"&&parts.length===1&&uuid.test(parts[0]))return json({board:await repo.detail({boardId:parts[0]})});
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  if(!["owner","admin","manager"].includes(actor.role))return json({error:"forbidden"},403);
  let body;try{const raw=await request.text();if(raw.length>16384)return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
