@@ -1,3 +1,4 @@
+import {analyzePremiumBonusImport} from "./frontend/premium-bonus-import.js";
 import {buildManagementOverview} from "./frontend/management-overview.js";
 import {analyzeGuests} from "./frontend/guest-analytics.js";
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
@@ -146,6 +147,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
  decisionDraft=null;
@@ -651,6 +653,7 @@ function connectPanel(){
  const field=(name,value="",type="text",required=true)=>`<label>${escapeHtml(name)}<input name="${escapeHtml(name)}" type="${type}" value="${escapeHtml(value)}" maxlength="${type==="password"?4096:200}" ${type==="password"?'autocomplete="new-password" spellcheck="false"':""} ${required?"required":""} ${disabled}></label>`;
  const form=(provider,c=null)=>{
  const spec=d.catalog[provider],configured=c?.configured===true;
+ if(provider==="premium_bonus")return `<p>Ожидается подтверждённая документация API и разрешение поставщика. Ввод ключей временно закрыт. <a href="${appUrl("/guests")}" data-route="/guests">Импорт обезличенной выгрузки</a>.</p>`;
  return `<form class="memory-form" data-connect-save="${escapeHtml(provider)}" data-id="${escapeHtml(c?.connection_id||"")}" data-revision="${c?.revision||0}">
  <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
  ${field("label",c?.label||hubNames[provider]||provider)}
@@ -664,10 +667,10 @@ function connectPanel(){
  const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
  const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>ID подключения: ${escapeHtml(c.connection_id)}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
- ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
+ ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
  ${c.provider==="yougile"&&c.enabled&&c.state==="verified"?yougileScopePanel(c):""}${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
  return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
- ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>spec.fields.length?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
+ ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>p==="premium_bonus"?`<details><summary>Premium Bonus · ожидается API</summary>${form(p)}</details>`:spec.fields.length?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
  ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
 }
 async function connectAction(path="",body=null){
@@ -762,7 +765,49 @@ async function loadRemarkedReport(form,latest=false){
 }
 document.addEventListener("submit",e=>{if(e.target.matches("[data-remarked-report]")){e.preventDefault();void loadRemarkedReport(e.target);}});
 document.addEventListener("click",e=>{const b=e.target.closest("[data-remarked-latest]");if(b)void loadRemarkedReport(b.form,true);});
-function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${remarkedLivePanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
+let premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
+async function refreshPremiumObjects(){
+ if(LOCAL_FIXTURE||premiumImport.busy)return;
+ const epoch=sessionEpoch;
+ premiumImport={epoch,objects:[],result:null,error:"",busy:true};if(activePath==="/guests")render();
+ try{
+ const data=await apiRequest("/v1/integrations/connections");
+ if(epoch===sessionEpoch)premiumImport.objects=Array.isArray(data.objects)?data.objects:[];
+ }catch{if(epoch===sessionEpoch)premiumImport.error="Доступ к реестру ресторанов не подтверждён.";}
+ finally{if(epoch===sessionEpoch){premiumImport.busy=false;if(activePath==="/guests")render();}}
+}
+function premiumImportPanel(){
+ const s=premiumImport.epoch===sessionEpoch?premiumImport:{objects:[],result:null,error:"",busy:false},r=s.result;
+ return `<section class="card memory-card"><h2>Premium Bonus · ручная выгрузка</h2>
+ <p>API пока недоступен. Формат обмена DUMICH, не официальный формат Premium Bonus. Обработка только в браузере, без отправки исходных записей на сервер.</p>
+ <button type="button" data-premium-objects ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить список ресторанов</button>
+ ${s.objects.length?`<form data-premium-import><label>Ресторан<select name="objectId" required>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)} · ${escapeHtml(o.id)}</option>`).join("")}</select></label>
+ <label>ID точки Premium Bonus<input name="pointId" required maxlength="100"></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><label>Подготовленная JSON-выгрузка<input name="file" type="file" accept=".json" required></label><label><input name="confirm" type="checkbox" required> Подтверждаю соответствие точки ресторану и отсутствие персональных данных</label><button ${s.busy?"disabled":""}>Рассчитать показатели</button></form>`:""}
+ <p role="status">${escapeHtml(s.error)}</p>${r?`<h3>Ресторан: ${escapeHtml(s.objects.find(o=>o.id===r.objectId)?.name||r.objectId)}</h3><p>Точка ${escapeHtml(r.pointId)} · ${escapeHtml(r.start)} — ${escapeHtml(r.end)} · RUB</p>
+ <dl>${[["Посещения",r.visits],["Выручка",r.revenue],["Идентифицированные гости",r.identifiedGuests],["Повторные гости",r.repeatGuests],["Повторные, %",r.repeatRate],["Анонимные посещения",r.anonymousVisits],["Наблюдаемая выручка на гостя",r.observedRevenuePerGuest],["Удалённые дубли",r.duplicateRows]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl>
+ <p>3+ визита: ${r.segments.frequent} · 2 визита: ${r.segments.twoVisits} · 1 визит: ${r.segments.oneVisit} · Последний визит более 90 дней назад: ${r.segments.atRisk} · Нет визитов за период: ${r.segments.inactiveInPeriod}</p><p>История с ${escapeHtml(r.historyStart)}. Это наблюдаемая выручка, не полный LTV. Сопоставление подтверждено оператором, не провайдером. Не суммируется с ReMarked автоматически.</p><button type="button" data-premium-clear>Очистить результат</button>`:""}</section>`;
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-premium-objects]"))void refreshPremiumObjects();
+ if(e.target.closest("[data-premium-clear]")){premiumImport.result=null;render();}
+});
+document.addEventListener("submit",async e=>{
+ if(!e.target.matches("[data-premium-import]"))return;e.preventDefault();
+ if(LOCAL_FIXTURE||premiumImport.busy)return;
+ const epoch=sessionEpoch,s=premiumImport,d=new FormData(e.target),file=d.get("file");
+ s.busy=true;s.result=null;s.error="";
+ try{
+ if(!d.has("confirm")||!file||file.size>4000000||!s.objects.some(o=>o.id===d.get("objectId")))throw Error("invalid");
+ const payload=JSON.parse(await file.text());
+ // Recheck active object against trusted organization-scoped endpoint.
+ const current=await apiRequest("/v1/integrations/connections");
+ if(epoch!==sessionEpoch||s!==premiumImport)return;
+ if(!current.objects.some(o=>o.id===d.get("objectId")))throw Error("invalid");
+ s.result=analyzePremiumBonusImport({payload,objectId:d.get("objectId"),pointId:d.get("pointId"),start:d.get("start"),end:d.get("end"),confirm:true});
+ }catch{if(epoch===sessionEpoch&&s===premiumImport)s.error="Выгрузка отклонена: проверьте формат DUMICH, период, точку, активный ресторан и обезличивание.";}
+ finally{if(epoch===sessionEpoch&&s===premiumImport){s.busy=false;if(activePath==="/guests")render();}}
+});
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${remarkedLivePanel()}${premiumImportPanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked · прежний локальный импорт</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
 document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=err.message;}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 function render() {
  if (!authReady) {
