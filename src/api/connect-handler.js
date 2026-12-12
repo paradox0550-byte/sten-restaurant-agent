@@ -1,3 +1,4 @@
+import {createGoogleConnect} from "../integrations/connect-google.js";
 import {handleConnectedYouGile} from "../integrations/connect-yougile.js";
 import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
 import {randomUUID} from "node:crypto";
@@ -8,6 +9,14 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  try{
  const runtime=createConnectRuntime({pool,actor,env});
  if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.list(),catalog:connectProviders});
+ const googlePath=path==="/v1/integrations/connections/google/begin"||path==="/v1/integrations/connections/google/finish";
+ const googleCheck=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/google\/check$/.exec(path);
+ if(googlePath||googleCheck){
+  if(env.DUMICH_CONNECT_GOOGLE_ENABLED!=="true")return json({error:"feature_disabled"},503);
+  if(request.method!=="POST")return json({error:"not_found"},404);
+  const body=await readJson(request,8192),google=createGoogleConnect({pool,actor,env});
+  return json(googleCheck?await google.check(googleCheck[1],body?.revision):path.endsWith("/begin")?await google.begin(body):await google.finish(body));
+ }
  const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report)$/.exec(path);
  if(rm){
  if(env.DUMICH_CONNECT_REMARKED_ENABLED!=="true")return json({error:"feature_disabled"},503);
