@@ -49,3 +49,21 @@ jobs:
             dist/CONTENTS.txt
           if-no-files-found: error
           retention-days: 30
+  task-board-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test disposable PostgreSQL schema
+        run: |
+          set -euo pipefail
+          docker run -d --name board-pg --network none -e POSTGRES_PASSWORD=fixture -e POSTGRES_DB=neondb postgres:18
+          trap 'docker rm -f board-pg >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 60); do
+            if docker exec -e PGPASSWORD=fixture board-pg psql -h 127.0.0.1 -U postgres -d neondb -Atc 'SELECT 1' 2>/dev/null | grep -qx 1; then break; fi
+            sleep 2
+          done
+          docker exec board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 -c 'CREATE ROLE dumich_app_dev NOLOGIN NOSUPERUSER NOBYPASSRLS'
+          docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < migrations/008_dev_task_boards.sql
+          docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < tests/task-board-schema.sql
+          docker exec board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF has_schema_privilege('dumich_app_dev','dumich_tasks','USAGE') THEN RAISE EXCEPTION 'Unexpected runtime access'; END IF; END \$\$;"
