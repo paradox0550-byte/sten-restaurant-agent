@@ -418,6 +418,7 @@
     "frontend/neon-integration.js",
     "frontend/preview-server.mjs",
     "frontend/styles.css",
+    "frontend/task-boards.css",
     "functions/dumrauf-api.mjs",
     "knowledge/coverage/horeca-coverage.json",
     "knowledge/evidence/claims.json",
