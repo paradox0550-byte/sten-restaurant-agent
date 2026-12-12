@@ -1,0 +1,42 @@
+// Official PurchasesApi JSON-RPC: https://api.remarked.ru/docs/purchases-api.html
+// Read-only sales aggregation; guest names, phone numbers and raw records never leave the adapter.
+const fail=(code,status)=>Object.assign(Error(code),{code,status});
+const day=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+const cents=v=>{
+ if(typeof v!=="string"||! /^-?\d{1,12}(?:\.\d{1,2})?$/.test(v))throw fail("INVALID_RESPONSE",502);
+ const n=Math.round(Number(v)*100);if(!Number.isSafeInteger(n))throw fail("INVALID_RESPONSE",502);return n;
+};
+export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis.fetch}){
+ if(typeof token!=="string"||!token.trim()||typeof point!=="string"||! /^\d{1,20}$/.test(point))throw fail("invalid_remarked_settings",400);
+ return Object.freeze({async report({start,end}){
+  if(!day(start)||!day(end)||end<start||Date.parse(end)-Date.parse(start)>30*86400000)throw fail("invalid_period",400);
+  const to=new Date(Date.parse(end)+86400000).toISOString().slice(0,10);
+  const ids=new Set(),guests=new Map();let total=0,sales=0,unclassified=0,anonymous=0;
+  const limit=500;
+  for(let page=0;page<20;page++){
+   const id=page+1;
+   const response=await fetchImpl("https://app.remarked.ru/api/v1/api",{method:"POST",headers:{"content-type":"application/json"},redirect:"error",signal:AbortSignal.timeout(12000),
+   body:JSON.stringify({jsonrpc:"2.0",id,method:"PurchasesApi.GetPurchasesData",params:{token,point,from:start+" 00:00:00",to:to+" 00:00:00",order:"ASC",limit,offset:page*limit,with_items:false}})});
+   if(!response.ok)throw Object.assign(Error("upstream"),{upstreamStatus:response.status});
+   const payload=await response.json();
+   if(payload?.jsonrpc!=="2.0"||payload.id!==id||payload.result?.status!=="ok"||!Array.isArray(payload.result.data)||payload.result.data.length>limit)throw fail("INVALID_RESPONSE",502);
+   for(const r of payload.result.data){
+    // Strict fail-closed point isolation; no aggregation if the API ignores the requested point.
+    if(String(r?.point)!==point)throw fail("PERMISSION_UNVERIFIED",403);
+    if(typeof r.id!=="string"||!r.id||ids.has(r.id)||typeof r.date!=="string"||r.date<start+" 00:00:00"||r.date>=to+" 00:00:00")throw fail("INVALID_RESPONSE",502);
+    ids.add(r.id);
+    if(r.order_type!=="sales"){unclassified++;continue;}
+    const amount=cents(r.order_sum)-cents(r.discount_sum)+cents(r.increase_sum);
+    total+=amount;if(!Number.isSafeInteger(total))throw fail("INVALID_RESPONSE",502);
+    sales++;
+    const g=r.guest?.id;
+    if(typeof g==="string"&&g)guests.set(g,(guests.get(g)||0)+1);else anonymous++;
+   }
+   if(payload.result.data.length<limit){
+    const repeat=[...guests.values()].filter(n=>n>1).length;
+    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
+   }
+  }
+  throw fail("INVALID_RESPONSE",502);
+ }});
+}
