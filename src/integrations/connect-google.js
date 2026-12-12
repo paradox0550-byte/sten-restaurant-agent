@@ -15,7 +15,7 @@ const scopeText=p=>googleScopes[p].join(" ");
 export function googleConfig(env,p){
  if(!isGoogleProvider(p))throw fail("invalid_provider");
  if(env.DUMICH_CONNECT_GOOGLE_ENABLED!=="true")throw fail("feature_disabled",503);
- const prefix="DUMICH_GOOGLE_"+p.toUpperCase();
+ const prefix="DUMICH_GOOGLE_"+({gmail:"GMAIL",google_drive:"DRIVE",google_calendar:"CALENDAR"}[p]);
  const clientId=env[prefix+"_CLIENT_ID"],clientSecret=env[prefix+"_CLIENT_SECRET"];
  let redirect;
  try{redirect=new URL(env.DUMICH_GOOGLE_REDIRECT_URI);}catch{throw fail("google_not_configured",503);}
