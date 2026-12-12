@@ -129,8 +129,8 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  async change(id,op,body){
  if(!uuid(id)||!record(body)||!Number.isSafeInteger(body.revision)||body.revision<1)throw fail("invalid_settings");
  if(op==="check"){
-  const {row,credentials}=await resolve(id,"check");if(Number(row.revision)!==body.revision)throw fail("revision_changed",409);
-  let result;try{result=await adapters.check(row,credentials);}catch(e){result={verified:false,errorCode:errorCode(e),health:{authorization:"not_confirmed",permission:"not_confirmed",mapping:"not_confirmed"}};}
+  const row=await repository.resolve(id,"check");if(Number(row.revision)!==body.revision)throw fail("revision_changed",409);
+  let result;try{const resolved=await resolve(id,"check");if(Number(resolved.row.revision)!==body.revision)throw fail("revision_changed",409);result=await adapters.check(resolved.row,resolved.credentials);}catch(e){result={verified:false,errorCode:errorCode(e),health:{authorization:"not_confirmed",permission:"not_confirmed",mapping:"not_confirmed"}};}
   return repository.invoke("check",id,{revision:body.revision,...result});
  }
  if(op==="schedule"){
@@ -139,6 +139,11 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  }
  if(!["pause","resume","disconnect"].includes(op))throw fail("invalid_operation");
  return repository.invoke(op,id,{revision:body.revision});
+ },
+ async latestSales(objectId){
+ if(!uuid(objectId))throw fail("invalid_object");
+ const list=await repository.list();const match=list.connections.find(c=>c.object_id===objectId&&c.provider==="iiko");if(!match)throw fail("integration_not_configured",503);
+ const result=await repository.invoke("snapshot",match.connection_id);return result?{...result,report:{...result.report,objectId}}:null;
  },
  async sales(objectId,period){
  if(!uuid(objectId))throw fail("invalid_object");
