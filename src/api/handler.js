@@ -1,3 +1,4 @@
+import {connectedTelegramWebhook} from "../integrations/connect-telegram.js";
 import {handleConnectRequest} from "./connect-handler.js";
 import {handleIikoFinance} from "./iiko-finance-handler.js";
 import {telegramWebhook,telegramAdmin} from "./telegram-handler.js";
@@ -97,7 +98,13 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!["GET", "POST"].includes(request.method)) return json({ error: "method_not_allowed" }, 405);
     if (!pool) return json({ error: "database_not_configured" }, 503);
 
-    if(new URL(request.url).pathname==="/webhooks/telegram")return telegramWebhook({request,pool,env,json,readJson});
+    const incomingPath=new URL(request.url).pathname;
+    const connectedWebhook=/^\/webhooks\/telegram\/([0-9a-f-]{36})$/.exec(incomingPath);
+    if(connectedWebhook)return connectedTelegramWebhook({request,pool,env,json,readJson,id:connectedWebhook[1]});
+    if(incomingPath==="/webhooks/telegram"){
+      if(env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true")return json({error:"legacy_webhook_disabled"},503);
+      return telegramWebhook({request,pool,env,json,readJson});
+    }
     const telegramPath=/^\/v1\/telegram(?:\/|$)/.test(new URL(request.url).pathname);
     const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
@@ -168,7 +175,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
     try {
       if(iikoPath)return await handleIikoFinance({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
-      if(telegramPath){if(env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);return await telegramAdmin({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},json,readJson});}
+      if(telegramPath){if(env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);return await telegramAdmin({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},json,readJson,connected:env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"});}
       if(hubPath){
         if(path==="/v1/integrations/connections"||path.startsWith("/v1/integrations/connections/"))return await handleConnectRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
         if(env.DUMICH_INTEGRATION_HUB_ENABLED!=="true")return json({error:"feature_disabled"},503);
