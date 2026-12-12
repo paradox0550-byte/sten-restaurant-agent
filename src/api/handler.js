@@ -1,3 +1,4 @@
+import {handleTaskBoardRequest} from "./task-board-handler.js";
 import {handleDocumentRequest} from "./document-handler.js";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
@@ -93,10 +94,11 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
     const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
+    const boardPath = /^\/v1\/task-boards(?:\/|$)/.test(new URL(request.url).pathname);
     const documentPath = /^\/v1\/documents(?:\/|$)/.test(new URL(request.url).pathname);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
-      if (documentPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if (documentPath || boardPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
       if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
@@ -124,7 +126,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const forMcp = audiences.includes(mcpResource);
         if (isMcp !== forMcp) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       }
-      if (documentPath && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if ((documentPath || boardPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       let membership;
       try {
         membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
@@ -155,6 +157,10 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if (boardPath) {
+        if (env.DUMICH_TASK_BOARDS_ENABLED !== "true") return json({error:"feature_disabled"},503);
+        return await handleTaskBoardRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool,json});
+      }
       if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {

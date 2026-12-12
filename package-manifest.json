@@ -575,6 +575,7 @@
     "src/api/handler.js",
     "src/api/mcp-oauth-resource.js",
     "src/api/neon-auth.js",
+    "src/api/task-board-handler.js",
     "src/api/unified-test-handler.js",
     "src/api/yougile-handler.js",
     "src/api/yougile-mcp-handler.js",
