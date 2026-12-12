@@ -1,0 +1,16 @@
+BEGIN;
+SET LOCAL search_path=pg_catalog;
+CREATE SCHEMA dumich_org;
+REVOKE ALL ON SCHEMA dumich_org FROM PUBLIC;
+CREATE TABLE dumich_org.organizations(tenant_id text PRIMARY KEY, name text NOT NULL CHECK(length(btrim(name)) BETWEEN 1 AND 200));
+CREATE TABLE dumich_org.objects(tenant_id text NOT NULL REFERENCES dumich_org.organizations(tenant_id), object_id uuid NOT NULL, name text NOT NULL CHECK(length(btrim(name)) BETWEEN 1 AND 200), kind text NOT NULL CHECK(kind IN ('restaurant','cafe','bar','hotel','resort','sanatorium','foodservice','other')), timezone text NOT NULL, active boolean NOT NULL DEFAULT true, PRIMARY KEY(tenant_id,object_id));
+ALTER TABLE dumich_org.organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_org.organizations FORCE ROW LEVEL SECURITY;
+ALTER TABLE dumich_org.objects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_org.objects FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON ALL TABLES IN SCHEMA dumich_org FROM PUBLIC,dumich_app_dev;
+GRANT USAGE ON SCHEMA dumich_org TO dumich_app_dev;
+GRANT SELECT ON ALL TABLES IN SCHEMA dumich_org TO dumich_app_dev;
+CREATE POLICY org_read ON dumich_org.organizations FOR SELECT TO dumich_app_dev USING (tenant_id=current_setting('app.tenant_id',true) AND EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships a WHERE a.tenant_id=organizations.tenant_id AND a.auth_user_id=current_setting('app.actor_id',true) AND a.status='active' AND a.role IN ('owner','admin')));
+CREATE POLICY object_read ON dumich_org.objects FOR SELECT TO dumich_app_dev USING (tenant_id=current_setting('app.tenant_id',true) AND EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships a WHERE a.tenant_id=objects.tenant_id AND a.auth_user_id=current_setting('app.actor_id',true) AND a.status='active' AND a.role IN ('owner','admin')));
+COMMIT;
