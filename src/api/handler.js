@@ -203,6 +203,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
       if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
       if (path.startsWith("/v1/yougile/")) {
+        if(env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_YOUGILE_ENABLED==="true"&&authContext.role!=="service")return json({error:"use_connection_scoped_yougile"},403);
         return await handleYouGileRequest({ request, path, url, tenantId, actorId: actor, env, pool: tenantPool, clock });
       }
 
