@@ -16,11 +16,6 @@ export function createPostgresTaskBoardRepository({pool,actor}){
  }
  const writable=()=>{if(!["owner","admin","manager"].includes(role))throw Error("Недостаточно прав");};
  const titleOf=v=>{if(typeof v!=="string"||!v.trim()||v.trim().length>200)throw Error("Некорректное название");return v.trim();};
- async function audit(c,event,metadata){await c.query("INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES($1,$2,now(),$3,'success',$4::jsonb)",[tenantId,event,id,JSON.stringify(metadata)]);}
- async function access(c,boardId,ownerOnly=false){
-  const r=await c.query("SELECT role FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3",[tenantId,boardId,id]);
-  if(!r.rows.some(x=>x.role==="owner"||(!ownerOnly&&x.role==="editor")))throw Error("Недостаточно прав");
- }
  return Object.freeze({
   createBoard:({title})=>{writable();title=titleOf(title);return transaction(async c=>{
    const boardId=randomUUID();
@@ -31,22 +26,10 @@ export function createPostgresTaskBoardRepository({pool,actor}){
    await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[boardId,taskId,title,assigneeId]);return {id:taskId,title,status:"new"};
   });},
   addMember:({boardId,actorId,memberRole})=>{writable();if(typeof actorId!=="string"||!actorId.trim()||!["editor","viewer"].includes(memberRole))throw Error("Некорректный участник");return transaction(async c=>{
-   await access(c,boardId,true);
-   await c.query("SELECT board_id FROM dumich_tasks.boards WHERE tenant_id=$1 AND board_id=$2 FOR UPDATE",[tenantId,boardId]);
-   const r=await c.query("INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) SELECT $1,$2,$3,s,$4 FROM generate_series(2,5) s WHERE EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=$1 AND auth_user_id=$3 AND status='active') AND NOT EXISTS(SELECT 1 FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 AND slot=s) ORDER BY s LIMIT 1 RETURNING slot",[tenantId,boardId,actorId,memberRole]);
-   if(r.rowCount!==1)throw Error("Нет свободного места или сотрудник недоступен");
-   await audit(c,"board.member.add",{boardId,actorId,memberRole});return {actorId,role:memberRole};
+   await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,\'add\',$3)",[boardId,actorId,memberRole]);return {actorId,role:memberRole};
   });},
   changeMember:({boardId,actorId,memberRole})=>{writable();if(!["editor","viewer","remove"].includes(memberRole))throw Error("Некорректная роль");return transaction(async c=>{
-   await c.query("SELECT board_id FROM dumich_tasks.boards WHERE tenant_id=$1 AND board_id=$2 FOR UPDATE",[tenantId,boardId]);
-   await access(c,boardId,true);
-   const target=await c.query("SELECT role FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3 AND slot>1 FOR UPDATE",[tenantId,boardId,actorId]);
-   if(target.rowCount!==1)throw Error("Участник недоступен");
-   if(memberRole==="remove"){
-    await c.query("UPDATE dumich_tasks.tasks SET assignee_id=NULL,revision=revision+1 WHERE tenant_id=$1 AND board_id=$2 AND assignee_id=$3",[tenantId,boardId,actorId]);
-    await c.query("DELETE FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3 AND slot>1",[tenantId,boardId,actorId]);
-   }else await c.query("UPDATE dumich_tasks.members SET role=$4 WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$3 AND slot>1",[tenantId,boardId,actorId,memberRole]);
-   await audit(c,"board.member.change",{boardId,actorId,memberRole});return {actorId,role:memberRole};
+   await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,\'change\',$3)",[boardId,actorId,memberRole]);return {actorId,role:memberRole};
   });},
   detail:({boardId})=>transaction(async c=>{
    const b=await c.query("SELECT b.board_id AS id,b.title,m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3",[tenantId,boardId,id]);
