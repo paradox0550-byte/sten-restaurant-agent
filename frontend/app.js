@@ -146,7 +146,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
- integrationStatus=null; integrationBusy=false;
+ integrationStatus=null; integrationBusy=false; connectState={epoch:-1,busy:false,data:null,error:""};
  unifiedResult=null;
  decisionDraft=null;
  taskDraft=null; taskStatus="";
@@ -353,7 +353,7 @@ function topbar() {
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
-    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><button data-action="signout">Выйти</button></div>
+    <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><a href="${appUrl("/integrations")}" data-route="/integrations">Подключения</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
 function emptyKpi(label, description, glyph = "database", state = "") {
@@ -616,10 +616,69 @@ async function telegramAction(action=null,body=null){
 function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><h2>Telegram-агент</h2><button data-tg-load ${disabled}>Настройки агента</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<form data-tg-form="chat"><label>ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p><form data-tg-form="route"><input name="chatId" placeholder="ID группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="ID доски" required><input name="managerId" placeholder="ID менеджера" required><button ${disabled}>Сохранить маршрут</button></form><h3>На проверке</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(i.department)} · ${escapeHtml(i.priority)} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}"><input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")}`:""}</section>`;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
+let connectState={epoch:-1,busy:false,data:null,error:""};
+const connectLabels={unverified:"Не проверено",verified:"Проверка пройдена",error:"Ошибка",disabled:"Отключено",AUTH_DENIED:"Нет доступа",RATE_LIMIT:"Лимит запросов",UPSTREAM_UNAVAILABLE:"Сервис недоступен",PERMISSION_UNVERIFIED:"Права не подтверждены",VAULT_UNAVAILABLE:"Хранилище недоступно",INVALID_RESPONSE:"Некорректный ответ"};
+function connectPanel(){
+ if(LOCAL_FIXTURE)return '<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Локальный fixture: ввод реальных секретов отключён.</p></section>';
+ const s=connectState.epoch===sessionEpoch?connectState:{data:null,busy:false,error:""};
+ const d=s.data, disabled=s.busy?"disabled":"";
+ const field=(name,value="",type="text",required=true)=>`<label>${escapeHtml(name)}<input name="${escapeHtml(name)}" type="${type}" value="${escapeHtml(value)}" maxlength="${type==="password"?4096:200}" ${type==="password"?'autocomplete="new-password" spellcheck="false"':""} ${required?"required":""} ${disabled}></label>`;
+ const form=(provider,c=null)=>{
+ const spec=d.catalog[provider],configured=c?.configured===true;
+ return `<form class="memory-form" data-connect-save="${escapeHtml(provider)}" data-id="${escapeHtml(c?.connection_id||"")}" data-revision="${c?.revision||0}">
+ <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ ${field("label",c?.label||hubNames[provider]||provider)}
+ <label>${escapeHtml(spec.mapping)}<input name="externalId" required maxlength="200" value="${escapeHtml(c?.external_id||"")}" ${disabled}></label>
+ ${provider==="iiko"?`<label>Валюта<input name="currency" maxlength="3" required value="${escapeHtml(c?.settings?.currency||"RUB")}"></label><label>НДС<select name="taxBasis"><option value="gross" ${c?.settings?.taxBasis==="gross"?"selected":""}>С НДС</option><option value="net" ${c?.settings?.taxBasis==="net"?"selected":""}>Без НДС</option></select></label>`:""}
+ <p>${configured?"Оставьте все поля секретов пустыми для сохранения текущего ключа; для замены заполните все поля.":"Введите реквизиты, полученные у провайдера."}</p>
+ ${spec.fields.map(n=>field(n,"","password",!configured)).join("")}
+ <label><input type="checkbox" name="confirmMapping" required> Подтверждаю соответствие внешнего ID выбранному ресторану</label>
+ <button ${disabled}>Сохранить настройки</button></form>`;
+ };
+ const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
+ const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>
+ <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
+ ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
+ ${c.provider==="iiko"&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"}</section>`).join(""):"";
+ return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
+ ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>spec.fields.length?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
+ ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
+}
+async function connectAction(path="",body=null){
+ if(LOCAL_FIXTURE)return;
+ const epoch=sessionEpoch;if(connectState.epoch!==epoch)connectState={epoch,busy:false,data:null,error:""};
+ if(connectState.busy)return;connectState.busy=true;connectState.error="";
+ if(activePath==="/integrations")render();
+ try{
+ const base="/v1/integrations/connections";
+ if(body)await apiRequest(base+path,{method:"POST",body:JSON.stringify(body)});
+ if(epoch!==sessionEpoch)return;
+ const data=await apiRequest(base);if(epoch===sessionEpoch)connectState.data=data;
+ }catch{if(epoch===sessionEpoch)connectState.error="Операция недоступна. Проверьте права, конфигурацию Dev или обновите список после изменения подключения.";}
+ finally{if(epoch===sessionEpoch){connectState.busy=false;if(activePath==="/integrations")render();}}
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-connect-refresh]"))void connectAction();
+ const b=e.target.closest("[data-connect-action]");if(!b)return;
+ if(b.dataset.connectAction==="disconnect"&&!confirm("Удалить сохранённые ключи? Отзыв ключа у провайдера выполняется отдельно."))return;
+ void connectAction("/"+b.dataset.id+"/"+b.dataset.connectAction,{revision:Number(b.dataset.revision)});
+});
+document.addEventListener("submit",e=>{
+ const f=e.target;if(f.dataset.connectSave){
+ e.preventDefault();const p=f.dataset.connectSave,d=new FormData(f),spec=connectState.data?.catalog[p];if(!spec||!d.has("confirmMapping"))return;
+ const credentials=Object.fromEntries(spec.fields.map(k=>[k,String(d.get(k)||"")]));
+ spec.fields.forEach(k=>{f.elements[k].value="";});
+ const existing=connectState.data.connections.find(c=>c.connection_id===f.dataset.id);
+ const body={provider:p,objectId:existing?.object_id||d.get("objectId"),label:d.get("label"),externalId:d.get("externalId"),revision:Number(f.dataset.revision),settings:p==="iiko"?{currency:String(d.get("currency")).toUpperCase(),taxBasis:d.get("taxBasis")}:{},...(Object.values(credentials).some(Boolean)?{credentials}:{})};
+ void connectAction(existing?"/"+existing.connection_id+"/save":"",body);
+ }else if(f.matches("[data-connect-schedule]")){
+ e.preventDefault();const d=new FormData(f);void connectAction("/"+f.dataset.id+"/schedule",{revision:Number(f.dataset.revision),enabled:d.has("enabled"),intervalMinutes:Number(d.get("intervalMinutes"))});
+ }
+});
 function integrationsPage(){
  const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Центр интеграций</h1>${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
@@ -673,6 +732,7 @@ function render() {
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
+ if(activePath==="/integrations"&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
  if(activePath==="/integrations"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
 }
