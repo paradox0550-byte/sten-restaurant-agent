@@ -13,7 +13,7 @@ export const connectProviders=Object.freeze({
  telegram:{fields:["token"],mapping:"ID рабочей группы Telegram",sync:false},
  yougile:{fields:["apiKey"],mapping:"ID проекта YouGile",sync:false},
  remarked:{fields:["purchasesToken"],mapping:"ID точки продаж ReMarked",sync:true},
- premium_bonus:{fields:["apiKey"],mapping:"ID заведения Premium Bonus",sync:false},
+ premium_bonus:{fields:[],mapping:"ID заведения Premium Bonus",sync:false,availability:"vendor_contract_required"},
  gmail:{fields:[],mapping:"Google OAuth",sync:false},
  google_drive:{fields:[],mapping:"Google OAuth",sync:false}
 });
@@ -114,7 +114,7 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
    await client.getCashboxConfig();
    return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"endpoint_responded",permission:"cashbox_config_read_unverified",mapping:"not_verified"}};
   }
-  return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"not_checked",permission:"adapter_not_available",mapping:"not_verified"}};
+  return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"not_checked",permission:provider==="premium_bonus"?"vendor_contract_required":"adapter_not_available",mapping:"not_verified"}};
  }
  });
 }
@@ -161,6 +161,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
   return repository.invoke(op,id,{revision:body.revision,enabled:body.enabled,intervalMinutes:body.intervalMinutes});
  }
  if(!["pause","resume","disconnect"].includes(op))throw fail("invalid_operation");
+ if(op==="resume"){const row=await repository.resolve(id,"check");if(row.provider==="premium_bonus")throw fail("vendor_contract_required",503);}
  return repository.invoke(op,id,{revision:body.revision});
  },
  async latestGuestSales(id){
