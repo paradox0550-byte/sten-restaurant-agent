@@ -1,0 +1,24 @@
+name: Connection Manager CI (no deploy)
+on:
+  push:
+    branches: ['feat/connection-manager']
+  pull_request:
+    branches: ['dev-dumich-1-0-8-integration']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check frontend/app.js
+      - run: node --check src/api/handler.js
+      - run: node --test tests/connection-manager.test.js
+      - run: npm install --no-audit --no-fund
+      - run: npm test
