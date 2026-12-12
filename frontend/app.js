@@ -146,7 +146,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
- integrationStatus=null; integrationBusy=false; connectState={epoch:-1,busy:false,data:null,error:""};
+ integrationStatus=null; integrationBusy=false; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
  decisionDraft=null;
  taskDraft=null; taskStatus="";
@@ -618,7 +618,32 @@ function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
 let connectState={epoch:-1,busy:false,data:null,error:""};
+let scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
 const connectLabels={unverified:"Не проверено",verified:"Проверка пройдена",error:"Ошибка",disabled:"Отключено",AUTH_DENIED:"Нет доступа",RATE_LIMIT:"Лимит запросов",UPSTREAM_UNAVAILABLE:"Сервис недоступен",PERMISSION_UNVERIFIED:"Права не подтверждены",VAULT_UNAVAILABLE:"Хранилище недоступно",INVALID_RESPONSE:"Некорректный ответ"};
+function yougileScopePanel(c){
+ const s=scopedYouGile.epoch===sessionEpoch&&scopedYouGile.id===c.connection_id?scopedYouGile:null;
+ return `<section class="card"><h4>YouGile · привязанный проект</h4><button type="button" data-yg-boards="${escapeHtml(c.connection_id)}" ${s?.busy?"disabled":""}>Загрузить доски проекта</button>
+ ${s?`<p role="status">${escapeHtml(s.error)}</p>${s.boards.map(b=>`<button type="button" data-yg-board="${escapeHtml(b.id)}" data-yg-id="${escapeHtml(c.connection_id)}" ${s.busy?"disabled":""}>${escapeHtml(b.title||b.id)}</button>`).join(" ")}
+ ${s.boardId&&s.columns.length?`<form data-yg-prepare="${escapeHtml(c.connection_id)}"><label>Колонка<select name="columnId">${s.columns.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.title||x.id)}</option>`).join("")}</select></label><label>Задача<input name="title" maxlength="200" required></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><button ${s.busy?"disabled":""}>Подготовить задачу</button></form>`:""}
+ ${s.draft?`<p>Черновик подготовлен; выполнение требует отдельного доверенного подтверждения.</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(s.draft,null,2))}</pre>`:""}`:""}</section>`;
+}
+async function scopedYouGileAction(id,operation,boardId=null,body=null){
+ if(LOCAL_FIXTURE||scopedYouGile.busy)return;const epoch=sessionEpoch;
+ if(scopedYouGile.epoch!==epoch||scopedYouGile.id!==id||operation==="boards")scopedYouGile={epoch,id,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
+ const s=scopedYouGile;s.busy=true;s.error="";s.draft=null;
+ if(operation==="columns"){s.boardId=null;s.columns=[];}
+ if(activePath==="/integrations")render();
+ try{
+ const data=await apiRequest("/v1/integrations/connections/"+encodeURIComponent(id)+"/yougile/"+operation+(boardId?"?boardId="+encodeURIComponent(boardId):""),body?{method:"POST",body:JSON.stringify(body)}:{});
+ if(epoch!==sessionEpoch||s!==scopedYouGile)return;
+ if(operation==="boards")s.boards=data.boards;
+ if(operation==="columns"){s.columns=data.columns;s.boardId=boardId;}
+ if(operation==="prepare")s.draft=data;
+ }catch{if(epoch===sessionEpoch&&s===scopedYouGile)s.error="Не удалось подтвердить доступ к проекту, доске или колонке.";}
+ finally{if(epoch===sessionEpoch&&s===scopedYouGile){s.busy=false;if(activePath==="/integrations")render();}}
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-yg-boards]");if(b)void scopedYouGileAction(b.dataset.ygBoards,"boards");const c=e.target.closest("[data-yg-board]");if(c)void scopedYouGileAction(c.dataset.ygId,"columns",c.dataset.ygBoard);});
+document.addEventListener("submit",e=>{const f=e.target;if(!f.dataset.ygPrepare)return;e.preventDefault();const d=new FormData(f);void scopedYouGileAction(f.dataset.ygPrepare,"prepare",null,{title:d.get("title"),description:d.get("description"),columnId:d.get("columnId"),boardId:scopedYouGile.boardId});});
 function connectPanel(){
  if(LOCAL_FIXTURE)return '<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Локальный fixture: ввод реальных секретов отключён.</p></section>';
  const s=connectState.epoch===sessionEpoch?connectState:{data:null,busy:false,error:""};
@@ -640,7 +665,7 @@ function connectPanel(){
  const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
  ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
- ${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${c.provider==="iiko"&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
+ ${c.provider==="yougile"&&c.enabled&&c.state==="verified"?yougileScopePanel(c):""}${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${c.provider==="iiko"&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
  return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
  ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>spec.fields.length?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
  ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
@@ -648,7 +673,7 @@ function connectPanel(){
 async function connectAction(path="",body=null){
  if(LOCAL_FIXTURE)return;
  const epoch=sessionEpoch;if(connectState.epoch!==epoch)connectState={epoch,busy:false,data:null,error:""};
- if(connectState.busy)return;connectState.busy=true;connectState.error="";
+ if(connectState.busy)return;scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};connectState.busy=true;connectState.error="";
  if(activePath==="/integrations")render();
  try{
  const base="/v1/integrations/connections";
