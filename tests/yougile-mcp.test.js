@@ -83,7 +83,7 @@ test("Separate workspace can initialize and use only core tools; shared credenti
     };
     assert.match((await call("initialize",{protocolVersion:"2025-03-26"})).instructions,/not enabled/);
     const names=(await call("tools/list")).tools.map(t=>t.name);
-    assert.equal(names.length,5);
+    assert.equal(names.length,6);
     assert.ok(names.every(n=>n.startsWith("dumich_")));
     const tool=async(name)=>call("tools/call",{name,arguments:{tenantId:"tenant-1"}});
     assert.deepEqual(JSON.parse((await tool("dumich_capabilities")).content[0].text).tools,names);
@@ -123,4 +123,12 @@ test("MCP transport declines standalone SSE with explicit Allow header", async (
   const response = await handleYouGileMcp({...base,request:new Request("https://example.test/mcp")});
   assert.equal(response.status,405);
   assert.equal(response.headers.get("allow"),"POST");
+});
+
+test("Universal catalog is available without YouGile and hides other tenant configuration", async()=>{
+ const response=await handleYouGileMcp({...base,tenantId:"other",request:req({jsonrpc:"2.0",id:30,method:"tools/call",params:{name:"dumich_list_integrations"}})});
+ const providers=JSON.parse((await response.json()).result.content[0].text).providers;
+ for(const id of ["iiko","premium_bonus","remarked","telegram"]) assert.ok(providers.some(p=>p.id===id));
+ assert.equal(providers.find(p=>p.id==="yougile").configured,false);
+ assert.ok(providers.every(p=>p.connectivity==="not_checked"));
 });

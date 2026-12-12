@@ -1,3 +1,4 @@
+import { createProviderRegistry } from "../integrations/provider-registry.js";
 import { createYouGileClient } from "../integrations/yougile/client.js";
 import { createYouGilePostgresStore } from "../integrations/yougile/postgres-store.js";
 import { createApprovedYouGileTaskService } from "../integrations/yougile/approved-task-service.js";
@@ -23,6 +24,7 @@ function discoveryLog(event, details = {}) {
   console.info("[DUMICH_MCP]", JSON.stringify({ event, ...details }));
 }
 const diagnostics = [
+  tool("dumich_list_integrations", "Каталог систем интеграции. Не подтверждает подключение или доступность бизнес-данных."),
   tool("dumich_health", "Проверка доступности MCP-обработчика. Не проверяет внешние сервисы."),
   tool("dumich_database_health", "Проверка соединения с базой в текущем рабочем пространстве. Не читает бизнес-данные."),
   tool("dumich_version", "Версия текущего MCP-протокола и сервера."),
@@ -97,6 +99,7 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
   const args = message.params?.arguments ?? {};
   const known = tools.some(item => item.name === name);
   if (!known) return rpcError(id, -32602, "Unknown tool");
+  if (name === "dumich_list_integrations") return result(id, textResult({ providers: createProviderRegistry().catalog().map(({implemented,...p}) => ({...p, configured: p.id === "yougile" ? integrationAvailable : null})) }));
   if (name === "dumich_health") return result(id, textResult({ mcp: "available", upstreamVerified: false }));
   if (name === "dumich_database_health") {
     try {
