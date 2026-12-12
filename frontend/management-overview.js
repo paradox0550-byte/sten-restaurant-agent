@@ -1,0 +1,7 @@
+export function buildManagementOverview({finance,guests,board,now=new Date()}){
+ const number=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
+ const f=finance?{source:finance.source,objectId:finance.objectId,period:finance.period,currency:finance.currency,taxBasis:finance.taxBasis,revenue:number(finance.revenue),cost:number(finance.cost),foodCost:number(finance.foodCost),operatingProfit:number(finance.operatingProfit)}:null;
+ const g=guests?{source:"local_import",period:{start:guests.start,end:guests.end},currency:guests.currency,guests:number(guests.guests),visits:number(guests.visits),repeatRate:number(guests.repeatRate),observedLtv:number(guests.observedLtv),scope:"not_verified"}:null;
+ const b=board&&Array.isArray(board.tasks)?{source:"selected_board",boardId:board.id??board.boardId??null,loadedTasks:board.tasks.length,open:board.tasks.filter(t=>t.status!=="done").length,completed:board.tasks.filter(t=>t.status==="done").length,overdue:board.tasks.every(t=>t.status==="done"||Object.hasOwn(t,"dueAt"))?board.tasks.filter(t=>t.status!=="done"&&t.dueAt&&Date.parse(t.dueAt)<now.getTime()).length:null,coverage:"loaded_rows_only"}:null;
+ return {finance:f,guests:g,operations:b,scope:"separate_sources_not_consolidated",generatedAt:now.toISOString(),limitations:["Периоды и объекты источников могут различаться.","Нет данных не означает ноль.","Локальные выгрузки не являются проверенными серверными данными."]};
+}

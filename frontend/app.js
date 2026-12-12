@@ -1,3 +1,4 @@
+import {buildManagementOverview} from "./frontend/management-overview.js";
 import {analyzeGuests} from "./frontend/guest-analytics.js";
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
 const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
@@ -366,12 +367,23 @@ function alexFeature() {
     <a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть ALEX ${icon("arrow")}</a></div>
   </section>`;
 }
+function managementOverview(){
+ return buildManagementOverview({finance:iikoLive.epoch===sessionEpoch?iikoLive.report:null,guests:guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null,board:nativeBoards.epoch===sessionEpoch?nativeBoards.detail:null});
+}
+function managementPanel(){
+ const o=managementOverview(),fmt=v=>v===null||v===undefined?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}));
+ const card=(title,path,scope,rows)=>`<article class="card memory-card"><h2>${title}</h2><p>${escapeHtml(scope)}</p><dl>${rows.map(([k,v])=>`<dt>${k}</dt><dd>${fmt(v)}</dd>`).join("")}</dl><a data-route="${path}" href="${appUrl(path)}">Открыть раздел</a></article>`;
+ const f=o.finance,g=o.guests,b=o.operations;
+ return `<section class="card memory-card"><h2>Единый управленческий центр</h2><p>Обзор доступных данных текущего сеанса. Источники показаны отдельно: не является сводным отчётом сети.</p><div class="integration-grid">${card("Финансы и экономика","/finance",f?f.objectId+" · "+f.period.start+" — "+f.period.end+" · "+f.currency:"Загрузите OLAP", [["Выручка",f?.revenue],["Себестоимость",f?.cost],["Food Cost, %",f?.foodCost],["Операционная прибыль",f?.operatingProfit]])}${card("Операционное управление","/tasks",b?"Только выбранная доска и загруженные строки":"Выберите рабочую доску",[["Открыто",b?.open],["Выполнено",b?.completed],["Просрочено",b?.overdue]])}${card("Гости и лояльность","/guests",g?g.period.start+" — "+g.period.end+" · "+g.currency+" · объект не подтверждён":"Импортируйте гостевые данные",[["Гости",g?.guests],["Повторные гости, %",g?.repeatRate],["Накопленная выручка на гостя",g?.observedLtv]])}</div><button data-management-share ${!f&&!g&&!b?"disabled":""}>Подготовить анализ для АЛЕКС</button><p>Данные передаются только после отправки черновика пользователем.</p></section>`;
+}
+document.addEventListener("click",e=>{if(!e.target.closest("[data-management-share]")||chatBusy)return;const o=managementOverview();if(!o.finance&&!o.guests&&!o.operations)return;if(chatDraft&&!confirm("Заменить текущий черновик АЛЕКС?"))return;chatDraft="Проанализируй доступные агрегированные показатели. Не объединяй разные периоды и объекты, укажи ограничения и предложи действия.\n"+JSON.stringify(o,null,2);navigate("/alex");});
 function dashboard() {
   return `<main class="workspace">
     <section class="welcome-row">
       <div>${pageTitle("Добрый день.", "ОБЩИЙ ОБЗОР")}<p class="welcome-subtitle">Вот что происходит в вашем бизнесе сегодня.</p></div>
       <div class="context-controls"><button class="context-select" disabled>${icon("building")}<span>Все объекты</span>${icon("chevron")}</button><button class="context-select date-select" disabled>${icon("calendar")}<span id="today-context"></span></button></div>
     </section>
+    ${managementPanel()}
     <section class="kpi-grid" aria-label="Ключевые показатели">
       ${emptyKpi("ВЫРУЧКА", "Финансовые данные не подключены.", "wallet")}
       ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Нет данных для расчёта.", "chart")}
