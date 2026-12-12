@@ -4,6 +4,10 @@ import {createOrganizationRepository} from "../core/postgres-organization-reposi
 export async function handleIikoFinance({request,path,pool,actor,env,json,readJson}){
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  if(env.DUMICH_IIKO_ENABLED!=="true")return json({error:"feature_disabled"},503);
+ if(request.method==="GET"&&path==="/v1/finance/iiko/latest"&&env.DUMICH_CONNECT_ENABLED==="true"){
+ try{return json({snapshot:await createConnectRuntime({pool,actor,env}).latestSales(new URL(request.url).searchParams.get("objectId"))});}
+ catch(e){return json({error:"snapshot_unavailable"},e?.code==="42501"?403:e?.status===400?400:503);}
+ }
  if(request.method!=="POST"||path!=="/v1/finance/iiko/sales")return json({error:"not_found"},404);
  const b=await readJson(request,4096);
  if(!b||typeof b.objectId!=="string")return json({error:"invalid_object"},400);
