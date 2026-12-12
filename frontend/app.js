@@ -443,7 +443,7 @@ function connectionPanel(){
  return `<section class="card memory-card"><h2>Connection Manager</h2><p>Ключи хранятся на сервере в зашифрованном виде. Проверка ключа не означает, что данные уже синхронизируются.</p>
  <button class="outline-button" data-connections-refresh ${disabled}>${connectionBusy?"Загрузка…":"Обновить подключения"}</button>
  ${connectionError?`<p role="alert" class="auth-error">${escapeHtml(connectionError)}</p>`:""}
- ${connections&&!connections.canManage?"<p>Изменять подключения могут только владелец и администратор.</p>":""}</section>${cards}`;
+ ${connections&&!connections.canManage?"<p>Изменять подключения могут только владелец и администратор.</p>":""}</section>${cards}${connections?.canManage?`<section class="card memory-card"><h2>История подключений</h2><p>Последние 30 действий. Обновите список для актуальной истории.</p>${(connections.events||[]).map(e=>`<p>${escapeHtml(new Date(e.created_at).toLocaleString("ru-RU"))} · ${escapeHtml(e.provider)} · ${escapeHtml(({save:"Сохранение",check:"Проверка",pause:"Пауза",resume:"Возобновление",disconnect:"Отключение"})[e.action]||e.action)} · ${escapeHtml(connectionStates[e.state]||e.state)}</p>`).join("")||"<p>Нет действий</p>"}</section>`:""}`;
 }
 async function loadConnections(){
  if(LOCAL_FIXTURE||connectionBusy||!currentOrganization)return;
