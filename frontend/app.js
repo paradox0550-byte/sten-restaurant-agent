@@ -2,17 +2,101 @@ import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance
 const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
 const createInternalNeonAuth = LOCAL_FIXTURE ? null : (await import("https://esm.sh/@neon/auth@0.8.2")).createInternalNeonAuth;
 const NAV = [
-  { id: "home", label: "Главная", path: "/home", icon: "home", mobile: true },
-  { id: "alex", label: "Алекс — ИИ-ассистент", path: "/alex", icon: "spark", mobile: true },
-  { id: "objects", label: "Организация и объекты", path: "/objects", icon: "building", mobile: true },
-  { id: "operations", label: "Операционный контроль", path: "/operations", icon: "clipboard" },
-  { id: "finance", label: "Финансы и экономика", path: "/finance", icon: "wallet" },
-  { id: "people", label: "Персонал", path: "/people", icon: "users" },
-  { id: "tasks", label: "Задачи и поручения", path: "/tasks", icon: "check", mobile: true },
-  { id: "analytics", label: "Аналитика", path: "/analytics", icon: "chart", mobile: true },
-  { id: "knowledge", label: "База знаний", path: "/knowledge", icon: "book" },
-  { id: "integrations", label: "Центр интеграций", path: "/integrations", icon: "link" },
-  { id: "settings", label: "Настройки", path: "/settings", icon: "settings" }
+  {
+    "id": "home",
+    "label": "Главная",
+    "path": "/home",
+    "icon": "home",
+    "mobile": true
+  },
+  {
+    "id": "alex",
+    "label": "Алекс — ИИ-ассистент",
+    "path": "/alex",
+    "icon": "spark",
+    "mobile": true
+  },
+  {
+    "id": "finance",
+    "label": "Финансы и экономика",
+    "path": "/finance",
+    "icon": "wallet"
+  },
+  {
+    "id": "operations",
+    "label": "Операционное управление",
+    "path": "/operations",
+    "icon": "clipboard"
+  },
+  {
+    "id": "tasks",
+    "label": "Задачи и поручения",
+    "path": "/tasks",
+    "icon": "check",
+    "mobile": true
+  },
+  {
+    "id": "people",
+    "label": "Персонал",
+    "path": "/people",
+    "icon": "users"
+  },
+  {
+    "id": "guests",
+    "label": "Гости и лояльность",
+    "path": "/guests",
+    "icon": "users"
+  },
+  {
+    "id": "marketing",
+    "label": "Маркетинг и репутация",
+    "path": "/marketing",
+    "icon": "chart"
+  },
+  {
+    "id": "audits",
+    "label": "Аудиты и стандарты",
+    "path": "/audits",
+    "icon": "clipboard"
+  },
+  {
+    "id": "knowledge",
+    "label": "Документы и база знаний",
+    "path": "/knowledge",
+    "icon": "book"
+  },
+  {
+    "id": "communications",
+    "label": "Рабочие коммуникации",
+    "path": "/communications",
+    "icon": "link"
+  },
+  {
+    "id": "analytics",
+    "label": "Отчёты и прогнозирование",
+    "path": "/analytics",
+    "icon": "chart",
+    "mobile": true
+  },
+  {
+    "id": "integrations",
+    "label": "Центр интеграций",
+    "path": "/integrations",
+    "icon": "link"
+  },
+  {
+    "id": "objects",
+    "label": "Организация и объекты",
+    "path": "/objects",
+    "icon": "building",
+    "mobile": true
+  },
+  {
+    "id": "settings",
+    "label": "Настройки и безопасность",
+    "path": "/settings",
+    "icon": "settings"
+  }
 ];
 const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
 const app = document.querySelector("#app");
@@ -433,6 +517,7 @@ async function boardAction(action,body={}){
  if(epoch===sessionEpoch)Object.assign(nativeBoards,{boards:list.boards,detail:detail?.board||null});
  }catch(e){if(epoch===sessionEpoch)nativeBoards.error=e.message;}finally{if(epoch===sessionEpoch){nativeBoards.busy=false;if(activePath==="/tasks")render();}}
 }
+function objectsPage(){return `<main class="workspace"><h1>Организация и объекты</h1><section class="card memory-card"><h2>${escapeHtml(currentOrganization?.name||"Организация не определена")}</h2><p>Объекты гостеприимства: рестораны, кафе, бары, отели, курорты и управляющие компании.</p><p role="status">Реестр объектов ещё не подключён к API. Данные не подменяются демонстрационными объектами.</p></section></main>`;}
 function nativeBoardPanel(){
  const s=nativeBoards.epoch===sessionEpoch?nativeBoards:{boards:[],detail:null,error:"",busy:false};
  const d=s.detail,disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
@@ -489,7 +574,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
