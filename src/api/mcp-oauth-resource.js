@@ -60,14 +60,23 @@ function oauthPage(request, resource, issuer, env) {
     const show = message => { status.textContent = message; };
     const scope = params.get("scope");
     document.getElementById("scope").textContent = scope || "Разрешения по умолчанию Neon: профиль, email и поддержание сессии.";
-    if (!params.get("sig") || !params.get("ba_param") || params.get("client_id") !== cfg.clientId) {
+    // Permit only the configured legacy pair or ChatGPT's published stable CIMD pair.
+    // Neon remains responsible for verifying the signed request and PKCE.
+    const requestClient = params.get("client_id");
+    const requestCallback = params.get("redirect_uri");
+    const isLegacy = requestClient === cfg.clientId && requestCallback === cfg.callback;
+    const isCimd = requestClient === "https://chatgpt.com/oauth/client.json" &&
+      requestCallback === "https://chatgpt.com/connector_platform_oauth_redirect";
+    if (!params.get("sig") || !params.get("ba_param") ||
+        params.getAll("client_id").length !== 1 || params.getAll("redirect_uri").length !== 1 ||
+        !(isLegacy || isCimd)) {
       show("Недействительный или неподдерживаемый запрос. Начните подключение заново в ChatGPT.");
       return;
     }
     function navigate(value) {
       const next = new URL(value);
       const base = new URL(cfg.resource);
-      const cb = new URL(cfg.callback);
+      const cb = new URL(isCimd ? "https://chatgpt.com/connector_platform_oauth_redirect" : cfg.callback);
       if (next.username || next.password || next.protocol !== "https:") throw Error("Invalid redirect");
       if ((next.origin === base.origin && ["/oauth/login","/oauth/consent"].includes(next.pathname)) ||
           (next.origin === cb.origin && next.pathname === cb.pathname)) {
