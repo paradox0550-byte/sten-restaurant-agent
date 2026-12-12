@@ -73,3 +73,5 @@ jobs:
           docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < tests/task-board-membership-fixture.sql
           docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < migrations/010_dev_task_board_write_acl.sql
           docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < tests/task-board-write-acl.sql
+          docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < migrations/011_dev_task_board_create_acl.sql
+          docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < tests/task-board-create-acl.sql
