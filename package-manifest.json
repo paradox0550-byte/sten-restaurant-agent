@@ -718,6 +718,7 @@
     "tests/spreadsheets.test.js",
     "tests/sql/dev-audit-least-privilege.test.sql",
     "tests/sql/step-2a-append-only.test.sql",
+    "tests/task-board-denied.sql",
     "tests/task-board-policy.test.js",
     "tests/task-board-schema.sql",
     "tests/tenant-scoped-pool.test.js",

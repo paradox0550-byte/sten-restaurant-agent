@@ -67,3 +67,4 @@ jobs:
           docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < migrations/008_dev_task_boards.sql
           docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < tests/task-board-schema.sql
           docker exec board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF has_schema_privilege('dumich_app_dev','dumich_tasks','USAGE') THEN RAISE EXCEPTION 'Unexpected runtime access'; END IF; END \$\$;"
+          docker exec -i board-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < tests/task-board-denied.sql
