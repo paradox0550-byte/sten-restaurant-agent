@@ -1,3 +1,4 @@
+import {createIntegrationHub} from "../core/integration-hub.js";
 import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
 import {handleTaskBoardRequest} from "./task-board-handler.js";
 import {handleDocumentRequest} from "./document-handler.js";
@@ -95,12 +96,13 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
     const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
+    const hubPath = /^\/v1\/integrations(?:\/|$)/.test(new URL(request.url).pathname);
     const orgPath = /^\/v1\/organization(?:\/|$)/.test(new URL(request.url).pathname);
     const boardPath = /^\/v1\/task-boards(?:\/|$)/.test(new URL(request.url).pathname);
     const documentPath = /^\/v1\/documents(?:\/|$)/.test(new URL(request.url).pathname);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
-      if (documentPath || boardPath || orgPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if (documentPath || boardPath || orgPath || hubPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
       if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
@@ -128,7 +130,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const forMcp = audiences.includes(mcpResource);
         if (isMcp !== forMcp) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       }
-      if ((documentPath || boardPath || orgPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if ((documentPath || boardPath || orgPath || hubPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       let membership;
       try {
         membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
@@ -159,6 +161,13 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if(hubPath){
+        if(env.DUMICH_INTEGRATION_HUB_ENABLED!=="true")return json({error:"feature_disabled"},503);
+        const hub=createIntegrationHub({pool,actor:{id:actor,tenantId,role:authContext.role}});
+        if(request.method==="GET"&&path==="/v1/integrations")return json(await hub.list());
+        if(request.method==="POST"&&path==="/v1/integrations/preferences"){const b=await readJson(request,4096);return json(await hub.setPreference(b?.provider,b?.enabled));}
+        return json({error:"not_found"},404);
+      }
       if (orgPath) {
         if(env.DUMICH_ORGANIZATION_ENABLED!=="true")return json({error:"feature_disabled"},503);
         if(!["owner","admin"].includes(authContext.role))return json({error:"forbidden"},403);

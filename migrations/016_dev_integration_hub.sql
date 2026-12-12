@@ -1,0 +1,30 @@
+BEGIN;
+SET LOCAL search_path=pg_catalog;
+CREATE SCHEMA dumich_connect;
+REVOKE ALL ON SCHEMA dumich_connect FROM PUBLIC;
+CREATE TABLE dumich_connect.preferences(tenant_id text NOT NULL,provider text NOT NULL CHECK(provider IN ('iiko','r_keeper','quick_resto','poster','yougile','bitrix24','kaiten','clickup','premium_bonus','remarked','telegram','gmail','google_drive','1c','travelline','bnovo','opera')),enabled boolean NOT NULL DEFAULT false,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(tenant_id,provider));
+ALTER TABLE dumich_connect.preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_connect.preferences FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON dumich_connect.preferences FROM PUBLIC,dumich_app_dev;
+GRANT USAGE ON SCHEMA dumich_connect TO dumich_app_dev;
+GRANT SELECT ON dumich_connect.preferences TO dumich_app_dev;
+CREATE POLICY preferences_read ON dumich_connect.preferences FOR SELECT TO dumich_app_dev USING (tenant_id=current_setting('app.tenant_id',true) AND EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships m WHERE m.tenant_id=preferences.tenant_id AND m.auth_user_id=current_setting('app.actor_id',true) AND m.status='active' AND m.role IN ('owner','admin')));
+CREATE ROLE dumich_connect_writer NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
+GRANT USAGE ON SCHEMA dumich_connect,public TO dumich_connect_writer;
+GRANT SELECT(tenant_id,auth_user_id,status,role) ON public.dumrauf_auth_memberships TO dumich_connect_writer;
+CREATE POLICY connect_membership ON public.dumrauf_auth_memberships FOR SELECT TO dumich_connect_writer USING (tenant_id=current_setting('app.tenant_id',true) AND auth_user_id=current_setting('app.actor_id',true));
+GRANT SELECT,INSERT,UPDATE(enabled,updated_at) ON dumich_connect.preferences TO dumich_connect_writer;
+CREATE POLICY preferences_write ON dumich_connect.preferences FOR ALL TO dumich_connect_writer USING (tenant_id=current_setting('app.tenant_id',true)) WITH CHECK (tenant_id=current_setting('app.tenant_id',true));
+GRANT INSERT(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) ON public.dumrauf_runtime_audit TO dumich_connect_writer;
+CREATE POLICY connect_audit ON public.dumrauf_runtime_audit FOR INSERT TO dumich_connect_writer WITH CHECK (tenant_id=current_setting('app.tenant_id',true) AND actor_id=current_setting('app.actor_id',true));
+CREATE FUNCTION dumich_connect.set_preference(p text,e boolean) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE t text:=current_setting('app.tenant_id',true); a text:=current_setting('app.actor_id',true);
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=t AND auth_user_id=a AND status='active' AND role IN ('owner','admin')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+ INSERT INTO dumich_connect.preferences(tenant_id,provider,enabled) VALUES(t,p,e) ON CONFLICT(tenant_id,provider) DO UPDATE SET enabled=excluded.enabled,updated_at=now();
+ INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(t,'integration.preference',now(),a,'success',jsonb_build_object('provider',p,'enabled',e));
+END $$;
+ALTER FUNCTION dumich_connect.set_preference(text,boolean) OWNER TO dumich_connect_writer;
+REVOKE ALL ON FUNCTION dumich_connect.set_preference(text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_connect.set_preference(text,boolean) TO dumich_app_dev;
+COMMIT;

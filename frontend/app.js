@@ -569,9 +569,28 @@ document.addEventListener("drop",e=>{const l=e.target.closest("[data-drop-status
 document.addEventListener("click",e=>{const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();void boardAction(e.target.dataset.nativeForm,Object.fromEntries(new FormData(e.target)));}});
 function tasksPage(){return `<main class="workspace"><h1>Задачи и поручения</h1>${nativeBoardPanel()}${unifiedPanel()}${decisionPanel()}<p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
-function integrationsPage(){
- return `<main class="workspace"><h1>Интеграции</h1><section class="card memory-card"><h2>DUMICH Core</h2><p>${LOCAL_FIXTURE?"Локальный fixture: реальные проверки отключены.":"Проверка текущей авторизованной сессии и доступности Core. Не проверяет модель, права на документы или YouGile."}</p><button class="outline-button" data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section><section class="card memory-card"><h2>Document Core / YouGile</h2><p>Live операции не активированы. Document ACL: требуется проверка реальных разрешений. YouGile: требуется проверка организации и серверного подтверждения.</p></section></main>`;
+let hubState={epoch:-1,busy:false,providers:null,error:""};
+const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",yougile:"YouGile",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
+const hubCategories={pos:"Кассы и ресторанный учёт",tasks:"Управление задачами",loyalty:"Гости и лояльность",communications:"Коммуникации",documents:"Документы",finance:"Финансы",pms:"Управление отелями"};
+async function loadHub(preference=null){
+ const epoch=sessionEpoch;
+ if(hubState.epoch!==epoch)hubState={epoch,busy:false,providers:null,error:""};
+ if(hubState.busy||LOCAL_FIXTURE)return;
+ hubState.busy=true;hubState.error="";if(activePath==="/integrations")render();
+ try{
+ if(preference)await apiRequest("/v1/integrations/preferences",{method:"POST",body:JSON.stringify(preference)});
+ if(epoch!==sessionEpoch)return;
+ const data=await apiRequest("/v1/integrations");
+ if(epoch===sessionEpoch)hubState.providers=data.providers;
+ }catch(e){if(epoch===sessionEpoch)hubState.error=e.message;}
+ finally{if(epoch===sessionEpoch){hubState.busy=false;if(activePath==="/integrations")render();}}
 }
+function integrationsPage(){
+ const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
+ const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ return `<main class="workspace"><h1>Центр интеграций</h1><p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+}
+document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
  if(LOCAL_FIXTURE||integrationBusy||!currentUser||!currentOrganization)return;
  const epoch=sessionEpoch;integrationBusy=true;integrationStatus=null;render();
@@ -620,6 +639,7 @@ function render() {
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
+ if(activePath==="/integrations"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
 }
 function navigate(path) {
