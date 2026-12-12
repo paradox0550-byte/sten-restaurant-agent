@@ -420,6 +420,7 @@
     "frontend/preview-server.mjs",
     "frontend/styles.css",
     "frontend/task-boards.css",
+    "frontend/task-boards.js",
     "functions/dumrauf-api.mjs",
     "knowledge/coverage/horeca-coverage.json",
     "knowledge/evidence/claims.json",
