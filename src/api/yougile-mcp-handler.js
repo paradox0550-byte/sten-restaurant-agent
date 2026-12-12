@@ -7,10 +7,21 @@ const VERSION = "2025-03-26";
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
 });
-const tool = (name, description, properties = {}, required = []) => ({
-  name, description,
-  inputSchema: { type: "object", properties, required, additionalProperties: false }
-});
+const tool = (name, description, properties = {}, required = []) => {
+  // All tools require an authenticated MCP resource token. These hints do not grant access.
+  const readOnly = name.startsWith("dumich_") || name.startsWith("yougile_list_") || name === "yougile_get_task";
+  const securitySchemes = [{ type: "oauth2", scopes: ["openid"] }];
+  return {
+    name, title: name.replaceAll("_", " "), description,
+    inputSchema: { type: "object", properties, required, additionalProperties: false },
+    annotations: { readOnlyHint: readOnly, destructiveHint: false, openWorldHint: name.startsWith("yougile_") },
+    securitySchemes, _meta: { securitySchemes }
+  };
+};
+function discoveryLog(event, details = {}) {
+  // Fixed fields only: never record access tokens, actor IDs, request arguments or business data.
+  console.info("[DUMICH_MCP]", JSON.stringify({ event, ...details }));
+}
 const diagnostics = [
   tool("dumich_health", "Проверка доступности MCP-обработчика. Не проверяет внешние сервисы."),
   tool("dumich_version", "Версия текущего MCP-протокола и сервера."),
@@ -49,11 +60,11 @@ async function readBody(request) {
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON-RPC body"), { status: 400 }); }
 }
 export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, clock, fetchImpl = globalThis.fetch }) {
-  if (typeof actorId !== "string" || !actorId.trim()) return json({error:"actor_required"},403);
-  if (!env.DUMRAUF_TENANT_ID || tenantId !== env.DUMRAUF_TENANT_ID) return json({error:"yougile_tenant_not_configured"},403);
-  if (request.method === "GET") return json({ error: "method_not_allowed", message: "Use Streamable HTTP POST for MCP requests." }, 405);
+  if (typeof actorId !== "string" || !actorId.trim()) { discoveryLog("rejected", { reason: "actor_required" }); return json({error:"actor_required"},403); }
+  if (!env.DUMRAUF_TENANT_ID || tenantId !== env.DUMRAUF_TENANT_ID) { discoveryLog("rejected", { reason: "tenant_mismatch" }); return json({error:"yougile_tenant_not_configured"},403); }
+  if (request.method === "GET") { discoveryLog("get_not_supported"); return new Response(null, {status:405,headers:{allow:"POST","cache-control":"no-store"}}); }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-  if (!pool) return json({ error: "database_not_configured" }, 503);
+  if (!pool) { discoveryLog("rejected", {reason:"database_not_configured"}); return json({ error: "database_not_configured" }, 503); }
   let message;
   try { message = await readBody(request); } catch (error) { return json({ error: error.message }, error.status ?? 400); }
   if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") return rpcError(message?.id ?? null, -32600, "Invalid Request");
@@ -61,6 +72,7 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
   if (message.method.startsWith("notifications/")) return new Response(null, { status: 202 });
   if (message.method === "initialize") {
     const requested = message.params?.protocolVersion;
+    discoveryLog("initialize", { requestedVersion: ["2025-03-26","2025-06-18","2025-11-25","2026-07-28"].includes(requested) ? requested : "other", returnedVersion: VERSION });
     return result(id, {
       protocolVersion: requested === VERSION ? requested : VERSION,
       capabilities: { tools: { listChanged: false } },
@@ -69,8 +81,12 @@ export async function handleYouGileMcp({ request, tenantId, actorId, env, pool, 
     });
   }
   if (message.method === "ping") return result(id, {});
-  if (message.method === "tools/list") return result(id, { tools: env.YOUGILE_API_KEY ? tools : diagnostics });
-  if (message.method !== "tools/call") return rpcError(id, -32601, "Method not found");
+  if (message.method === "tools/list") {
+    const listed = env.YOUGILE_API_KEY ? tools : diagnostics;
+    discoveryLog("tools_list", { count: listed.length });
+    return result(id, { tools: listed });
+  }
+  if (message.method !== "tools/call") { discoveryLog("unsupported_method", { method: message.method === "server/discover" ? "server/discover" : "other" }); return rpcError(id, -32601, "Method not found"); }
   const name = message.params?.name;
   const args = message.params?.arguments ?? {};
   const known = tools.some(item => item.name === name);
