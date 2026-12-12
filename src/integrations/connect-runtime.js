@@ -155,6 +155,8 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
   return repository.invoke("check",id,{revision:body.revision,...result});
  }
  if(op==="schedule"){
+  const row=await repository.resolve(id,"sync");
+  if(row.provider==="remarked"&&env.DUMICH_CONNECT_REMARKED_ENABLED!=="true")throw fail("feature_disabled",503);
   if(typeof body.enabled!=="boolean"||!Number.isSafeInteger(body.intervalMinutes)||body.intervalMinutes<60||body.intervalMinutes>10080)throw fail("invalid_schedule");
   return repository.invoke(op,id,{revision:body.revision,enabled:body.enabled,intervalMinutes:body.intervalMinutes});
  }
@@ -193,6 +195,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  },
  async runDue(id,now=new Date()){
  const current=await repository.resolve(id,"sync");
+ if(current.provider==="remarked"&&env.DUMICH_CONNECT_REMARKED_ENABLED!=="true")return {status:"skipped"};
  const revision=Number(current.revision),claimId=randomUUID();
  const claim=await repository.invoke("claim",id,{revision,claimId});if(!claim)return {status:"skipped"};
  const day=yesterday(current.provider==="remarked"?"Europe/Moscow":claim.timezone,now);let result;
