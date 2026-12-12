@@ -1,3 +1,4 @@
+import {createRemarkedPurchasesAdapter} from "./loyalty/remarked-purchases.js";
 import {randomUUID} from "node:crypto";
 import {createCredentialVault} from "./credential-vault.js";
 import {createIikoAdapter} from "./iiko/cloud-adapter.js";
@@ -11,7 +12,7 @@ export const connectProviders=Object.freeze({
  iiko:{fields:["appId","clientSecret","apiKey"],mapping:"ID организации iiko",sync:true},
  telegram:{fields:["token"],mapping:"ID рабочей группы Telegram",sync:false},
  yougile:{fields:["apiKey"],mapping:"ID проекта YouGile",sync:false},
- remarked:{fields:["cashboxToken"],mapping:"ID заведения ReMarked",sync:false},
+ remarked:{fields:["purchasesToken"],mapping:"ID точки продаж ReMarked",sync:true},
  premium_bonus:{fields:["apiKey"],mapping:"ID заведения Premium Bonus",sync:false},
  gmail:{fields:[],mapping:"Google OAuth",sync:false},
  google_drive:{fields:[],mapping:"Google OAuth",sync:false}
@@ -23,6 +24,7 @@ export function settingsOf(body){
  if(!p||!p.fields.length||!uuid(objectId)||!text(label,120)||!text(externalId)||!Number.isSafeInteger(revision)||revision<0)throw fail("invalid_settings");
  if(provider==="telegram"&&!/^-[0-9]{1,20}$/.test(externalId))throw fail("invalid_mapping");
  if(provider==="iiko"&&!uuid(externalId))throw fail("invalid_mapping");
+ if(provider==="remarked"&&!/^\d{1,20}$/.test(externalId))throw fail("invalid_mapping");
  const settings=body.settings??{};
  if(!record(settings)||Object.keys(settings).some(k=>provider!=="iiko"||!["currency","taxBasis"].includes(k)))throw fail("invalid_settings");
  if(provider==="iiko"&&(!/^[A-Z]{3}$/.test(settings.currency)||!["net","gross"].includes(settings.taxBasis)))throw fail("invalid_finance_settings");
@@ -78,7 +80,9 @@ export function yesterday(timezone,now=new Date()){
 export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
  const guarded=boundedFetch(fetchImpl);
  const iiko=(row,credentials)=>createIikoAdapter({credentials:{...credentials,organizationId:row.external_id,currency:row.settings.currency,taxBasis:row.settings.taxBasis},fetchImpl:guarded});
+ const remarked=(row,credentials)=>createRemarkedPurchasesAdapter({token:credentials.purchasesToken,point:row.external_id,fetchImpl:guarded});
  return Object.freeze({
+ async guestSales(row,credentials,period){if(row.provider!=="remarked")throw fail("invalid_provider");return remarked(row,credentials).report(period);},
  async sales(row,credentials,period){if(row.provider!=="iiko")throw fail("invalid_provider");return iiko(row,credentials).sales(period);},
  async check(row,credentials){
   const provider=row.provider;
@@ -102,6 +106,10 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
    return {verified:true,health:{authorization:"accepted",permission:"bot_chat_membership",mapping:"chat_membership_confirmed",messageAccess:"not_checked"}};
   }
   if(provider==="remarked"){
+   if(credentials.purchasesToken){
+    const day=yesterday("Europe/Moscow"),report=await remarked(row,credentials).report({start:day,end:day});
+    return {verified:report.mapping==="point_matched",...(report.mapping==="point_matched"?{}:{errorCode:"PERMISSION_UNVERIFIED"}),health:{authorization:"accepted",permission:"purchases_read",mapping:report.mapping}};
+   }
    const client=new ReMarkedReadClient({cashboxToken:credentials.cashboxToken,fetchImpl:guarded});
    await client.getCashboxConfig();
    return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"endpoint_responded",permission:"cashbox_config_read_unverified",mapping:"not_verified"}};
@@ -153,6 +161,20 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  if(!["pause","resume","disconnect"].includes(op))throw fail("invalid_operation");
  return repository.invoke(op,id,{revision:body.revision});
  },
+ async latestGuestSales(id){
+ if(!uuid(id))throw fail("invalid_connection");
+ const row=await repository.resolve(id,"sync");
+ if(row.provider!=="remarked"||row.tenant_id!==actor.tenantId)throw fail("forbidden",403);
+ const result=await repository.invoke("snapshot",id);
+ return result?{...result,report:{...result.report,objectId:row.object_id}}:null;
+ },
+ async guestSales(id,period){
+ if(!uuid(id))throw fail("invalid_connection");
+ const {row,credentials}=await resolve(id,"sync");if(row.provider!=="remarked")throw fail("invalid_provider");
+ const report=await adapters.guestSales(row,credentials,period);
+ const current=await repository.resolve(id,"sync");if(String(current.revision)!==String(row.revision))throw fail("revision_changed",409);
+ return {...report,objectId:row.object_id};
+ },
  async latestSales(objectId){
  if(!uuid(objectId))throw fail("invalid_object");
  const list=await repository.list();const match=list.connections.find(c=>c.object_id===objectId&&c.provider==="iiko");if(!match)throw fail("integration_not_configured",503);
@@ -173,10 +195,10 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const current=await repository.resolve(id,"sync");
  const revision=Number(current.revision),claimId=randomUUID();
  const claim=await repository.invoke("claim",id,{revision,claimId});if(!claim)return {status:"skipped"};
- const day=yesterday(claim.timezone,now);let result;
+ const day=yesterday(current.provider==="remarked"?"Europe/Moscow":claim.timezone,now);let result;
  try{
  const {row,credentials}=await resolve(id,"sync");if(Number(row.revision)!==revision)throw fail("revision_changed",409);
- const report=await adapters.sales(row,credentials,{start:day,end:day});
+ const report=row.provider==="remarked"?await adapters.guestSales(row,credentials,{start:day,end:day}):await adapters.sales(row,credentials,{start:day,end:day});
  result={start:day,end:day,report};
  }catch(e){result={errorCode:errorCode(e)};}
  await repository.invoke("sync",id,{revision,claimId,...result});
