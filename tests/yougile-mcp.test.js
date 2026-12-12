@@ -63,10 +63,44 @@ test("DUMICH diagnostics work without YouGile credentials and never reveal secre
   assert.ok(!caps.tools.includes("yougile_prepare_task"));
   assert.equal((await call("yougile_list_projects")).isError,true);
 });
-test("DUMICH diagnostics retain tenant and actor checks", async () => {
-  const request = req({jsonrpc:"2.0",id:10,method:"tools/call",params:{name:"dumich_health"}});
-  assert.equal((await handleYouGileMcp({...base,tenantId:"other",request})).status,403);
-  assert.equal((await handleYouGileMcp({...base,actorId:"",request})).status,403);
+test("DUMICH diagnostics retain required trusted tenant and actor checks", async () => {
+  const request = () => req({jsonrpc:"2.0",id:10,method:"tools/call",params:{name:"dumich_health"}});
+  assert.equal((await handleYouGileMcp({...base,tenantId:"",request:request()})).status,403);
+  assert.equal((await handleYouGileMcp({...base,actorId:"",request:request()})).status,403);
+  assert.equal((await handleYouGileMcp({...base,tenantId:"other",request:request()})).status,200);
+});
+
+test("Separate workspace can initialize and use only core tools; shared credentials never used", async () => {
+  for (const env of [base.env, {YOUGILE_API_KEY:"shared-secret"}, {}]) {
+    const call = async (method,params={}) => {
+      const r = await handleYouGileMcp({...base,tenantId:"other",env,
+        request:req({jsonrpc:"2.0",id:20,method,params}),
+        fetchImpl:()=>{throw new Error("Unexpected upstream access")},
+        pool:{query:async(sql)=>{assert.equal(sql,"SELECT 1 AS connectivity_check");return {rows:[{connectivity_check:1}]};}}
+      });
+      assert.equal(r.status,200);
+      return (await r.json()).result;
+    };
+    assert.match((await call("initialize",{protocolVersion:"2025-03-26"})).instructions,/not enabled/);
+    const names=(await call("tools/list")).tools.map(t=>t.name);
+    assert.equal(names.length,5);
+    assert.ok(names.every(n=>n.startsWith("dumich_")));
+    const tool=async(name)=>call("tools/call",{name,arguments:{tenantId:"tenant-1"}});
+    assert.deepEqual(JSON.parse((await tool("dumich_capabilities")).content[0].text).tools,names);
+    assert.equal(JSON.parse((await tool("dumich_integration_status")).content[0].text).yougile.configured,false);
+    assert.equal(JSON.parse((await tool("dumich_database_health")).content[0].text).database,"available");
+    for (const name of ["yougile_list_projects","yougile_prepare_task","yougile_prepare_structure"]) {
+      const denied=await tool(name);
+      assert.equal(denied.isError,true);
+      assert.equal(JSON.parse(denied.content[0].text).error,"yougile_not_configured");
+    }
+  }
+});
+test("Database diagnostic fails closed without leaking details", async () => {
+  const response=await handleYouGileMcp({...base,request:req({jsonrpc:"2.0",id:21,method:"tools/call",params:{name:"dumich_database_health"}}),pool:{query:async()=>{throw new Error("private diagnostic detail");}}});
+  const result=(await response.json()).result;
+  assert.equal(result.isError,true);
+  assert.deepEqual(JSON.parse(result.content[0].text),{database:"unavailable"});
 });
 
 
