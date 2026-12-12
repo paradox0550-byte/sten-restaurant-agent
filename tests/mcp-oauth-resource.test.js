@@ -47,3 +47,28 @@ test("OAuth pages require explicit public client configuration and never reflect
   const invalid = createMcpOAuthResource({...env,DUMICH_MCP_CLIENT_ID:"public-client",DUMICH_MCP_CLIENT_CALLBACK:"https://evil.example/connector/oauth/example"});
   assert.equal(invalid.discovery(new Request("https://api.example.test/oauth/consent")).status,503);
 });
+
+
+test("OAuth login and consent accept only the two exact client/callback pairs", async () => {
+  const legacy = ["public-client", "https://chatgpt.com/connector/oauth/example"];
+  const cimd = ["https://chatgpt.com/oauth/client.json", "https://chatgpt.com/connector_platform_oauth_redirect"];
+  const oauth = createMcpOAuthResource({...env,DUMICH_MCP_CLIENT_ID:legacy[0],DUMICH_MCP_CLIENT_CALLBACK:legacy[1]});
+  for (const page of ["login","consent"]) {
+    const response = oauth.discovery(new Request("https://api.example.test/oauth/"+page));
+    const html = await response.text();
+    const script = html.match(/<script nonce="[^"]+">([\s\S]*)<\/script>/)[1];
+    for (const [client,callback,expected,extra] of [
+      [...legacy,true], [...cimd,true], [legacy[0],cimd[1],false],
+      [cimd[0],legacy[1],false], ["https://evil.example/client.json",cimd[1],false],
+      [cimd[0],"https://evil.example/callback",false], [cimd[0],cimd[1],false,"&client_id=duplicate"]
+    ]) {
+      const nodes = Object.fromEntries(["status","scope","login","allow","deny"].map(id=>[id,{disabled:true}]));
+      const buttons = page === "login" ? [nodes.login] : [nodes.allow,nodes.deny];
+      const document = {getElementById:id=>nodes[id],querySelectorAll:()=>buttons};
+      const search = "?"+new URLSearchParams({client_id:client,redirect_uri:callback,sig:"fixture",ba_param:"client_id"})+(extra||"");
+      new Function("document","location",script)(document,{search});
+      assert.equal(buttons.every(button=>!button.disabled),expected);
+      if (!expected) assert.match(nodes.status.textContent,/Недействительный/);
+    }
+  }
+});
