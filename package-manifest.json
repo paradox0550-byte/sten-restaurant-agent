@@ -503,6 +503,7 @@
     "migrations/024_dev_connect_google_oauth.sql",
     "migrations/025_dev_connect_telegram_notifications.sql",
     "migrations/026_dev_autonomous_sync.sql",
+    "migrations/027_dev_company_registry.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",
