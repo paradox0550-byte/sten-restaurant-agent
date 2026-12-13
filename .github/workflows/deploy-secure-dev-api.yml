@@ -1,7 +1,7 @@
-name: CONNECT Live Onboarding — Dev deployment and Graphite acceptance
+name: Company Registry — Dev API deployment and Graphite preview
 on:
   push:
-    branches: [feat/connect-live-onboarding]
+    branches: [feat/company-registry]
     paths: [.github/workflows/deploy-secure-dev-api.yml]
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feat/connect-live-onboarding' || github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    if: github.ref == 'refs/heads/feat/company-registry' || github.ref == 'refs/heads/dev/dumich-1.1-universal'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -29,17 +29,16 @@ jobs:
         run: bash scripts/build-graphite-pages.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: graphite-connect-dev-preview
+          name: graphite-company-dev-preview
           path: _site
           retention-days: 14
-      - name: Deploy cleaned API and worker source to confirmed Dev branch only
+      - name: Deploy company registry API to confirmed Dev branch only
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
           npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs
-          npx --yes neon@latest functions deploy dumichautonomous --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumich-autonomous.mjs
       - name: Verify API health and denied unauthenticated access
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}

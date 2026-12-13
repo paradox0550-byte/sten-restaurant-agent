@@ -191,10 +191,17 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         if(!["owner","admin"].includes(authContext.role))return json({error:"forbidden"},403);
         const registry=createOrganizationRepository({pool,actor:{id:actor,tenantId,role:authContext.role}});
         if(request.method==="GET"&&path==="/v1/organization")return json(await registry.list());
+        const companyMatch=/^\/v1\/organization\/companies(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i.exec(path);
+        if(request.method==="POST"&&companyMatch){
+          const b=await readJson(request,4096);
+          if(!b||typeof b.name!=="string"||!b.name.trim()||b.name.trim().length>200)return json({error:"invalid_company"},400);
+          try{return json(await registry.saveCompany({name:b.name.trim()},companyMatch[1]??null),companyMatch[1]?200:201);}
+          catch(e){if(e.code==="42501")return json({error:"forbidden"},403);if(e.code==="23505")return json({error:"duplicate_company"},409);if(e.code==="23514")return json({error:"invalid_company"},400);throw e;}
+        }
         const match=/^\/v1\/organization\/objects(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i.exec(path);
         if(request.method!=="POST"||!match)return json({error:"not_found"},404);
         const b=await readJson(request,16384);
-        if(!b||typeof b.name!=="string"||!b.name.trim()||b.name.trim().length>200||!["restaurant","cafe","bar","hotel","resort","sanatorium","foodservice","other"].includes(b.kind)||typeof b.timezone!=="string"||b.timezone.length>100||typeof b.active!=="boolean")return json({error:"invalid_object"},400);
+        if(!b||typeof b.name!=="string"||!b.name.trim()||b.name.trim().length>200||!["restaurant","cafe","bar","hotel","resort","sanatorium","foodservice","other"].includes(b.kind)||typeof b.timezone!=="string"||b.timezone.length>100||(Object.hasOwn(b,"companyId")&&b.companyId!==null&&(typeof b.companyId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.companyId)))||typeof b.active!=="boolean")return json({error:"invalid_object"},400);
         try{return json(await registry.save({...b,name:b.name.trim()},match[1]??null),match[1]?200:201);}
         catch(e){if(e.code==="42501")return json({error:"forbidden"},403);if(e.code==="22023"||e.code==="23514")return json({error:"invalid_object"},400);throw e;}
       }
