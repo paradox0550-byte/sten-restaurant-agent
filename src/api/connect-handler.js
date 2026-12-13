@@ -1,6 +1,5 @@
 import {readEngineStatus} from "../integrations/autonomous-sync.js";
 import {createGoogleConnect} from "../integrations/connect-google.js";
-import {handleConnectedYouGile} from "../integrations/connect-yougile.js";
 import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
 import {randomUUID} from "node:crypto";
 import {createConnectRuntime,connectProviders} from "../integrations/connect-runtime.js";
@@ -29,8 +28,6 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  if(request.method==="POST"&&rm[2]==="report"){const b=await readJson(request,4096);return json({report:await runtime.guestSales(rm[1],{start:b?.start,end:b?.end})});}
  return json({error:"not_found"},404);
  }
- const yg=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/yougile\/(project|boards|columns|prepare|execute)$/.exec(path);
- if(yg)return await handleConnectedYouGile({request,operation:yg[2],id:yg[1],pool,actor,env,json,readJson,runtime});
  if(request.method!=="POST")return json({error:"not_found"},404);
  if(path==="/v1/integrations/connections"){
   const body=await readJson(request,24000);return json(await runtime.save(randomUUID(),body),201);

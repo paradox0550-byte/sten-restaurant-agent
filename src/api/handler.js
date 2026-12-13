@@ -15,8 +15,7 @@ import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { ProviderRegistry, ToolRegistry, createPostgresStenRuntime, createOpenAIProvider } from "../runtime/index.js";
 import { createTenantScopedPool } from "../runtime/tenant-scoped-pool.js";
-import { handleYouGileRequest } from "./yougile-handler.js";
-import { handleYouGileMcp } from "./yougile-mcp-handler.js";
+import { handleDumichMcp } from "./dumich-mcp-handler.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -170,7 +169,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const actor = authContext.actor;
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
-    const minimumRole = path === "/mcp" || path.startsWith("/v1/yougile/") ? "manager"
+    const minimumRole = path === "/mcp" ? "manager"
       : request.method === "POST" && (path === "/v1/memory" || path === "/v1/core/analyze") ? "analyst"
       : "viewer";
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
@@ -204,11 +203,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         return await handleTaskBoardRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool,json});
       }
       if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
-      if (path === "/mcp") return await handleYouGileMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
-      if (path.startsWith("/v1/yougile/")) {
-        if(env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_YOUGILE_ENABLED==="true"&&authContext.role!=="service")return json({error:"use_connection_scoped_yougile"},403);
-        return await handleYouGileRequest({ request, path, url, tenantId, actorId: actor, env, pool: tenantPool, clock });
-      }
+      if (path === "/mcp") return await handleDumichMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
 
       if (request.method === "GET" && path === "/v1/conversations") {
         const result = await tenantPool.query(

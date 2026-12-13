@@ -51,8 +51,6 @@ jobs:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
           DUMRAUF_TENANT_ID: ${{ secrets.DUMRAUF_TENANT_ID }}
-          YOUGILE_API_KEY: ${{ secrets.YOUGILE_API_KEY }}
-          DUMRAUF_YOUGILE_APPROVAL_TOKEN: ${{ secrets.DUMRAUF_YOUGILE_APPROVAL_TOKEN }}
         run: |
           test -n "$NEON_API_KEY" || (echo "Missing NEON_API_KEY repository secret" && exit 1)
           test -n "$DUMRAUF_API_TOKEN" || (echo "Missing DUMRAUF_API_TOKEN repository secret" && exit 1)

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createProviderRegistry} from "../src/integrations/provider-registry.js";
 test("catalog does not claim connectivity or implementation",()=>{
  const registry=createProviderRegistry();
- for(const id of ["iiko","premium_bonus","remarked","telegram","yougile"]) assert.equal(registry.catalog().find(p=>p.id===id).implemented,false);
+ for(const id of ["iiko","premium_bonus","remarked","telegram"]) assert.equal(registry.catalog().find(p=>p.id===id).implemented,false);
  assert.ok(registry.catalog().every(p=>p.connectivity==="not_checked"));
 });
 test("registry rejects missing identity and unimplemented providers",async()=>{

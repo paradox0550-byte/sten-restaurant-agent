@@ -3,7 +3,7 @@ import {createStenRuntime,ProviderRegistry,ToolRegistry,InMemoryTenantMemory,InM
 import {calculateRestaurantPnl} from "../finance/pnl.js";
 import {createDocumentContextGateway} from "../core/security/document-context-gateway.js";
 import {createDecisionCenter,detectDeviation} from "../core/intelligence/decision-center.js";
-import {createTaskApprovalService} from "../integrations/yougile/task-approval-service.js";
+import {createTaskApprovalService} from "../core/intelligence/fixture-task-approval.js";
 // Explicitly synthetic fixture only. Never mount in the deployed API.
 export function createUnifiedTestHandler({authenticate,provider,clock=()=>new Date().toISOString()}){
  const sink=new InMemoryAuditSink(),tasks=new Map(), transitions=new Set();
