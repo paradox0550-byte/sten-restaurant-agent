@@ -1,3 +1,4 @@
+import {secureDevHealth} from "../integrations/secure-dev-health.js";
 import {handleNotifyRequest} from "../integrations/connect-notifications.js";
 import {connectedTelegramWebhook} from "../integrations/connect-telegram.js";
 import {handleConnectRequest} from "./connect-handler.js";
@@ -263,7 +264,8 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
 
       if (request.method === "GET" && path === "/v1/health") {
         const result = await tenantPool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
-        return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock() });
+        const secureRuntime=env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_SECURE_RUNTIME_HEALTH==="true"?await secureDevHealth({pool:tenantPool,env}):undefined;
+        return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock(),...(secureRuntime?{secureRuntime}:{}) });
       }
 
       if (request.method === "GET" && path === "/v1/memory") {
