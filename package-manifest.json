@@ -787,6 +787,7 @@
     "tests/writing.test.js",
     "tests/yandex-identity-acl.sql",
     "tests/yandex-oauth.test.js",
+    "tests/yandex-runtime.test.js",
     "tools/README.md",
     "tools/api/README.md",
     "tools/calculators/finance/investment-model.js",
