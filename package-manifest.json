@@ -710,6 +710,7 @@
     "tests/autonomous-sync-acl.sql",
     "tests/autonomous-sync.test.js",
     "tests/browser/graphite.spec.cjs",
+    "tests/company-registry-acl.sql",
     "tests/connect-google-acl.sql",
     "tests/connect-google.test.js",
     "tests/connect-live-adapters.test.js",
