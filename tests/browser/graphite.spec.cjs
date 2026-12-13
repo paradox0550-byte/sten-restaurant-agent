@@ -43,3 +43,22 @@ test("Graphite 2.0 mobile shell, honest report empty state and navigation",async
  await expect(page.getByText("автоматический прогноз пока недоступен",{exact:false})).toBeVisible();
  expect(errors).toEqual([]);
 });
+
+test("Every business route has a working workspace shell, no fake records or external requests",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ for(const m of ["operations","people","marketing","audits","communications","finance","guests"]){
+  await page.goto("http://127.0.0.1:4173/"+m+"?fixture=1");
+  await expect(page.locator(".business-workspace")).toBeVisible();
+  await expect(page.locator('[data-business-filter="'+m+'"]')).toBeVisible();
+  await expect(page.locator('[data-business-filter="'+m+'"] button')).toBeDisabled();
+  await expect(page.locator(".business-record")).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ }
+ await page.goto("http://127.0.0.1:4173/settings?fixture=1");
+ await expect(page.getByRole("heading",{name:"Мой аккаунт"})).toBeVisible();
+ await page.goto("http://127.0.0.1:4173/analytics?fixture=1");
+ await expect(page.locator("[data-business-report]")).toBeVisible();
+ expect(errors).toEqual([]);
+});
