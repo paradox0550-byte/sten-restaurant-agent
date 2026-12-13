@@ -2,12 +2,14 @@
 set -euo pipefail
 rm -rf _site
 mkdir -p _site/{frontend,vendor,src/finance,design-system}
-cp frontend/{index.html,app.js,styles.css,404.html} _site/
+cp frontend/{index.html,app.js,styles.css,task-boards.css,graphite-v2.css,404.html} _site/
 cp frontend/{finance-input,management-overview,guest-analytics,premium-bonus-import}.js _site/frontend/
 cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
 cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
 cp src/finance/{normalize,iiko-olap-profiles,investment-model,pnl}.js _site/src/finance/
 cp design-system/{tokens,components,responsive}.css _site/design-system/
+test -s _site/task-boards.css
+test -s _site/graphite-v2.css
 test -s _site/vendor/exceljs.min.js
 test -s _site/frontend/finance-input.js
 node --check _site/app.js
@@ -40,7 +42,7 @@ const auth = html.match(/neonAuthBaseUrl:\s*"([^"]+)"/)?.[1];
 const api = html.match(/apiBaseUrl:\s*"([^"]+)"/)?.[1];
 if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+$/.test(version) || !auth || !api) throw Error('Invalid build identity');
 const marker = '<div id="build-identity" style="position:fixed;bottom:4px;right:8px;z-index:10000;font:11px monospace;color:#aaa;background:#121212;padding:3px;pointer-events:none">DUMICH '+version+' · '+sha.slice(0,12)+'</div>';
-html = html.replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
+html = html.replace(/(href="\.\/[^"\s]+\.css)"/g, (_,url)=>url+'?v='+sha+'"').replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
 fs.writeFileSync('_site/index.html',html);
 fs.writeFileSync('_site/version.json',JSON.stringify({version,sha,neonAuthBaseUrl:auth,apiBaseUrl:api},null,2)+'\n');
 NODE
