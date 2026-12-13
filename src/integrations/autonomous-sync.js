@@ -72,3 +72,15 @@ export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPoo
  if(lost||!await lease("finish",status,summary))return {status:"uncertain",phases:summary};
  return {status,phases:summary};
 }
+
+/** Real scheduler smoke: no application pool, provider adapters, credentials or external I/O. */
+export async function runAutonomousSmoke({enginePool,env=process.env}){
+ if(!enabled(env)||env.DUMICH_AUTONOMOUS_SMOKE_ONLY!=="true"||env.DUMICH_CONNECT_SCHEDULER_ENABLED==="true"||env.DUMICH_AUTONOMOUS_HEALTH_ENABLED==="true"||env.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true"||flags(env).some(Boolean))throw Error("smoke_requires_disabled_providers");
+ if(!enginePool)throw Error("separate_engine_identity_required");
+ const runId=randomUUID();
+ const lease=(op,status=null,summary={})=>queryResult(enginePool,"SELECT dumich_connect.engine_lease($1,$2::uuid,$3,$4::jsonb) AS result",[op,runId,status,JSON.stringify(summary)]);
+ if(!await lease("acquire"))return {status:"busy"};
+ const summary={smokeTest:true,externalRequests:0,phases:{notifications:{status:"disabled"},sync:{status:"disabled"},health:{status:"disabled"}}};
+ if(!await lease("finish","success",summary))return {status:"uncertain"};
+ return {status:"success"};
+}
