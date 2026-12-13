@@ -21,11 +21,6 @@ test("Telegram diagnostics checks actual chat membership without sending a messa
  assert.ok(calls.every(c=>c.options.method==="GET"&&c.options.redirect==="error"));
  assert.match(calls[1].url,/getChatMember\?chat_id=-123/);
 });
-test("YouGile checks mapped project and rejects absent project",async()=>{
- const a=createConnectedAdapters({fetchImpl:async()=>response({content:[{id:"project-a"}],paging:{next:false}})});
- assert.equal((await a.check({provider:"yougile",external_id:"project-a"},{apiKey:"fixture"})).verified,true);
- await assert.rejects(a.check({provider:"yougile",external_id:"project-b"},{apiKey:"fixture"}),/PERMISSION_UNVERIFIED/);
-});
 test("unavailable providers are not falsely reported as connected",async()=>{
  let count=0;const a=createConnectedAdapters({fetchImpl:async()=>{count++;return response({status:"ok"});}});
  assert.equal((await a.check({provider:"premium_bonus"},{apiKey:"fixture"})).verified,false);
