@@ -89,6 +89,19 @@ DO $$ DECLARE sig text; BEGIN
  EXECUTE 'GRANT EXECUTE ON FUNCTION dumich_identity.'||sig||' TO dumich_app_dev';
  END LOOP;
 END $$;
+-- Administrative approval is not callable by the application runtime. The operator
+-- must independently establish the intended person's control of the existing
+-- account before selecting the exact request and target membership.
+CREATE FUNCTION dumich_identity.approve_link(k uuid,expected_tenant text,target_user text) RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $
+DECLARE s text;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=expected_tenant AND auth_user_id=target_user AND status='active') THEN RAISE EXCEPTION 'active target membership required' USING ERRCODE='42501';END IF;
+ DELETE FROM dumich_identity.link_requests WHERE request_id=k AND expires_at>now() RETURNING subject_hash INTO s;
+ IF NOT FOUND THEN RAISE EXCEPTION 'pending request unavailable' USING ERRCODE='22023';END IF;
+ INSERT INTO dumich_identity.links(subject_hash,auth_user_id) VALUES(s,target_user);
+ INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(expected_tenant,'identity.yandex.link.approved',now(),target_user,'success',jsonb_build_object('requestId',k,'approvalChannel','database_admin'));
+END $;
+REVOKE ALL ON FUNCTION dumich_identity.approve_link(uuid,text,text) FROM PUBLIC,dumich_app_dev,dumich_identity_runtime;
 COMMIT;
 ),
  verifier text NOT NULL CHECK(verifier ~ '^[A-Za-z0-9_-]{43}$'),
