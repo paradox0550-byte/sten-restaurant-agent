@@ -198,6 +198,7 @@
     ".github/workflows/deploy-yandex-dev-api.yml",
     ".github/workflows/dumich-dev-validation.yml",
     ".github/workflows/dumrauf-auth-health-check.yml",
+    ".github/workflows/graphite-v2-browser.yml",
     ".github/workflows/integration-ci.yml",
     ".github/workflows/neon-preview-branches.yml",
     ".github/workflows/publish-graphite-dev-site.yml",
