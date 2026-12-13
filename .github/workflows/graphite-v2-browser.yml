@@ -1,0 +1,38 @@
+name: Graphite 2.0 browser acceptance
+on:
+  pull_request:
+    branches: [dev/dumich-1.1-universal]
+    paths: ['frontend/**','design-system/**','scripts/build-graphite-pages.sh','tests/browser/**','.github/workflows/graphite-v2-browser.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: bash scripts/build-graphite-pages.sh
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Test built site with isolated fixture
+        run: |
+          python3 - <<'PY' &
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+          from urllib.parse import urlsplit
+          class Handler(SimpleHTTPRequestHandler):
+              def __init__(self,*args,**kwargs): super().__init__(*args,directory='_site',**kwargs)
+              def do_GET(self):
+                  if urlsplit(self.path).path in {'/home','/analytics','/objects','/tasks','/integrations','/finance','/knowledge','/guests','/alex','/settings','/operations','/people','/marketing','/audits','/communications'}: self.path='/index.html'
+                  super().do_GET()
+          ThreadingHTTPServer(('127.0.0.1',4173),Handler).serve_forever()
+          PY
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4173/index.html >/dev/null && break; sleep 1; done
+          npx playwright test tests/browser/graphite.spec.cjs --workers=1
