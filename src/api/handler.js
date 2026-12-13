@@ -1,3 +1,4 @@
+import {handleYandexRuntime,resolveYandexSession} from "./yandex-runtime.js";
 import {secureDevHealth} from "../integrations/secure-dev-health.js";
 import {handleNotifyRequest} from "../integrations/connect-notifications.js";
 import {connectedTelegramWebhook} from "../integrations/connect-telegram.js";
@@ -100,6 +101,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!pool) return json({ error: "database_not_configured" }, 503);
 
     const incomingPath=new URL(request.url).pathname;
+    if(incomingPath.startsWith("/oauth/yandex/"))return handleYandexRuntime({request,pool,env,json,readJson});
     const connectedWebhook=/^\/webhooks\/telegram\/([0-9a-f-]{36})$/.exec(incomingPath);
     if(connectedWebhook)return connectedTelegramWebhook({request,pool,env,json,readJson,id:connectedWebhook[1]});
     if(incomingPath==="/webhooks/telegram"){
@@ -130,7 +132,12 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
           issuer: env.DUMICH_MCP_AUTHORIZATION_SERVER,
           audience: env.DUMICH_MCP_RESOURCE_URL
         } : null;
-        claims = await verifyNeonAuthToken(bearer, env, oauth);
+        if(bearer.startsWith("dy1.")){
+          if(isMcp||!incomingPath.startsWith("/v1/"))return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+          const sub=await resolveYandexSession({pool,env,token:bearer});
+          if(!sub)return json({error:"invalid_yandex_session"},401);
+          claims={sub,aud:"dumich-core"};
+        }else claims = await verifyNeonAuthToken(bearer, env, oauth);
       } catch (error) {
         const code = error?.code ?? "JWT_VERIFICATION_FAILED";
         console.warn("[DUMICH_AUTH]", JSON.stringify({ event: "auth_rejected", stage: error?.stage ?? "token_verification", code, httpStatus: error?.httpStatus ?? null, kid: error?.kid ?? null }));
