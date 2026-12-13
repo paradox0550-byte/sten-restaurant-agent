@@ -99,7 +99,7 @@ BEGIN
  DELETE FROM dumich_identity.link_requests WHERE request_id=k AND expires_at>now() RETURNING subject_hash INTO s;
  IF NOT FOUND THEN RAISE EXCEPTION 'pending request unavailable' USING ERRCODE='22023';END IF;
  INSERT INTO dumich_identity.links(subject_hash,auth_user_id) VALUES(s,target_user);
- INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(expected_tenant,'identity.yandex.link.approved',now(),target_user,'success',jsonb_build_object('requestId',k,'approvalChannel','database_admin'));
+ INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(expected_tenant,'identity.yandex.link.approved',now(),session_user,'success',jsonb_build_object('requestId',k,'targetUserId',target_user,'approvalChannel','database_admin'));
 END $;
 REVOKE ALL ON FUNCTION dumich_identity.approve_link(uuid,text,text) FROM PUBLIC,dumich_app_dev,dumich_identity_runtime;
 COMMIT;
