@@ -30,7 +30,7 @@ jobs:
       - name: Checkout immutable accepted Dev frontend revision
         uses: actions/checkout@v4
         with:
-          ref: d8541b2cb806a52e1408f304ca3cb7577e5105cd
+          ref: 7bd2216a7e38311cb3aea05b1196c3adf9f65223
           persist-credentials: false
 
       - name: Configure GitHub Pages
@@ -45,7 +45,11 @@ jobs:
       - name: Verify accepted Dev build
         run: |
           set -euo pipefail
-          jq -e '.sha == "d8541b2cb806a52e1408f304ca3cb7577e5105cd" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
+          jq -e '.sha == "7bd2216a7e38311cb3aea05b1196c3adf9f65223" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
+          test -s _site/graphite-v2.css
+          test -s _site/task-boards.css
+          grep -Fq 'graphite-v2.css?v=7bd2216a7e38311cb3aea05b1196c3adf9f65223' _site/index.html
+          grep -Fq 'function reportsPage' _site/app.js
           grep -Fq 'data-company-form' _site/app.js
           grep -Fq 'data-yandex-signin' _site/app.js
           grep -Fq 'yandexAuthEnabled: true' _site/index.html
@@ -67,7 +71,7 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Verify published domain and build identity
         env:
-          EXPECTED_SHA: d8541b2cb806a52e1408f304ca3cb7577e5105cd
+          EXPECTED_SHA: 7bd2216a7e38311cb3aea05b1196c3adf9f65223
         run: |
           set -euo pipefail
           for attempt in $(seq 1 12); do
@@ -76,7 +80,12 @@ jobs:
                jq -e --arg sha "$EXPECTED_SHA" '.sha == $sha and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/dumich-version.json && \
                grep -Fq "name=\"dumich-build\" content=\"$EXPECTED_SHA\"" /tmp/dumich-index.html && \
                grep -Fq 'https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' /tmp/dumich-index.html && \
-               grep -Fq 'yandexAuthEnabled: true' /tmp/dumich-index.html; then
+               grep -Fq 'yandexAuthEnabled: true' /tmp/dumich-index.html && \
+               grep -Fq "graphite-v2.css?v=$EXPECTED_SHA" /tmp/dumich-index.html && \
+               curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$EXPECTED_SHA" -o /tmp/dumich-v2.css && \
+               grep -Fq '#13C8BE' /tmp/dumich-v2.css && \
+               curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/task-boards.css?v=$EXPECTED_SHA" -o /tmp/dumich-task-boards.css && \
+               grep -Fq '.task-board' /tmp/dumich-task-boards.css; then
               exit 0
             fi
             sleep 15
