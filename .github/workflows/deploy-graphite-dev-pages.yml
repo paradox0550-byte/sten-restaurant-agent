@@ -30,7 +30,7 @@ jobs:
       - name: Checkout immutable accepted Dev frontend revision
         uses: actions/checkout@v4
         with:
-          ref: 88524b5bb7522c73849b6689c3c7eb58398220f8
+          ref: d8541b2cb806a52e1408f304ca3cb7577e5105cd
           persist-credentials: false
 
       - name: Configure GitHub Pages
@@ -45,8 +45,10 @@ jobs:
       - name: Verify accepted Dev build
         run: |
           set -euo pipefail
-          jq -e '.sha == "88524b5bb7522c73849b6689c3c7eb58398220f8" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
+          jq -e '.sha == "d8541b2cb806a52e1408f304ca3cb7577e5105cd" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
           grep -Fq 'data-company-form' _site/app.js
+          grep -Fq 'data-yandex-signin' _site/app.js
+          grep -Fq 'yandexAuthEnabled: true' _site/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -65,7 +67,7 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Verify published domain and build identity
         env:
-          EXPECTED_SHA: 88524b5bb7522c73849b6689c3c7eb58398220f8
+          EXPECTED_SHA: d8541b2cb806a52e1408f304ca3cb7577e5105cd
         run: |
           set -euo pipefail
           for attempt in $(seq 1 12); do
@@ -73,7 +75,8 @@ jobs:
                curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/?v=$EXPECTED_SHA" -o /tmp/dumich-index.html && \
                jq -e --arg sha "$EXPECTED_SHA" '.sha == $sha and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/dumich-version.json && \
                grep -Fq "name=\"dumich-build\" content=\"$EXPECTED_SHA\"" /tmp/dumich-index.html && \
-               grep -Fq 'https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' /tmp/dumich-index.html; then
+               grep -Fq 'https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' /tmp/dumich-index.html && \
+               grep -Fq 'yandexAuthEnabled: true' /tmp/dumich-index.html; then
               exit 0
             fi
             sleep 15
