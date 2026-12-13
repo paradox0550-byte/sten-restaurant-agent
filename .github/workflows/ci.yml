@@ -1,7 +1,7 @@
 name: DUMICH AI CI
 on:
   push:
-    branches: [main, consolidation/dumich-108-main, dev/dumich-1.1-universal, feat/connect-2-runtime, feat/connect-google-oauth, feat/unified-dev-integration, feat/unified-neon-dev-launch, feat/neon-dev-runtime-activation]
+    branches: [main, consolidation/dumich-108-main, dev/dumich-1.1-universal, feat/connect-2-runtime, feat/connect-google-oauth, feat/unified-dev-integration, feat/unified-neon-dev-launch, feat/neon-dev-runtime-activation, feat/secure-dev-runtime-config]
   pull_request:
     branches: [main, dev/dumich-1.1-universal]
 permissions:
