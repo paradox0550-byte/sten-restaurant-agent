@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {createConnectRuntime,createConnectedAdapters,errorCode,runConnectScheduler} from "./connect-runtime.js";
 const enabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_CONNECT_ENABLED==="true"&&e.DUMICH_AUTONOMOUS_SYNC_ENABLED==="true";
 const notifyEnabled=e=>e.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&e.DUMICH_TELEGRAM_ENABLED==="true"&&e.DUMICH_CONNECT_NOTIFY_ENABLED==="true"&&e.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true";
-const flags=e=>[e.DUMICH_IIKO_ENABLED==="true",e.DUMICH_CONNECT_REMARKED_ENABLED==="true",e.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&e.DUMICH_TELEGRAM_ENABLED==="true",e.DUMICH_CONNECT_YOUGILE_ENABLED==="true"];
+const flags=e=>[e.DUMICH_IIKO_ENABLED==="true",e.DUMICH_CONNECT_REMARKED_ENABLED==="true",e.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&e.DUMICH_TELEGRAM_ENABLED==="true",false];
 const allowedErrors=new Set(["AUTH_DENIED","RATE_LIMIT","UPSTREAM_UNAVAILABLE","PERMISSION_UNVERIFIED","VAULT_UNAVAILABLE","INVALID_RESPONSE"]);
 function countsOnly(x,keys){
  if(!x||typeof x!=="object"||!keys.every(k=>Number.isSafeInteger(x[k])&&x[k]>=0))throw Error("invalid_phase_result");
@@ -16,7 +16,7 @@ export async function readEngineStatus({pool,actor}){
  await c.query("BEGIN");
  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
  const result=await queryResult(c,"SELECT dumich_connect.engine_status() AS result");
- await c.query("COMMIT");return result;
+ await c.query("COMMIT");return {...result,connections:(result?.connections??[]).filter(item=>item.provider!=="yougile")};
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
 }
 export async function runHealthProbe({enginePool,pool,runId,env,adapters=createConnectedAdapters(),runtimeFactory=createConnectRuntime}){
