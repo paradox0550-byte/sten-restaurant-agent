@@ -209,9 +209,9 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  }
  });
 }
-export async function runConnectScheduler({schedulerPool,pool,env=process.env,adapters,limit=25}){
+export async function runConnectScheduler({schedulerPool,pool,env=process.env,adapters,limit=25,filteredDue=false}){
  if(!Number.isSafeInteger(limit)||limit<1||limit>25)throw fail("invalid_limit");
- const due=(await schedulerPool.query("SELECT * FROM dumich_connect.due_connections()")).rows.slice(0,limit);
+ const due=(await (filteredDue?schedulerPool.query("SELECT * FROM dumich_connect.due_connections_v2($1,$2,$3)",[env.DUMICH_IIKO_ENABLED==="true",env.DUMICH_CONNECT_REMARKED_ENABLED==="true",limit]):schedulerPool.query("SELECT * FROM dumich_connect.due_connections()"))).rows.slice(0,limit);
  const counts={success:0,error:0,skipped:0};
  for(const item of due){
   try{const runtime=createConnectRuntime({pool,actor:{id:item.actor_id,tenantId:item.tenant_id,role:"admin"},env,adapters});const r=await runtime.runDue(item.connection_id);counts[r.status]++;}
