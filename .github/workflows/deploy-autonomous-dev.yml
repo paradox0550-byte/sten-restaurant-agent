@@ -1,0 +1,40 @@
+name: Provision isolated DUMICH autonomous Dev function
+on:
+  push:
+    branches: [feat/neon-dev-runtime-activation]
+    paths: [.github/workflows/deploy-autonomous-dev.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dumich-autonomous-dev-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feat/neon-dev-runtime-activation' || github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run scan:secrets
+      - name: Deploy isolated worker with every execution gate closed
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY" || { echo 'Missing approved Neon deployment credential'; exit 1; }
+          npx --yes neon@latest functions deploy dumichautonomous --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumich-autonomous.mjs --env DUMICH_DEPLOYMENT_ENV=dev --env DUMICH_AUTONOMOUS_SYNC_ENABLED=false --env DUMICH_NEON_TRIGGER_ENABLED=false --env DUMICH_CONNECT_ENABLED=false --env DUMICH_CONNECT_SCHEDULER_ENABLED=false --env DUMICH_AUTONOMOUS_HEALTH_ENABLED=false --env DUMICH_CONNECT_NOTIFY_WORKER_ENABLED=false
+      - name: Verify public requests cannot start worker
+        run: |
+          set -euo pipefail
+          url=https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$url/tick" -H 'Content-Type: application/json' -d '{}')
+          test "$status" = 503
+          echo 'Disabled worker rejects public execution'
