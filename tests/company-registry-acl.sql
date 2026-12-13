@@ -1,5 +1,8 @@
 -- Disposable CI fixture; no business records.
 BEGIN;
+-- Match the existing Dev application membership ACL in this disposable fixture.
+GRANT SELECT(tenant_id,auth_user_id,status,role) ON public.dumrauf_auth_memberships TO dumich_app_dev;
+CREATE POLICY company_fixture_membership ON public.dumrauf_auth_memberships FOR SELECT TO dumich_app_dev USING (tenant_id=current_setting('app.tenant_id',true) AND auth_user_id=current_setting('app.actor_id',true));
 SET LOCAL ROLE dumich_app_dev;
 SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
 SELECT dumich_org.save_company('81000000-0000-4000-8000-000000000001','Fixture company A',true);
