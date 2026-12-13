@@ -62,3 +62,15 @@ test("Every business route has a working workspace shell, no fake records or ext
  await expect(page.locator("[data-business-report]")).toBeVisible();
  expect(errors).toEqual([]);
 });
+
+test("Russian management interface contains no developer terminology",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ for(const m of ["home","alex","finance","operations","people","guests","marketing","audits","knowledge","communications","analytics","integrations","objects","settings"]){
+  await page.goto("http://127.0.0.1:4173/"+m+"?fixture=1");
+  await expect(page.locator(".workspace")).toBeVisible();
+  expect(await page.locator(".workspace").innerText()).not.toMatch(/Dev API|Dev Runtime|Neon Auth|PostgreSQL history|Tenant isolation|DUMICH Core|Autonomous Sync Engine|PurchasesApi|Food Cost|Prime Cost|Labor Cost|P&L|RFM|LTV|ROAS/);
+ }
+ expect(errors).toEqual([]);
+});
