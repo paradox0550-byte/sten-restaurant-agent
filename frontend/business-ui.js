@@ -45,10 +45,26 @@ export function createBusinessUI({api,escape,icon,route,render,epoch,activePath,
  async function save(m,f){
  const s=state(m);if(s.busy||isFixture()||!permitted())return;const e=epoch(),g=generation;
  try{const data=new FormData(f),p={};for(const field of BUSINESS_MODULES[m].fields){const raw=data.get(field.key);p[field.key]=field.type==="number"?(raw===""?null:Number(raw)):String(raw??"");}const b=validateBusinessRecord(m,{id:f.dataset.id||null,revision:Number(f.dataset.revision),objectId:data.get("objectId"),title:data.get("title"),workDate:data.get("workDate"),status:data.get("status"),payload:p});if(b.status==="archived"&&!confirm("Перевести запись в архив?"))return;s.busy=true;s.error="";await api("/v1/business/"+m,{method:"POST",body:JSON.stringify(b)});if(e!==epoch()||g!==generation)return;s.busy=false;await load(m);}
- catch(err){if(e===epoch()&&g===generation){s.busy=false;s.error=fail(err);render();}}
+ catch(err){if(e===epoch()&&g===generation){s.busy=false;s.error=fail(err);const status=f.closest(".business-workspace")?.querySelector("[role=status]");if(status){status.textContent=s.error;status.scrollIntoView({block:"nearest"});}else render();}}
  }
+ function reportPanel(){
+ const s=state("__report"),d=s.data;
+ return `<section class="card business-workspace"><h2>Сводка рабочих журналов</h2><p>Единый период и объект. Суммы разных валют не складываются, уникальные гости не суммируются по дням.</p>${!isFixture()&&!permitted()?"<p>Сводка доступна владельцу и администратору.</p>":`<form data-business-report><label>Объект<select name="objectId">${option("","Все объекты",s.objectId)}${(d?.objects||[]).map(o=>option(o.id,o.name,s.objectId)).join("")}</select></label><label>Начало<input type="date" name="start" value="${escape(s.start)}" required></label><label>Конец<input type="date" name="end" value="${escape(s.end)}" required></label><button ${disabled(s)}>Сформировать сводку</button></form><p role="status">${escape(s.error||(s.busy?"Загрузка…":""))}</p>${d?`<div class="report-links">${Object.entries(d.modules).map(([m,v])=>`<a class="report-link" href="${route("/"+m)}" data-route="/${m}"><span class="section-symbol">${icon("chart")}</span><div><b>${escape(BUSINESS_MODULES[m].label)}</b><small>${escape(String(v.total))} записей · ${v.records.filter(r=>r.status==="open"||r.status==="in_progress").length} открытых среди ${v.records.length} загруженных</small></div>${icon("arrow")}</a>`).join("")}</div><p>Сводка не является консолидированным P&L. Показатели iiko и гостевых API рассчитываются отдельно.</p>`:""}`}</section>`;
+ }
+ async function loadReport(f){
+ if(isFixture()||!permitted())return;
+ const s=state("__report");if(s.busy)return;const d=new FormData(f),e=epoch(),g=generation;
+ Object.assign(s,{objectId:String(d.get("objectId")||""),start:String(d.get("start")),end:String(d.get("end")),busy:true,error:""});render();
+ try{
+ const q=new URLSearchParams({start:s.start,end:s.end});if(s.objectId)q.set("objectId",s.objectId);
+ const pairs=await Promise.all(Object.keys(BUSINESS_MODULES).map(async m=>[m,await api("/v1/business/"+m+"?"+q)]));
+ if(e===epoch()&&g===generation)s.data={objects:pairs[0][1].objects,modules:Object.fromEntries(pairs)};
+ }catch(err){if(e===epoch()&&g===generation){s.data=null;s.error=fail(err);}}
+ finally{if(e===epoch()&&g===generation){s.busy=false;render();}}
+ }
+ document.addEventListener("submit",e=>{if(!e.target.matches("[data-business-report]"))return;e.preventDefault();void loadReport(e.target);});
  function ensure(m){if(!Object.hasOwn(BUSINESS_MODULES,m)||isFixture()||!permitted())return;const s=state(m);if(!s.attempted&&!s.busy)queueMicrotask(()=>{if(activePath()==="/"+m&&!s.attempted&&states.get(m)===s)void load(m);});}
  document.addEventListener("submit",e=>{const f=e.target,m=f.dataset.businessFilter||f.dataset.businessSave;if(!m)return;e.preventDefault();if(f.dataset.businessFilter){const d=new FormData(f);void load(m,{objectId:String(d.get("objectId")||""),start:String(d.get("start")),end:String(d.get("end"))});}else void save(m,f);});
  document.addEventListener("click",e=>{const m=e.target.closest("[data-business-share]")?.dataset.businessShare;if(!m||!permitted())return;const s=state(m),rows=s.data?.records||[];if(!rows.length)return;const counts=Object.fromEntries(Object.keys(BUSINESS_STATUSES).map(k=>[k,rows.filter(r=>r.status===k).length]));share("Проанализируй сводку журнала "+BUSINESS_MODULES[m].label+". Не объединяй валюты и разные периоды; не выполняй действий. "+JSON.stringify({start:s.start,end:s.end,objectId:s.objectId||null,total:s.data.total,loaded:rows.length,statuses:counts}));});
- return {panel,ensure,reset};
+ return {panel,reportPanel,ensure,reset};
 }
