@@ -2,6 +2,7 @@
 BEGIN;
 SET LOCAL ROLE dumich_app_dev;
 DO $$ DECLARE r jsonb;BEGIN
+ IF has_function_privilege(current_user,'dumich_identity.approve_link(uuid,text,text)','EXECUTE') THEN RAISE EXCEPTION 'app may approve identity'; END IF;
  IF has_table_privilege(current_user,'dumich_identity.links','SELECT') OR has_table_privilege(current_user,'dumich_identity.links','INSERT') THEN RAISE EXCEPTION 'direct identity access'; END IF;
  PERFORM dumich_identity.begin_attempt(repeat('1',64),repeat('2',64),repeat('3',64),repeat('a',43));
  IF EXISTS(SELECT 1 FROM dumich_identity.consume_attempt(repeat('1',64),repeat('9',64))) THEN RAISE EXCEPTION 'wrong browser accepted';END IF;
