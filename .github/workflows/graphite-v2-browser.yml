@@ -22,17 +22,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Test built site with isolated fixture
         run: |
-          python3 - <<'PY' &
-          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-          from urllib.parse import urlsplit
-          class Handler(SimpleHTTPRequestHandler):
-              def __init__(self,*args,**kwargs): super().__init__(*args,directory='_site',**kwargs)
-              def do_GET(self):
-                  if urlsplit(self.path).path in {'/home','/analytics','/objects','/tasks','/integrations','/finance','/knowledge','/guests','/alex','/settings','/operations','/people','/marketing','/audits','/communications'}: self.path='/index.html'
-                  super().do_GET()
-          ThreadingHTTPServer(('127.0.0.1',4173),Handler).serve_forever()
-          PY
+          DUMICH_PREVIEW_BUILT=1 node frontend/preview-server.mjs > /tmp/graphite-fixture.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4173/index.html >/dev/null && break; sleep 1; done
+          curl -fsS -H 'X-Local-Preview: 1' -H 'Authorization: Bearer fixture-manager' http://127.0.0.1:4173/__local/unified/fact | jq -e '.mode=="synthetic" and .finding.delta==5' >/dev/null
           npx playwright test tests/browser/graphite.spec.cjs --workers=1
