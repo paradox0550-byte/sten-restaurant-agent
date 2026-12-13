@@ -5,6 +5,11 @@ import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance
 const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
 // Capture authorization code in memory only and remove query before remote imports.
 let googleCallback=null;
+let yandexCallback=null;
+{
+ const q=new URLSearchParams(location.hash.slice(1));
+ if(q.has("yandex_ticket")||q.has("yandex_error")){yandexCallback={ticket:q.get("yandex_ticket"),error:q.has("yandex_error")};history.replaceState({},"",location.pathname+location.search);}
+}
 {
  const q=new URLSearchParams(location.search);
  if(q.has("state")&&(q.has("code")||q.has("error"))){
@@ -135,6 +140,7 @@ const CONFIG = LOCAL_FIXTURE ? {} : (window.DUMICH_CONFIG || {});
 const API_BASE = String(CONFIG.apiBaseUrl || "").replace(/\/$/, "");
 const neonAuth = CONFIG.neonAuthBaseUrl ? createInternalNeonAuth(CONFIG.neonAuthBaseUrl) : null;
 const authClient = neonAuth?.adapter || null;
+let yandexToken=null;
 let authReady = false;
 let authSession = null;
 let authError = "";
@@ -165,6 +171,7 @@ function clearPrivateState() {
  decisionDraft=null;
  taskDraft=null; taskStatus="";
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
+ yandexToken=null;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
@@ -189,6 +196,7 @@ function authScreen() {
     <h1>${signup ? "Создать аккаунт" : "Войти в DUMICH"}</h1>
     <p>Войдите через Neon Auth. Пароль обрабатывается провайдером авторизации и не сохраняется приложением.</p>
     ${!authClient || !API_BASE ? '<div class="auth-error">Не настроены публичные адреса Neon Auth или DUMICH API. Администратору необходимо заполнить конфигурацию приложения.</div>' : ''}
+    ${!signup&&CONFIG.yandexAuthEnabled===true?'<button class="auth-submit" type="button" data-yandex-signin>Войти с Яндекс ID</button>':""}
     <form id="auth-form">
       ${signup ? '<label>Имя<input name="name" autocomplete="name" required maxlength="120"></label>' : ''}
       <label>Email<input name="email" type="email" autocomplete="email" required></label>
@@ -204,7 +212,7 @@ async function apiRequest(path, options = {}) {
   if (LOCAL_FIXTURE) throw new Error("Live API disabled in fixture mode.");
   const epoch = sessionEpoch;
   if (!authClient || !API_BASE) throw new Error("Не настроено подключение к API или Neon Auth.");
-  const token = await neonAuth?.getJWTToken?.();
+  const token = yandexToken || await neonAuth?.getJWTToken?.();
   if (!token || epoch!==sessionEpoch) throw new Error("Сессия истекла. Войдите повторно.");
   const response = await fetch(API_BASE + path, {
     ...options,
@@ -226,6 +234,27 @@ async function apiRequest(path, options = {}) {
   }
   return payload;
 }
+async function startYandex(){
+ if(LOCAL_FIXTURE||CONFIG.yandexAuthEnabled!==true||authBusy)return;
+ try{
+  const bytes=crypto.getRandomValues(new Uint8Array(32)),proof=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(proof));
+  const challenge=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+  sessionStorage.setItem("dumich.yandex.proof",proof);
+  location.assign(API_BASE+"/oauth/yandex/start?challenge="+challenge);
+ }catch{authError="Не удалось начать вход через Яндекс.";render();}
+}
+async function finishYandex(cb){
+ const proof=sessionStorage.getItem("dumich.yandex.proof");sessionStorage.removeItem("dumich.yandex.proof");
+ if(cb.error||!proof||!cb.ticket)throw Error("Вход через Яндекс не завершён. Попробуйте снова.");
+ const r=await fetch(API_BASE+"/oauth/yandex/redeem",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ticket:cb.ticket,proof}),cache:"no-store",redirect:"error"});
+ const d=await r.json();
+ if(r.ok&&d.status==="link_required"&&/^[a-f0-9-]{36}$/.test(d.requestId))throw Error("Требуется подтверждение привязки администратором. Номер заявки: "+d.requestId);
+ if(!r.ok||d.status!=="authenticated"||!/^dy1\.[A-Za-z0-9_-]{43}$/.test(d.token))throw Error("Не удалось завершить вход через Яндекс.");
+ yandexToken=d.token;
+ const me=await apiRequest("/v1/me");
+ return {session:{user:me.user},me};
+}
 async function restoreSession() {
  if(LOCAL_FIXTURE){authReady=true;authSession={user:{id:"fixture-user",name:"Synthetic fixture"}};currentUser=authSession.user;currentOrganization={id:"fixture-tenant",name:"Synthetic fixture"};render();return;}
   authReady = false;
@@ -238,6 +267,8 @@ async function restoreSession() {
   }
   try {
     const restored = await withTimeout((async () => {
+      if(yandexCallback){const cb=yandexCallback;yandexCallback=null;return await finishYandex(cb);}
+      if(yandexToken){const me=await apiRequest("/v1/me");return {session:{user:me.user},me};}
       const result = await authClient.getSession();
       if (result?.error) throw new Error(result.error.message || "Ошибка сессии");
       const data = result?.data;
@@ -250,6 +281,7 @@ async function restoreSession() {
     currentUser = restored.me?.user ?? null;
     currentOrganization = restored.me?.organization ?? null;
   } catch (error) {
+    yandexToken=null;
     authSession = null;
     currentUser = null;
     currentOrganization = null;
@@ -904,6 +936,7 @@ document.addEventListener("click", event => {
  if(event.target.closest("[data-task-alex]")&&taskDraft&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Предложи корректирующее мероприятие и текст задачи. Не выполняй внешних действий. Черновик: "+JSON.stringify(taskDraft);navigate("/alex");return;}
  if(event.target.closest("[data-document-clear]")){documentGeneration++;localDocument=null;documentError="";render();return;}
  const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=draft;navigate("/alex");return;}
+ if(event.target.closest("[data-yandex-signin]")){void startYandex();return;}
  const authModeButton = event.target.closest("[data-auth-mode]");
  if (authModeButton) {
    authMode = authModeButton.dataset.authMode;
@@ -936,6 +969,8 @@ document.addEventListener("click", event => {
  if (action === "more-close") { moreOpen = false; document.querySelector("#more-drawer").hidden = true; }
  if (action === "new-conversation") createConversation();
  if (action === "signout") {
+   const token=yandexToken;
+   if(token)void fetch(API_BASE+"/oauth/yandex/logout",{method:"POST",headers:{authorization:"Bearer "+token},cache:"no-store"}).catch(()=>{});
    clearPrivateState();
    if(LOCAL_FIXTURE){authReady=true;render();return;}
    render();
