@@ -157,3 +157,7 @@ body:has(.main-column){display:flex;flex-direction:column}
 }
 @media(min-width:768px){.app-root{min-height:calc(100vh - 34px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+/* Business journals */
+.business-workspace{display:grid;gap:12px}.business-workspace .section-toolbar{margin:0}.business-records{display:grid;gap:8px}.business-records details{margin:0}.business-record dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.business-record dd{white-space:pre-wrap;overflow-wrap:anywhere}.business-record .entity-row{flex:1}.business-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px}.business-metrics>div{display:grid;gap:4px;padding:12px;border:1px solid var(--dg-border);border-radius:12px;background:var(--dg-bg)}.business-metrics small{font-size:11px;color:var(--dg-text-secondary)}.business-metrics b{font:700 17px/1.3 var(--dg-font-heading);overflow-wrap:anywhere}.business-workspace>form{margin:0!important}.business-workspace>button{justify-self:start}.business-record>details{margin-top:12px}.business-record>summary .entity-row{gap:6px}.business-record>summary b{font-size:13px}
+@media(max-width:767px){.business-record dl{gap:6px;font-size:12px}.business-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.business-workspace .entity-state{white-space:normal;text-align:right}.business-workspace>button{width:100%}}
