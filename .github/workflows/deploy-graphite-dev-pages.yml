@@ -30,7 +30,7 @@ jobs:
       - name: Checkout immutable accepted Dev frontend revision
         uses: actions/checkout@v4
         with:
-          ref: 4bac74ba584ae71212fd738e0b5a9dcf7bfb5535
+          ref: aac24922d4b6f8d847cd7d1c014ffabeda63c36b
           persist-credentials: false
 
       - name: Configure GitHub Pages
@@ -45,14 +45,18 @@ jobs:
       - name: Verify accepted Dev build
         run: |
           set -euo pipefail
-          jq -e '.sha == "4bac74ba584ae71212fd738e0b5a9dcf7bfb5535" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
+          jq -e '.sha == "aac24922d4b6f8d847cd7d1c014ffabeda63c36b" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
           test -s _site/graphite-v2.css
           test -s _site/task-boards.css
-          grep -Fq 'graphite-v2.css?v=4bac74ba584ae71212fd738e0b5a9dcf7bfb5535' _site/index.html
+          grep -Fq 'graphite-v2.css?v=aac24922d4b6f8d847cd7d1c014ffabeda63c36b' _site/index.html
           grep -Fq 'function reportsPage' _site/app.js
           test -s _site/frontend/business-ui.js
           test -s _site/frontend/business-workspaces.js
           grep -Fq 'function businessPage' _site/app.js
+          grep -Fq 'Электронная почта' _site/app.js
+          grep -Fq 'ПОМОЩНИК В УПРАВЛЕНИИ' _site/app.js
+          grep -Fq 'Доля себестоимости' _site/frontend/business-workspaces.js
+          grep -Fq 'id="build-identity" style="display:none"' _site/index.html
           grep -Fq 'data-business-save' _site/frontend/business-ui.js
           grep -Fq 'data-company-form' _site/app.js
           grep -Fq 'data-yandex-signin' _site/app.js
@@ -75,7 +79,7 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Verify published domain and build identity
         env:
-          EXPECTED_SHA: 4bac74ba584ae71212fd738e0b5a9dcf7bfb5535
+          EXPECTED_SHA: aac24922d4b6f8d847cd7d1c014ffabeda63c36b
         run: |
           set -euo pipefail
           for attempt in $(seq 1 12); do
