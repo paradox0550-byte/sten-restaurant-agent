@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {detectDeviation,createDecisionCenter} from "../src/core/intelligence/decision-center.js";
-import {createTaskApprovalService} from "../src/integrations/yougile/task-approval-service.js";
+import {createTaskApprovalService} from "../src/core/intelligence/fixture-task-approval.js";
 const actual={metric:"foodCostPercent",scope:"restaurant",period:"2026-12",unit:"percent",value:32,status:"calculated",sourceId:"pnl"};
 const target={...actual,value:27,approved:true,direction:"max",tolerance:1,sourceId:"plan"};
 const actor={id:"a",tenantId:"t"},task={title:"Check food cost",destination:{projectId:"p",boardId:"b",columnId:"c"}};
