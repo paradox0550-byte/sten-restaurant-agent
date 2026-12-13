@@ -1,3 +1,4 @@
+import {readEngineStatus} from "../integrations/autonomous-sync.js";
 import {handleConnectedYouGile} from "../integrations/connect-yougile.js";
 import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
 import {randomUUID} from "node:crypto";
@@ -6,6 +7,10 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  if(env.DUMICH_CONNECT_ENABLED!=="true")return json({error:"feature_disabled"},503);
  try{
+ if(request.method==="GET"&&path==="/v1/integrations/connections/engine/status"){
+  if(env.DUMICH_AUTONOMOUS_SYNC_ENABLED!=="true")return json({error:"feature_disabled"},503);
+  return json(await readEngineStatus({pool,actor}));
+ }
  const runtime=createConnectRuntime({pool,actor,env});
  if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.list(),catalog:connectProviders});
  const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report)$/.exec(path);
