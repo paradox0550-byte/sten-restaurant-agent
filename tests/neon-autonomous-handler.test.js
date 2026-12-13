@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createNeonAutonomousHandler,verifiedDevUrl,validateRuntimeRole} from "../src/integrations/neon-autonomous-handler.js";
+import {createNeonAutonomousHandler,verifiedDevUrl,validateRuntimeRole,validateSyncExecutionRole} from "../src/integrations/neon-autonomous-handler.js";
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_AUTONOMOUS_SYNC_ENABLED:"true",DUMICH_NEON_TRIGGER_ENABLED:"true",DUMICH_NEON_DEV_TRIGGER_ID:"trigger-fixture",DUMICH_NEON_DEV_DB_HOST:"dev.example.test"};
 const now=Date.parse("2026-12-13T09:00:00Z"),body={version:1,invocation_id:"fixture-id",trigger:{type:"schedule",id:"trigger-fixture",name:"dumich-autonomous-dev"},data:{scheduled_at:"2026-12-13T09:00:00Z"}};
 const req=(b=body,id="fixture-id",path="/tick")=>new Request("https://fixture.example"+path,{method:"POST",headers:{"content-type":"application/json",...(id?{"x-neon-trigger-invocation-id":id}:{})},body:JSON.stringify(b)});
@@ -24,4 +24,9 @@ test("rejects elevated or mismatched role before worker execution",async()=>{
  await assert.rejects(validateRuntimeRole({query:async()=>({rows:[{role:"neondb_owner",db:"neondb",restricted:false}]})},"dumich_engine_dev","dumich_engine_worker"));
  const p={query:async(sql)=>({rows:[sql.includes("pg_has_role")?{permitted:true}:{role:"dumich_engine_dev",db:"neondb",restricted:true}]})};
  await validateRuntimeRole(p,"dumich_engine_dev","dumich_engine_worker");
+});
+
+test("scoped sync executor rejects direct app membership and excess ACL",async()=>{
+ await validateSyncExecutionRole({query:async()=>({rows:[{safe:true}]})});
+ await assert.rejects(validateSyncExecutionRole({query:async()=>({rows:[{safe:false}]})}),/dev_sync_execution_acl/);
 });
