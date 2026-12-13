@@ -1,0 +1,89 @@
+name: Publish Graphite accepted Dev to app.dumrauf.online
+on:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: [.github/workflows/publish-graphite-dev-site.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: dumich-graphite-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run validate:package
+      - run: npm run scan:secrets
+      - run: bash scripts/build-graphite-pages.sh
+      - name: Confirm intended frontend and Dev backend
+        run: |
+          set -euo pipefail
+          jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
+          grep -Fq 'data-company-form' _site/app.js
+          grep -Fq 'app.dumrauf.online' _site/CNAME
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  api:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Deploy accepted Dev API source, retain existing environment
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs
+      - name: Check Dev API readiness before website publication
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$DUMRAUF_API_TOKEN"
+          url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+          curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" -o /tmp/health.json
+          jq -e '.status=="ok" and .database=="neondb" and .secureRuntime.ready==true and .secureRuntime.features.organization==true and .secureRuntime.features.connect==true' /tmp/health.json
+          test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
+  publish:
+    needs: [build,api]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Verify actual published site revision
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js; then exit 0; fi
+            sleep 10
+          done
+          echo 'Published revision not yet verified'
+          exit 1
