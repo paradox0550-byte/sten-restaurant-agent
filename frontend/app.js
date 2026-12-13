@@ -1,3 +1,4 @@
+import {analyzePremiumBonusImport} from "./frontend/premium-bonus-import.js";
 import {buildManagementOverview} from "./frontend/management-overview.js";
 import {analyzeGuests} from "./frontend/guest-analytics.js";
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
@@ -155,6 +156,9 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
+ notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
+ engineState={epoch:-1,data:null,error:"",busy:false};
  googleCallback=null;googleOAuthMessage="";
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
@@ -625,6 +629,36 @@ async function telegramAction(action=null,body=null){
  const epoch=sessionEpoch;if(tgState.epoch!==epoch)tgState={epoch,data:null,error:"",busy:false};if(tgState.busy||LOCAL_FIXTURE)return;tgState.busy=true;tgState.error="";
  try{if(action)await apiRequest("/v1/telegram/"+action,{method:"POST",body:JSON.stringify(body)});if(epoch!==sessionEpoch)return;const data=await apiRequest("/v1/telegram");if(epoch===sessionEpoch)tgState.data=data;}catch(e){if(epoch===sessionEpoch)tgState.error=e.message;}finally{if(epoch===sessionEpoch){tgState.busy=false;if(activePath==="/integrations")render();}}
 }
+let notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
+async function notifyAction(id=null,op=null,body=null){
+ if(LOCAL_FIXTURE||notifyState.busy)return;
+ const epoch=sessionEpoch;if(notifyState.epoch!==epoch)notifyState={epoch,data:null,error:"",busy:false,command:null};
+ const s=notifyState;s.busy=true;s.error="";s.command=null;if(activePath==="/integrations")render();
+ try{
+ const base="/v1/telegram/notifications";
+ if(op){const result=await apiRequest(base+"/"+encodeURIComponent(id)+"/"+op,{method:"POST",body:JSON.stringify(body||{})});if(epoch!==sessionEpoch)return;if(op==="enroll")s.command={id,command:result.command,botId:result.botId};}
+ const data=await apiRequest(base);if(epoch===sessionEpoch)s.data=data;
+ }catch{if(epoch===sessionEpoch)s.error="Уведомления недоступны. Проверьте активный webhook, права и подписку директора.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/integrations")render();}}
+}
+function notificationPanel(){
+ const s=notifyState.epoch===sessionEpoch?notifyState:{data:null,error:"",busy:false,command:null},disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ return `<section class="card memory-card"><h2>Telegram · уведомления и отчёты</h2><p>Личные уведомления только после добровольной подписки. Для каждого ресторана нужен активный бот с webhook.</p><button data-notify-load ${disabled}>Загрузить настройки</button><p role="status">${escapeHtml(s.error)}</p>
+ ${s.data?s.data.connections.map(c=>{const f=c.config;return `<section class="card"><h3>${escapeHtml(c.objectName)}</h3><p>Бот ID: ${escapeHtml(c.botId)} · ${escapeHtml(c.timezone)} · ${c.optedIn?"Подписан":"Не подписан"}</p>
+ <button data-notify-enroll="${escapeHtml(c.connectionId)}" ${disabled}>Получить личный код подключения</button><button data-notify-stop="${escapeHtml(c.connectionId)}" ${disabled}>Отписаться</button>
+ ${s.command?.id===c.connectionId?`<p>Отправьте в личном чате именно этого бота команду (действует 10 минут, никому не передавайте):</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(s.command.command)}</pre><button data-notify-load>Проверить подписку / скрыть код</button>`:""}
+ ${s.data.admin?`<form data-notify-config="${escapeHtml(c.connectionId)}" data-revision="${f?.revision||0}"><label>ID директора (активный owner/admin)<input name="directorId" value="${escapeHtml(f?.director_id||currentUser?.id||"")}" required maxlength="256"></label><label>Время ежедневного отчёта (местное)<input type="time" name="reportTime" value="${escapeHtml((f?.report_time||"09:00").slice(0,5))}" required></label><label>Напоминание за минут<input type="number" name="reminderMinutes" min="5" max="1440" value="${f?.reminder_minutes||15}" required></label><label>Эскалация через минут<input type="number" name="escalationMinutes" min="5" max="10080" value="${f?.escalation_minutes||60}" required></label><label><input type="checkbox" name="enabled" ${f?.enabled?"checked":""}> Разрешаю автоматические уведомления</label><button ${disabled}>Сохранить</button></form><button data-notify-disable="${escapeHtml(c.connectionId)}" ${disabled}>Остановить рассылку ресторана</button><p>Очередь: ${escapeHtml(JSON.stringify(c.queue||{}))}</p>`:""}</section>`;}).join("")||"<p>Нет доступных активных ботов.</p>":""}</section>`;
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-notify-load]"))void notifyAction();
+ const a=e.target.closest("[data-notify-enroll]");if(a&&confirm("Получить одноразовый код для личных рабочих уведомлений?"))void notifyAction(a.dataset.notifyEnroll,"enroll",{confirm:true});
+ const b=e.target.closest("[data-notify-stop]");if(b)void notifyAction(b.dataset.notifyStop,"stop",{});
+ const d=e.target.closest("[data-notify-disable]");if(d&&confirm("Остановить рассылку этого ресторана?"))void notifyAction(d.dataset.notifyDisable,"disable",{});
+});
+document.addEventListener("submit",e=>{
+ const f=e.target;if(!f.dataset.notifyConfig)return;e.preventDefault();const d=new FormData(f);
+ void notifyAction(f.dataset.notifyConfig,"configure",{directorId:d.get("directorId"),reportTime:d.get("reportTime"),reminderMinutes:Number(d.get("reminderMinutes")),escalationMinutes:Number(d.get("escalationMinutes")),enabled:d.has("enabled"),revision:Number(f.dataset.revision)});
+});
 function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><h2>Telegram-агент</h2><button data-tg-load ${disabled}>Настройки агента</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<form data-tg-form="chat"><label>ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p><form data-tg-form="route"><input name="chatId" placeholder="ID группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="ID доски" required><input name="managerId" placeholder="ID менеджера" required><button ${disabled}>Сохранить маршрут</button></form><h3>На проверке</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(i.department)} · ${escapeHtml(i.priority)} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}"><input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")}`:""}</section>`;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
@@ -688,6 +722,7 @@ function connectPanel(){
  const field=(name,value="",type="text",required=true)=>`<label>${escapeHtml(name)}<input name="${escapeHtml(name)}" type="${type}" value="${escapeHtml(value)}" maxlength="${type==="password"?4096:200}" ${type==="password"?'autocomplete="new-password" spellcheck="false"':""} ${required?"required":""} ${disabled}></label>`;
  const form=(provider,c=null)=>{
  const spec=d.catalog[provider],configured=c?.configured===true;
+ if(provider==="premium_bonus")return `<p>Ожидается подтверждённая документация API и разрешение поставщика. Ввод ключей временно закрыт. <a href="${appUrl("/guests")}" data-route="/guests">Импорт обезличенной выгрузки</a>.</p>`;
  if(googleProvider(provider))return googleConnectForm(provider,c?.object_id||null);
  return `<form class="memory-form" data-connect-save="${escapeHtml(provider)}" data-id="${escapeHtml(c?.connection_id||"")}" data-revision="${c?.revision||0}">
  <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
@@ -702,10 +737,10 @@ function connectPanel(){
  const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
  const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>ID подключения: ${escapeHtml(c.connection_id)}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>${googleProvider(c.provider)?`<p>Отзыв разрешений Google: <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Настройки аккаунта Google</a>. Отключение в DUMICH удаляет локальный токен.</p>`:""}
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
- ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
+ ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
  ${c.provider==="yougile"&&c.enabled&&c.state==="verified"?yougileScopePanel(c):""}${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
  return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p role="status">${escapeHtml(googleOAuthMessage)}</p><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
- ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>(spec.fields.length||googleProvider(p))?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
+ ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>p==="premium_bonus"?`<details><summary>Premium Bonus · ожидается API</summary>${form(p)}</details>`:(spec.fields.length||googleProvider(p))?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
  ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
 }
 async function connectAction(path="",body=null){
@@ -743,10 +778,26 @@ document.addEventListener("submit",e=>{
  e.preventDefault();const d=new FormData(f);void connectAction("/"+f.dataset.id+"/schedule",{revision:Number(f.dataset.revision),enabled:d.has("enabled"),intervalMinutes:Number(d.get("intervalMinutes"))});
  }
 });
+let engineState={epoch:-1,data:null,error:"",busy:false};
+async function loadEngineStatus(){
+ if(LOCAL_FIXTURE||engineState.busy)return;
+ const epoch=sessionEpoch;engineState={epoch,data:null,error:"",busy:true};const s=engineState;
+ if(activePath==="/integrations")render();
+ try{const data=await apiRequest("/v1/integrations/connections/engine/status");if(epoch===sessionEpoch)s.data=data;}
+ catch{if(epoch===sessionEpoch)s.error="Автономный обработчик недоступен или не включён в Dev.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/integrations")render();}}
+}
+function enginePanel(){
+ const s=engineState.epoch===sessionEpoch?engineState:{data:null,error:"",busy:false};
+ const labels={healthy:"Проверка пройдена",error:"Ошибка",unverified:"Права не подтверждены"};
+ const at=v=>v?new Date(v).toLocaleString("ru-RU"):"—";
+ return `<section class="card memory-card"><h2>Autonomous Sync Engine</h2><p>Состояние подключений организации. Фоновая диагностика не изменяет конфигурацию. Отсутствие наблюдения не подтверждает работоспособность.</p><button data-engine-status ${s.busy||LOCAL_FIXTURE?"disabled":""}>Обновить диагностику</button><p role="status">${escapeHtml(s.error)}</p>${s.data?s.data.connections.map(c=>`<article class="card"><h3>${escapeHtml(hubNames[c.provider]||c.provider)}</h3><p>Объект: ${escapeHtml(c.objectId)} · ${c.enabled?"Включено":"Выключено"} · ${escapeHtml(connectLabels[c.connectionState]||c.connectionState)}</p><p>Фоновая проверка: ${escapeHtml(labels[c.observation?.status]||"Нет наблюдений")} · ${escapeHtml(at(c.observation?.checked_at))} ${escapeHtml(c.observation?.error_code||"")}</p><p>Следующая проверка: ${escapeHtml(at(c.observation?.next_at))} · Последняя синхронизация: ${escapeHtml(at(c.lastSync?.at))} ${escapeHtml(c.lastSync?.outcome||"")} ${escapeHtml(c.lastSync?.errorCode||"")}</p><p>Расписание: ${c.schedule?.enabled?"Включено":"Нет"} · Следующий запуск: ${escapeHtml(at(c.schedule?.nextAt))}</p></article>`).join("")||"<p>Нет подключений</p>":""}</section>`;
+}
+document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"))void loadEngineStatus();});
 function integrationsPage(){
  const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}${notificationPanel()}${enginePanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
@@ -800,7 +851,49 @@ async function loadRemarkedReport(form,latest=false){
 }
 document.addEventListener("submit",e=>{if(e.target.matches("[data-remarked-report]")){e.preventDefault();void loadRemarkedReport(e.target);}});
 document.addEventListener("click",e=>{const b=e.target.closest("[data-remarked-latest]");if(b)void loadRemarkedReport(b.form,true);});
-function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${remarkedLivePanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
+let premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
+async function refreshPremiumObjects(){
+ if(LOCAL_FIXTURE||premiumImport.busy)return;
+ const epoch=sessionEpoch;
+ premiumImport={epoch,objects:[],result:null,error:"",busy:true};if(activePath==="/guests")render();
+ try{
+ const data=await apiRequest("/v1/integrations/connections");
+ if(epoch===sessionEpoch)premiumImport.objects=Array.isArray(data.objects)?data.objects:[];
+ }catch{if(epoch===sessionEpoch)premiumImport.error="Доступ к реестру ресторанов не подтверждён.";}
+ finally{if(epoch===sessionEpoch){premiumImport.busy=false;if(activePath==="/guests")render();}}
+}
+function premiumImportPanel(){
+ const s=premiumImport.epoch===sessionEpoch?premiumImport:{objects:[],result:null,error:"",busy:false},r=s.result;
+ return `<section class="card memory-card"><h2>Premium Bonus · ручная выгрузка</h2>
+ <p>API пока недоступен. Формат обмена DUMICH, не официальный формат Premium Bonus. Обработка только в браузере, без отправки исходных записей на сервер.</p>
+ <button type="button" data-premium-objects ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить список ресторанов</button>
+ ${s.objects.length?`<form data-premium-import><label>Ресторан<select name="objectId" required>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)} · ${escapeHtml(o.id)}</option>`).join("")}</select></label>
+ <label>ID точки Premium Bonus<input name="pointId" required maxlength="100"></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><label>Подготовленная JSON-выгрузка<input name="file" type="file" accept=".json" required></label><label><input name="confirm" type="checkbox" required> Подтверждаю соответствие точки ресторану и отсутствие персональных данных</label><button ${s.busy?"disabled":""}>Рассчитать показатели</button></form>`:""}
+ <p role="status">${escapeHtml(s.error)}</p>${r?`<h3>Ресторан: ${escapeHtml(s.objects.find(o=>o.id===r.objectId)?.name||r.objectId)}</h3><p>Точка ${escapeHtml(r.pointId)} · ${escapeHtml(r.start)} — ${escapeHtml(r.end)} · RUB</p>
+ <dl>${[["Посещения",r.visits],["Выручка",r.revenue],["Идентифицированные гости",r.identifiedGuests],["Повторные гости",r.repeatGuests],["Повторные, %",r.repeatRate],["Анонимные посещения",r.anonymousVisits],["Наблюдаемая выручка на гостя",r.observedRevenuePerGuest],["Удалённые дубли",r.duplicateRows]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl>
+ <p>3+ визита: ${r.segments.frequent} · 2 визита: ${r.segments.twoVisits} · 1 визит: ${r.segments.oneVisit} · Последний визит более 90 дней назад: ${r.segments.atRisk} · Нет визитов за период: ${r.segments.inactiveInPeriod}</p><p>История с ${escapeHtml(r.historyStart)}. Это наблюдаемая выручка, не полный LTV. Сопоставление подтверждено оператором, не провайдером. Не суммируется с ReMarked автоматически.</p><button type="button" data-premium-clear>Очистить результат</button>`:""}</section>`;
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-premium-objects]"))void refreshPremiumObjects();
+ if(e.target.closest("[data-premium-clear]")){premiumImport.result=null;render();}
+});
+document.addEventListener("submit",async e=>{
+ if(!e.target.matches("[data-premium-import]"))return;e.preventDefault();
+ if(LOCAL_FIXTURE||premiumImport.busy)return;
+ const epoch=sessionEpoch,s=premiumImport,d=new FormData(e.target),file=d.get("file");
+ s.busy=true;s.result=null;s.error="";
+ try{
+ if(!d.has("confirm")||!file||file.size>4000000||!s.objects.some(o=>o.id===d.get("objectId")))throw Error("invalid");
+ const payload=JSON.parse(await file.text());
+ // Recheck active object against trusted organization-scoped endpoint.
+ const current=await apiRequest("/v1/integrations/connections");
+ if(epoch!==sessionEpoch||s!==premiumImport)return;
+ if(!current.objects.some(o=>o.id===d.get("objectId")))throw Error("invalid");
+ s.result=analyzePremiumBonusImport({payload,objectId:d.get("objectId"),pointId:d.get("pointId"),start:d.get("start"),end:d.get("end"),confirm:true});
+ }catch{if(epoch===sessionEpoch&&s===premiumImport)s.error="Выгрузка отклонена: проверьте формат DUMICH, период, точку, активный ресторан и обезличивание.";}
+ finally{if(epoch===sessionEpoch&&s===premiumImport){s.busy=false;if(activePath==="/guests")render();}}
+});
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${remarkedLivePanel()}${premiumImportPanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked · прежний локальный импорт</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
 document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=err.message;}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 function render() {
  if (!authReady) {
