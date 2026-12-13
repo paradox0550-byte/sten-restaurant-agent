@@ -1,3 +1,4 @@
+import {parsePrivateCommand,notificationsEnabled} from "./connect-notifications.js";
 import {createHash,randomBytes} from "node:crypto";
 import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
 import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
@@ -59,6 +60,11 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  if(!isUuid(id)||! /^[A-Za-z0-9_-]{43}$/.test(secret))return json({error:"forbidden"},403);
  try{
  const update=await readJson(request,262144);
+ if(update?.message?.chat?.type==="private"){
+  const cmd=notificationsEnabled(env)?parsePrivateCommand(update):null;
+  if(cmd)await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);
+  return json({ok:true});
+ }
  const chat=String(update?.message?.chat?.id??"");
  const item=normalizeTelegramUpdate(update,new Set([chat]));
  if(!item)return json({ok:true});
