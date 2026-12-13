@@ -4,7 +4,7 @@ This directory is the repository-controlled source package for the DUMICH AI Cha
 
 ## 28 core skills and optional integrations
 
-The optional YouGile integration has its own `skills/yougile/SKILL.md` and setup guide in `docs/chatgpt-mcp-connector-setup-ru.md`. It is packaged separately from the 28 core management skills and preserves explicit human approval before task creation.
+Task management is provided by native DUMICH Task Boards.
 
 - general — Общие запросы и безопасный выбор режима
 - finance — Финансы ресторана
@@ -44,7 +44,7 @@ The optional YouGile integration has its own `skills/yougile/SKILL.md` and setup
 - Не заявлять о подключении к iiko, банку, ОФД или другим системам без действующего инструмента
 
 ## Verification
-The package contains 28 core SKILL.md files plus the optional YouGile integration SKILL.md. A skill file is not proof of successful end-to-end testing. Test coverage and maturity must be reported only from reproducible checks.
+The package contains 28 core SKILL.md files. A skill file is not proof of successful end-to-end testing. Test coverage and maturity must be reported only from reproducible checks.
 
 ## Privacy
 Do not include client documents, bank statements, payroll, personal data, secrets, tokens or infrastructure configuration in the package.
