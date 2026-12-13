@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {runAutonomousSync,runHealthProbe} from "../src/integrations/autonomous-sync.js";
+import {runAutonomousSync,runHealthProbe,runAutonomousSmoke} from "../src/integrations/autonomous-sync.js";
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_CONNECT_ENABLED:"true",DUMICH_AUTONOMOUS_SYNC_ENABLED:"true",DUMICH_CONNECT_SCHEDULER_ENABLED:"true",DUMICH_IIKO_ENABLED:"true",DUMICH_AUTONOMOUS_HEALTH_ENABLED:"true",DUMICH_CONNECT_TELEGRAM_ENABLED:"true",DUMICH_TELEGRAM_ENABLED:"true",DUMICH_CONNECT_NOTIFY_ENABLED:"true",DUMICH_CONNECT_NOTIFY_WORKER_ENABLED:"true"};
 const sync={success:1,error:0,skipped:0},notify={planned:2,sent:2,failed:0,uncertain:0,cancelled:0,retry:0},health={healthy:1,error:0,unverified:0,skipped:0};
 function fixture({busy=false,lost=false}={}){
@@ -33,4 +33,13 @@ test("health reuses only the selected active actor and connection revision witho
  const enginePool={query:async(sql,args)=>{if(sql.includes("health_due"))return {rows:[item]};stored=args;return {rows:[{result:true}]};}};
  const result=await runHealthProbe({enginePool,pool:{},runId:randomUUID(),env,adapters:{check:async()=>({verified:true})},runtimeFactory:({actor})=>{assert.deepEqual(actor,{tenantId:"a",id:"alice",role:"admin"});return {withActiveConnection:async(k,p,work)=>{assert.equal(k,id);assert.equal(p,"telegram");return work({row:{revision:5},credentials:{token:"fixture"}});}};}});
  assert.equal(result.healthy,1);assert.equal(stored[3],5);assert.equal(stored[5],"healthy");assert.equal(stored[6],null);
+});
+
+test("smoke uses only engine lease and refuses enabled business phases",async()=>{
+ const f=fixture(),e={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_CONNECT_ENABLED:"true",DUMICH_AUTONOMOUS_SYNC_ENABLED:"true",DUMICH_AUTONOMOUS_SMOKE_ONLY:"true"};
+ assert.deepEqual(await runAutonomousSmoke({enginePool:f.enginePool,env:e}),{status:"success"});
+ assert.deepEqual(f.calls.map(x=>x[0]),["acquire","finish"]);
+ assert.equal(JSON.parse(f.calls[1][3]).externalRequests,0);
+ await assert.rejects(runAutonomousSmoke({enginePool:f.enginePool,env:{...e,DUMICH_IIKO_ENABLED:"true"}}),/smoke_requires_disabled_providers/);
+ await assert.rejects(runAutonomousSmoke({enginePool:f.enginePool,env:{...e,DUMICH_CONNECT_NOTIFY_WORKER_ENABLED:"true"}}),/smoke_requires_disabled_providers/);
 });
