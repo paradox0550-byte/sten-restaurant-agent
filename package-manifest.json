@@ -199,6 +199,7 @@
     ".github/workflows/approve-yougile-task.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/deploy-auth-page.yml",
+    ".github/workflows/deploy-autonomous-dev.yml",
     ".github/workflows/deploy-graphite-dev-pages.yml",
     ".github/workflows/deploy-neon-dev.yml",
     ".github/workflows/deploy-neon-production.yml",
