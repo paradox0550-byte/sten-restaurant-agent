@@ -8,7 +8,8 @@ GRANT USAGE ON SCHEMA dumich_identity TO dumich_identity_runtime,dumich_app_dev;
 CREATE TABLE dumich_identity.oauth_attempts(
  state_hash text PRIMARY KEY CHECK(state_hash ~ '^[a-f0-9]{64}$'),
  browser_hash text NOT NULL CHECK(browser_hash ~ '^[a-f0-9]{64}$'),
- redeem_hash text NOT NULL CHECK(redeem_hash ~ '^[a-f0-9]{64} ~ '^[A-Za-z0-9_-]{43}$'),
+ redeem_hash text NOT NULL CHECK(redeem_hash ~ '^[a-f0-9]{64}$'),
+ verifier text NOT NULL CHECK(verifier ~ '^[A-Za-z0-9_-]{43}$'),
  expires_at timestamptz NOT NULL
 );
 CREATE TABLE dumich_identity.links(
