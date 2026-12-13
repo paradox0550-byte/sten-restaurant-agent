@@ -1,10 +1,10 @@
 import {Pool} from "pg";
 import {attachDatabasePool} from "@neon/functions";
 import {runAutonomousSync,runAutonomousSmoke} from "../src/integrations/autonomous-sync.js";
-import {createNeonAutonomousHandler,verifiedDevUrl,validateRuntimeRole} from "../src/integrations/neon-autonomous-handler.js";
+import {createNeonAutonomousHandler,verifiedDevUrl,validateRuntimeRole,validateSyncExecutionRole} from "../src/integrations/neon-autonomous-handler.js";
 const env=process.env;
 const roles=[
- ["DUMRAUF_DATABASE_URL","dumich_app_dev",null],
+ ["DUMICH_SYNC_EXEC_DATABASE_URL","dumich_sync_exec_dev",null],
  ["DUMICH_ENGINE_DATABASE_URL","dumich_engine_dev","dumich_engine_worker"],
  ["DUMICH_CONNECT_SCHEDULER_DATABASE_URL","dumich_schedule_dev","dumich_connect_scheduler"],
  ["DUMICH_NOTIFY_DATABASE_URL","dumich_notify_dev","dumich_notify_worker"]
@@ -30,6 +30,7 @@ async function run(){
   });
  }
  for(const [i,[,role,group]] of roles.entries())await validateRuntimeRole(pools[i],role,group);
+ await validateSyncExecutionRole(pools[0]);
  return runAutonomousSync({env,pool:pools[0],enginePool:pools[1],schedulerPool:pools[2],notifyPool:pools[3]});
 }
 export default createNeonAutonomousHandler({env,run});
