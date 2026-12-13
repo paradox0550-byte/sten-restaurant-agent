@@ -1,7 +1,7 @@
-name: Secure Dev API verification and Graphite build
+name: CONNECT Live Onboarding — Dev deployment and Graphite acceptance
 on:
   push:
-    branches: [feat/secure-dev-runtime-config]
+    branches: [feat/connect-live-onboarding]
     paths: [.github/workflows/deploy-secure-dev-api.yml]
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feat/secure-dev-runtime-config' || github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    if: github.ref == 'refs/heads/feat/connect-live-onboarding' || github.ref == 'refs/heads/dev/dumich-1.1-universal'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -29,9 +29,17 @@ jobs:
         run: bash scripts/build-graphite-pages.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: graphite-secure-dev-preview
+          name: graphite-connect-dev-preview
           path: _site
-          retention-days: 7
+          retention-days: 14
+      - name: Deploy cleaned API and worker source to confirmed Dev branch only
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs
+          npx --yes neon@latest functions deploy dumichautonomous --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumich-autonomous.mjs
       - name: Verify API health and denied unauthenticated access
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
@@ -43,6 +51,8 @@ jobs:
             if curl --fail --silent --show-error --max-time 20 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" -o /tmp/dumich-secure-health.json && jq -e '.status == "ok" and .database == "neondb" and .secureRuntime.ready == true and .secureRuntime.vault == true and .secureRuntime.scopeIsolation == true and .secureRuntime.databaseRole == true and .secureRuntime.acl == true and .secureRuntime.features.organization == true and .secureRuntime.features.connect == true and .secureRuntime.features.taskBoards == true and .secureRuntime.features.integrationHub == true' /tmp/dumich-secure-health.json >/dev/null; then
               jq -c '{status,secureRuntime}' /tmp/dumich-secure-health.json
               test "$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$url/v1/integrations/connections")" = 401
+              test "$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$url/v1/yougile/projects" -H "Authorization: Bearer $DUMRAUF_API_TOKEN")" = 404
+              test "$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' -X POST "https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech/tick" -H 'Content-Type: application/json' -d '{}')" = 401
               exit 0
             fi
             sleep 5
