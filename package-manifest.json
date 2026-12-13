@@ -419,6 +419,7 @@
     "frontend/README.md",
     "frontend/app.js",
     "frontend/finance-input.js",
+    "frontend/graphite-v2.css",
     "frontend/guest-analytics.js",
     "frontend/index.html",
     "frontend/management-overview.js",
