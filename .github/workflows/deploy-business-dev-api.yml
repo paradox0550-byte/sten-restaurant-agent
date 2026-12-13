@@ -1,0 +1,51 @@
+name: Business workspaces — Dev API release
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: [.github/workflows/deploy-business-dev-api.yml]
+permissions:
+  contents: read
+concurrency:
+  group: dumich-neon-dev-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run validate:package
+      - run: npm run scan:secrets
+      - run: bash scripts/build-graphite-pages.sh
+      - name: Deploy only the Dev API source
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs
+      - name: Verify existing API and deny service token on business routes
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$DUMRAUF_API_TOKEN"
+          url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+          for i in $(seq 1 12); do
+            if curl --fail --silent --max-time 20 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" | jq -e '.status=="ok" and .secureRuntime.ready==true' >/dev/null && test "$(curl --silent --max-time 20 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -o /tmp/business-denied.json -w '%{http_code}' "$url/v1/business/operations?start=2026-12-01&end=2026-12-31")" = 401 && jq -e '.error=="INVALID_TOKEN_AUDIENCE"' /tmp/business-denied.json >/dev/null; then
+              test "$(curl --silent --max-time 20 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
+              echo "Dev API healthy; business route denies service credentials"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
