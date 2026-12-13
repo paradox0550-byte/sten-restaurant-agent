@@ -146,6 +146,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ engineState={epoch:-1,data:null,error:"",busy:false};
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
  unifiedResult=null;
  decisionDraft=null;
@@ -705,10 +706,26 @@ document.addEventListener("submit",e=>{
  e.preventDefault();const d=new FormData(f);void connectAction("/"+f.dataset.id+"/schedule",{revision:Number(f.dataset.revision),enabled:d.has("enabled"),intervalMinutes:Number(d.get("intervalMinutes"))});
  }
 });
+let engineState={epoch:-1,data:null,error:"",busy:false};
+async function loadEngineStatus(){
+ if(LOCAL_FIXTURE||engineState.busy)return;
+ const epoch=sessionEpoch;engineState={epoch,data:null,error:"",busy:true};const s=engineState;
+ if(activePath==="/integrations")render();
+ try{const data=await apiRequest("/v1/integrations/connections/engine/status");if(epoch===sessionEpoch)s.data=data;}
+ catch{if(epoch===sessionEpoch)s.error="Автономный обработчик недоступен или не включён в Dev.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/integrations")render();}}
+}
+function enginePanel(){
+ const s=engineState.epoch===sessionEpoch?engineState:{data:null,error:"",busy:false};
+ const labels={healthy:"Проверка пройдена",error:"Ошибка",unverified:"Права не подтверждены"};
+ const at=v=>v?new Date(v).toLocaleString("ru-RU"):"—";
+ return `<section class="card memory-card"><h2>Autonomous Sync Engine</h2><p>Состояние подключений организации. Фоновая диагностика не изменяет конфигурацию. Отсутствие наблюдения не подтверждает работоспособность.</p><button data-engine-status ${s.busy||LOCAL_FIXTURE?"disabled":""}>Обновить диагностику</button><p role="status">${escapeHtml(s.error)}</p>${s.data?s.data.connections.map(c=>`<article class="card"><h3>${escapeHtml(hubNames[c.provider]||c.provider)}</h3><p>Объект: ${escapeHtml(c.objectId)} · ${c.enabled?"Включено":"Выключено"} · ${escapeHtml(connectLabels[c.connectionState]||c.connectionState)}</p><p>Фоновая проверка: ${escapeHtml(labels[c.observation?.status]||"Нет наблюдений")} · ${escapeHtml(at(c.observation?.checked_at))} ${escapeHtml(c.observation?.error_code||"")}</p><p>Следующая проверка: ${escapeHtml(at(c.observation?.next_at))} · Последняя синхронизация: ${escapeHtml(at(c.lastSync?.at))} ${escapeHtml(c.lastSync?.outcome||"")} ${escapeHtml(c.lastSync?.errorCode||"")}</p><p>Расписание: ${c.schedule?.enabled?"Включено":"Нет"} · Следующий запуск: ${escapeHtml(at(c.schedule?.nextAt))}</p></article>`).join("")||"<p>Нет подключений</p>":""}</section>`;
+}
+document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"))void loadEngineStatus();});
 function integrationsPage(){
  const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}${enginePanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
