@@ -31,10 +31,8 @@ function walk(dir) {
   }
 }
 walk(skillRoot);
-const coreSkillFiles = skillFiles.filter((file) => path.relative(skillRoot, file).split(path.sep)[0] !== "yougile");
-const yougileSkill = path.join(skillRoot, "yougile", "SKILL.md");
+const coreSkillFiles = skillFiles;
 if (coreSkillFiles.length !== 28) fail("expected 28 core skill files, found " + coreSkillFiles.length);
-if (!fs.existsSync(yougileSkill)) fail("missing optional YouGile integration skill: " + path.relative(source, yougileSkill));
 
 const catalog = fs.readFileSync(path.join(skillRoot, "SKILLS_CATALOG.md"), "utf8");
 if (!catalog.includes("28 навыков")) fail("skills catalog must declare the verified count of 28 skills");
@@ -96,4 +94,4 @@ fs.writeFileSync(path.join(packageDir, "SOURCE_REVISION.txt"), "Repository: para
 fs.rmSync(archive, { force: true });
 execFileSync("tar", ["-czf", archive, "-C", packageDir, "."], { stdio: "inherit" });
 if (!fs.existsSync(archive) || fs.statSync(archive).size === 0) fail("archive was not created");
-console.log("Built " + path.relative(root, archive) + " from " + revision + "; " + coreSkillFiles.length + " core skills and the optional YouGile integration skill validated.");
+console.log("Built " + path.relative(root, archive) + " from " + revision + "; " + coreSkillFiles.length + " core skills validated.");
