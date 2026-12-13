@@ -1,0 +1,26 @@
+import {Pool} from "pg";
+import {attachDatabasePool} from "@neon/functions";
+import {runAutonomousSync} from "../src/integrations/autonomous-sync.js";
+import {createNeonAutonomousHandler,verifiedDevUrl,validateRuntimeRole} from "../src/integrations/neon-autonomous-handler.js";
+const env=process.env;
+const roles=[
+ ["DUMRAUF_DATABASE_URL","dumich_app_dev",null],
+ ["DUMICH_ENGINE_DATABASE_URL","dumich_engine_dev","dumich_engine_worker"],
+ ["DUMICH_CONNECT_SCHEDULER_DATABASE_URL","dumich_schedule_dev","dumich_connect_scheduler"],
+ ["DUMICH_NOTIFY_DATABASE_URL","dumich_notify_dev","dumich_notify_worker"]
+];
+let pools=null;
+async function run(){
+ // No use of the Neon-injected DATABASE_URL, which may have broad owner privileges.
+ if(!pools){
+  const urls=roles.map(([key,role])=>verifiedDevUrl(env[key],env.DUMICH_NEON_DEV_DB_HOST,role));
+  if(new Set(urls).size!==urls.length)throw Error("separate_dev_identities");
+  pools=urls.map(connectionString=>{
+   const p=new Pool({connectionString,max:1,connectionTimeoutMillis:10000,query_timeout:20000});
+   attachDatabasePool(p);p.on("error",()=>console.error("Autonomous Dev pool unavailable"));return p;
+  });
+ }
+ for(const [i,[,role,group]] of roles.entries())await validateRuntimeRole(pools[i],role,group);
+ return runAutonomousSync({env,pool:pools[0],enginePool:pools[1],schedulerPool:pools[2],notifyPool:pools[3]});
+}
+export default createNeonAutonomousHandler({env,run});
