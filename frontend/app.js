@@ -115,7 +115,13 @@ const NAV = [
     "icon": "settings"
   }
 ];
-const MOBILE = ["home", "alex", "objects", "tasks", "analytics", "more"];
+const MOBILE = ["home", "alex", "objects", "tasks", "more"];
+const NAV_GROUPS=[
+ ["Рабочий центр",["home","alex","tasks","analytics"]],
+ ["Управление",["finance","operations","people","guests","marketing","audits","knowledge","communications"]],
+ ["Администрирование",["objects","integrations","settings"]]
+];
+const MOBILE_LABELS={home:"Главная",alex:"ALEX",objects:"Объекты",tasks:"Задачи",analytics:"Отчёты"};
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
 const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}${LOCAL_FIXTURE?"?fixture=1":""}`;
@@ -191,12 +197,11 @@ function escapeHtml(value) {
 function authScreen() {
   const signup = authMode === "signup";
   return `<main class="auth-screen"><section class="auth-card">
-    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></div></div>
+    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>DUMICH AI</b><small>AI MANAGEMENT PARTNER</small></div></div>
     <div class="eyebrow">ЗАЩИЩЁННЫЙ ДОСТУП</div>
     <h1>${signup ? "Создать аккаунт" : "Войти в DUMICH"}</h1>
-    <p>Войдите через Neon Auth. Пароль обрабатывается провайдером авторизации и не сохраняется приложением.</p>
+    <p>Единое рабочее пространство для управления бизнесом. Войдите по email или через Яндекс ID.</p>
     ${!authClient || !API_BASE ? '<div class="auth-error">Не настроены публичные адреса Neon Auth или DUMICH API. Администратору необходимо заполнить конфигурацию приложения.</div>' : ''}
-    ${!signup&&CONFIG.yandexAuthEnabled===true?'<button class="auth-submit" type="button" data-yandex-signin>Войти с Яндекс ID</button>':""}
     <form id="auth-form">
       ${signup ? '<label>Имя<input name="name" autocomplete="name" required maxlength="120"></label>' : ''}
       <label>Email<input name="email" type="email" autocomplete="email" required></label>
@@ -204,6 +209,7 @@ function authScreen() {
       ${authError ? `<div class="auth-error" role="alert">${escapeHtml(authError)}</div>` : ''}
       <button class="auth-submit" type="submit" ${authBusy || !authClient || !API_BASE ? "disabled" : ""}>${authBusy ? "Проверяем…" : signup ? "Создать аккаунт" : "Войти"}</button>
     </form>
+    ${!signup&&CONFIG.yandexAuthEnabled===true?'<div class="auth-divider">или</div><button class="auth-submit" type="button" data-yandex-signin><span class="yandex-logo" aria-hidden="true">Я</span>Войти с Яндекс ID</button>':""}
     <button class="auth-switch" data-auth-mode="${signup ? "signin" : "signup"}">${signup ? "Уже есть аккаунт? Войти" : "Создать новый аккаунт"}</button>
     <small class="auth-footnote">Доступ к рабочим данным предоставляется только при активном членстве в организации.</small>
   </section></main>`;
@@ -382,15 +388,15 @@ const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") =
 function sidebar() {
   return `<aside class="sidebar">
     <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная">
-      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span>
+      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>AI MANAGEMENT PARTNER</small></span>
     </a>
-    <nav class="side-nav" aria-label="Основная навигация">${NAV.map(n => navItem(n)).join("")}</nav>
+    <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>`<div class="nav-group-label">${label}</div>${ids.map(id=>navItem(NAV.find(n=>n.id===id))).join("")}`).join("")}</nav>
     <button class="profile-button" data-action="profile"><span class="avatar">D</span><span class="profile-copy"><b>Профиль</b><small>Настройки аккаунта</small></span>${icon("chevron")}</button>
   </aside>`;
 }
 function topbar() {
   return `<header class="topbar">
-    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>INTELLIGENCE PLATFORM</small></span></a>
+    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>AI MANAGEMENT PARTNER</small></span></a>
     <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
       ${statusPill()}
@@ -424,29 +430,32 @@ function managementPanel(){
  return `<section class="card memory-card"><h2>Единый управленческий центр</h2><p>Обзор доступных данных текущего сеанса. Источники показаны отдельно: не является сводным отчётом сети.</p><div class="integration-grid">${card("Финансы и экономика","/finance",f?f.objectId+" · "+f.period.start+" — "+f.period.end+" · "+f.currency:"Загрузите OLAP", [["Выручка",f?.revenue],["Себестоимость",f?.cost],["Food Cost, %",f?.foodCost],["Операционная прибыль",f?.operatingProfit]])}${card("Операционное управление","/tasks",b?"Только выбранная доска и загруженные строки":"Выберите рабочую доску",[["Открыто",b?.open],["Выполнено",b?.completed],["Просрочено",b?.overdue]])}${card("Гости и лояльность","/guests",g?g.period.start+" — "+g.period.end+" · "+g.currency+" · объект не подтверждён":"Импортируйте гостевые данные",[["Гости",g?.guests],["Повторные гости, %",g?.repeatRate],["Накопленная выручка на гостя",g?.observedLtv]])}</div><button data-management-share ${!f&&!g&&!b?"disabled":""}>Подготовить анализ для АЛЕКС</button><p>Данные передаются только после отправки черновика пользователем.</p></section>`;
 }
 document.addEventListener("click",e=>{if(!e.target.closest("[data-management-share]")||chatBusy)return;const o=managementOverview();if(!o.finance&&!o.guests&&!o.operations)return;if(chatDraft&&!confirm("Заменить текущий черновик АЛЕКС?"))return;chatDraft="Проанализируй доступные агрегированные показатели. Не объединяй разные периоды и объекты, укажи ограничения и предложи действия.\n"+JSON.stringify(o,null,2);navigate("/alex");});
+function overviewKpi(label,value,glyph,note,unit=""){
+ const shown=typeof value==="number"&&Number.isFinite(value)?value.toLocaleString("ru-RU",{maximumFractionDigits:2})+(unit?" "+unit:""):"—";
+ return `<article class="card kpi-card"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">${escapeHtml(shown)}</div><p>${escapeHtml(note)}</p></article>`;
+}
+function quickLinks(items){
+ return `<div class="quick-actions">${items.map(([path,glyph,label])=>`<a class="quick-action" href="${appUrl(path)}" data-route="${path}">${icon(glyph)}<span>${label}</span></a>`).join("")}</div>`;
+}
 function dashboard() {
-  return `<main class="workspace">
-    <section class="welcome-row">
-      <div>${pageTitle("Добрый день.", "ОБЩИЙ ОБЗОР")}<p class="welcome-subtitle">Вот что происходит в вашем бизнесе сегодня.</p></div>
-      <div class="context-controls"><button class="context-select" disabled>${icon("building")}<span>Все объекты</span>${icon("chevron")}</button><button class="context-select date-select" disabled>${icon("calendar")}<span id="today-context"></span></button></div>
-    </section>
-    ${managementPanel()}
-    <section class="kpi-grid" aria-label="Ключевые показатели">
-      ${emptyKpi("ВЫРУЧКА", "Финансовые данные не подключены.", "wallet")}
-      ${emptyKpi("ОПЕРАЦИОННЫЙ ИНДЕКС", "Нет данных для расчёта.", "chart")}
-      ${emptyKpi("ПРЕДУПРЕЖДЕНИЯ", "Нет подтверждённых событий.", "alert")}
-      ${emptyKpi("КРИТИЧЕСКИЕ", "Нет подтверждённых событий.", "alert")}
-    </section>
-    <section class="dashboard-grid">
-      ${alexFeature()}
-      <article class="card focus-card"><div class="section-head"><div><span class="eyebrow">КОНТРОЛЬ ИСПОЛНЕНИЯ</span><h2>Сегодня в фокусе</h2></div><span class="subtle-count">Нет данных</span></div><div class="empty-panel"><span class="empty-icon">${icon("check")}</span><b>Задачи пока не подключены</b><p>Здесь появятся поручения, сроки и вопросы, требующие вашего решения.</p><a href="${appUrl("/tasks")}" data-route="/tasks">Перейти к задачам ${icon("arrow")}</a></div></article>
-    </section>
-    <section class="lower-grid">
-      <article class="card analytics-card"><div class="section-head"><div><span class="eyebrow">ФИНАНСОВАЯ ДИНАМИКА</span><h2>Динамика выручки</h2></div><a href="${appUrl("/analytics")}" data-route="/analytics" class="text-link">Аналитика ${icon("arrow")}</a></div><div class="chart-empty"><div class="chart-grid-lines"><span></span><span></span><span></span><span></span></div><div class="chart-empty-message">${icon("chart")}<b>График появится после подключения данных</b><small>Нет подтверждённых значений за выбранный период</small></div></div></article>
-      <article class="card metrics-card"><div class="section-head"><div><span class="eyebrow">ОБЗОР БИЗНЕСА</span><h2>Ключевые показатели</h2></div></div><div class="metric-empty-list"><div><span>Себестоимость</span><b>—</b></div><div><span>Фонд оплаты труда</span><b>—</b></div><div><span>Средний чек</span><b>—</b></div><p>Показатели станут доступны после подключения финансовых источников.</p></div></article>
-    </section>
-    <footer class="workspace-footer">DUMICH AI <span>Нет источника — нет факта. Отсутствующие данные не считаются нулём.</span></footer>
-  </main>`;
+ const o=managementOverview(),f=o.finance,b=o.operations;
+ const scope=f?"Источник: "+f.objectId+" · "+f.period.start+" — "+f.period.end:"Финансовый источник не загружен";
+ const hour=new Date().getHours(),greeting=hour<6?"Доброй ночи":hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
+ return `<main class="workspace graphite-dashboard">
+ <section class="welcome-row"><div>${pageTitle(greeting,"УПРАВЛЕНЧЕСКИЙ ЦЕНТР")}<p class="page-subtitle">Показатели доступных источников за текущий сеанс</p></div></section>
+ <p class="page-subtitle">${escapeHtml(scope)}. Данные разных объектов и периодов не объединяются.</p>
+ <section class="kpi-grid" aria-label="Ключевые показатели">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Загруженный отчёт":"Нет данных",f?.currency)}${overviewKpi("Операционная прибыль",f?.operatingProfit,"chart",f?.operatingProfit==null?"Нет данных":"Загруженный отчёт",f?.currency)}${overviewKpi("Food Cost",f?.foodCost,"database",f?.foodCost==null?"Нет данных":"Загруженный отчёт","%")}${overviewKpi("Открытые задачи",b?.open,"check",b?"Выбранная доска":"Выберите доску")}</section>
+ <section><h2>Быстрые действия</h2>${quickLinks([["/tasks","plus","Задачи"],["/analytics","chart","Отчёты"],["/integrations","link","Интеграции"],["/objects","building","Объекты"]])}</section>
+ <section class="dashboard-grid">${alexFeature()}<article class="card"><h2>Требует внимания</h2><p>${b?.overdue==null?"Нет проверенных данных о просроченных задачах.":escapeHtml(String(b.overdue))+" · просрочено на выбранной доске"}</p><a class="outline-button" href="${appUrl("/tasks")}" data-route="/tasks">Открыть задачи ${icon("arrow")}</a></article></section>
+ ${managementPanel()}
+ <footer class="workspace-footer">DUMICH AI <span>Нет источника — нет факта. Отсутствующие данные не считаются нулём.</span></footer></main>`;
+}
+function reportsPage(){
+ const o=managementOverview(),f=o.finance;
+ return `<main class="workspace">${pageTitle("Отчёты и прогнозирование","АНАЛИТИКА")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
+ <section class="kpi-grid">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Текущий отчёт":"Нет данных",f?.currency)}${overviewKpi("Food Cost",f?.foodCost,"chart",f?"Текущий отчёт":"Нет данных","%")}</section>
+ <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","P&L, OLAP, инвестиционные расчёты"],["/guests","users","Гости и лояльность","Импорт данных, RFM и LTV"],["/tasks","check","Задачи и поручения","Доски и контроль исполнения"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
+ ${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
 }
 function memoryPage() {
  return `<main class="workspace memory-workspace">
@@ -618,7 +627,11 @@ function objectForm(o,disabled,companies=[]){
 function objectsPage(){
  const s=orgRegistry.epoch===sessionEpoch?orgRegistry:{data:null,busy:false,error:""};
  const d=s.data,disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Организация и объекты</h1><section class="card memory-card"><h2>${escapeHtml(d?.organization?.name||currentOrganization?.name||"Организация")}</h2><button data-org-refresh ${disabled}>Обновить реестр</button><p role="status">${escapeHtml(s.error|| (s.busy?"Загрузка…":""))}</p>${d?.organization?`<h3>Компании (${(d.companies||[]).length})</h3><form data-company-form><label>Название компании<input name="name" required maxlength="200"></label><button ${disabled}>Добавить компанию</button></form>${(d.companies||[]).map(c=>`<details class="card"><summary>${escapeHtml(c.name)} · ${d.objects.filter(o=>o.companyId===c.id).length} объектов</summary><form data-company-form data-id="${escapeHtml(c.id)}"><label>Название<input name="name" value="${escapeHtml(c.name)}" maxlength="200" required></label><button ${disabled}>Сохранить</button></form></details>`).join("")}<h3>Новый объект</h3>${objectForm(null,disabled,d.companies||[])}<h3>Объекты (${d.objects.length})</h3>${d.objects.map(o=>`<details class="card"><summary>${escapeHtml(o.name)} · ${escapeHtml((d.companies||[]).find(c=>c.id===o.companyId)?.name||"Без компании")} · ${escapeHtml(objectKinds[o.kind])} · ${o.active?"Активен":"Неактивен"}</summary>${objectForm(o,disabled,d.companies||[])}</details>`).join("")||"<p>Объектов пока нет.</p>"}`:d?"<p>Организация ещё не зарегистрирована.</p>":""}</section></main>`;
+ const companies=d?.companies||[],objects=d?.objects||[];
+ const objectRow=o=>`<details><summary><span class="section-symbol">${icon(o.kind==="restaurant"?"building":"home")}</span><div class="entity-row"><div><b>${escapeHtml(o.name)}</b><small>${escapeHtml(objectKinds[o.kind]||o.kind)}</small></div><span class="entity-state ${o.active?"":"inactive"}">${o.active?"Активен":"Неактивен"}</span></div></summary>${objectForm(o,disabled,companies)}</details>`;
+ return `<main class="workspace">${pageTitle("Организация и объекты","АДМИНИСТРИРОВАНИЕ")}<section class="card"><div class="section-toolbar"><div class="entity-row"><span class="section-symbol">${icon("building")}</span><div><b>${escapeHtml(d?.organization?.name||currentOrganization?.name||"Организация")}</b><small>${d?companies.length+" компаний · "+objects.length+" объектов":"Реестр организации"}</small></div></div><button data-org-refresh ${disabled}>Обновить</button></div><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
+ ${d?.organization?`<div class="registry-tree">${companies.map(company=>`<details open><summary><span class="section-symbol">${icon("building")}</span><div class="entity-row"><div><b>${escapeHtml(company.name)}</b><small>${objects.filter(o=>o.companyId===company.id).length} объектов</small></div></div></summary><div class="object-list">${objects.filter(o=>o.companyId===company.id).map(objectRow).join("")||"<p>Нет объектов</p>"}</div><details><summary>Редактировать компанию</summary><form data-company-form data-id="${escapeHtml(company.id)}"><label>Название<input name="name" value="${escapeHtml(company.name)}" maxlength="200" required></label><button ${disabled}>Сохранить</button></form></details></details>`).join("")}${objects.some(o=>!companies.some(c=>c.id===o.companyId))?`<details open><summary>Без компании</summary><div class="object-list">${objects.filter(o=>!companies.some(c=>c.id===o.companyId)).map(objectRow).join("")}</div></details>`:""}</div>`:d?"<p>Организация ещё не зарегистрирована.</p>":""}</section>
+ ${d?.organization?`<section class="card"><h2>Добавить в организацию</h2><details><summary>${icon("plus")} Новая компания</summary><form data-company-form><label>Название компании<input name="name" required maxlength="200"></label><button ${disabled}>Добавить компанию</button></form></details><details><summary>${icon("plus")} Новый объект</summary>${objectForm(null,disabled,companies)}</details></section>`:""}</main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-org-refresh]"))void loadOrganization();});
 document.addEventListener("submit",e=>{const cf=e.target.closest("[data-company-form]");if(cf){e.preventDefault();void loadOrganization({entity:"company",name:new FormData(cf).get("name")},cf.dataset.id||null);return;}const f=e.target.closest("[data-object-form]");if(!f)return;e.preventDefault();const d=new FormData(f);void loadOrganization({name:d.get("name"),kind:d.get("kind"),timezone:d.get("timezone"),active:d.has("active"),companyId:d.get("companyId")||null},f.dataset.id||null);});
@@ -639,7 +652,7 @@ document.addEventListener("dragend",()=>{draggedTask=null;document.querySelector
 document.addEventListener("drop",e=>{const l=e.target.closest("[data-drop-status]");if(!l||!draggedTask)return;e.preventDefault();const d=draggedTask;draggedTask=null;l.classList.remove("drop-ready");if(d.epoch===sessionEpoch&&d.boardId===nativeBoards.detail?.id)void boardAction("move",{...d,status:l.dataset.dropStatus});});
 document.addEventListener("click",e=>{const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();void boardAction(e.target.dataset.nativeForm,Object.fromEntries(new FormData(e.target)));}});
-function tasksPage(){return `<main class="workspace"><h1>Задачи и поручения</h1>${nativeBoardPanel()}${unifiedPanel()}${decisionPanel()}</main>`;}
+function tasksPage(){return `<main class="workspace">${pageTitle("Задачи и поручения","КОНТРОЛЬ ИСПОЛНЕНИЯ")}${nativeBoardPanel()}<section class="card"><h2>Инструменты управленческих решений</h2><details><summary>Unified Runtime — диагностика</summary>${unifiedPanel()}</details><details><summary>Decision Center — анализ отклонений</summary>${decisionPanel()}</details></section></main>`;}
 let hubState={epoch:-1,busy:false,providers:null,error:""};
 const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive",google_calendar:"Google Calendar","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
 const hubCategories={pos:"Кассы и ресторанный учёт",tasks:"Управление задачами",loyalty:"Гости и лояльность",communications:"Коммуникации",documents:"Документы",finance:"Финансы",pms:"Управление отелями"};
@@ -747,7 +760,7 @@ function connectPanel(){
  ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
  ${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
  return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p role="status">${escapeHtml(googleOAuthMessage)}</p><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
- ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>p==="premium_bonus"?`<details><summary>Premium Bonus · ожидается API</summary>${form(p)}</details>`:(spec.fields.length||googleProvider(p))?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
+ ${d?`<h3>Добавить подключение</h3><div class="provider-list">${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>p==="premium_bonus"?`<details><summary><span class="section-symbol">${icon("users")}</span><span>Premium Bonus</span><small class="provider-state">Ожидается API</small></summary>${form(p)}</details>`:(spec.fields.length||googleProvider(p))?`<details><summary><span class="section-symbol">${icon(p==="iiko"?"wallet":p==="telegram"?"link":"database")}</span><span>${escapeHtml(hubNames[p]||p)}</span><small class="provider-state">${d.connections.some(c=>c.provider===p)?"Настроено":"Нет подключения"}</small></summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}</div>`:""}</section>${cards}
  ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
 }
 async function connectAction(path="",body=null){
@@ -804,7 +817,7 @@ document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"
 function integrationsPage(){
  const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace"><h1>Центр интеграций</h1>${connectPanel()}${telegramPanel()}${notificationPanel()}${enginePanel()}<p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace">${pageTitle("Центр интеграций","DUMICH CONNECT")}${connectPanel()}<section class="card"><h2>Дополнительные настройки</h2><details><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>DUMICH Core</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить Core</button><pre role="status">${escapeHtml(integrationStatus?JSON.stringify(integrationStatus,null,2):"Не проверено")}</pre></section></main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
@@ -828,9 +841,9 @@ function mobileNav() {
  const items = MOBILE.map(id => {
    if (id === "more") return `<button class="mobile-nav-item ${moreOpen ? "is-active" : ""}" data-action="more">${icon("menu")}<span>Ещё</span></button>`;
    const item = NAV.find(n => n.id === id);
-   return `<a class="mobile-nav-item ${activePath === item.path ? "is-active" : ""}" href="${appUrl(item.path)}" data-route="${item.path}">${icon(item.icon)}<span>${item.id === "alex" ? "ALEX" : item.label}</span></a>`;
+   return `<a class="mobile-nav-item ${activePath === item.path ? "is-active" : ""}" href="${appUrl(item.path)}" data-route="${item.path}">${icon(item.icon)}<span>${MOBILE_LABELS[item.id]||item.label}</span></a>`;
  }).join("");
- return `<nav class="mobile-nav" aria-label="Мобильная навигация">${items}</nav><div class="more-drawer" id="more-drawer" ${moreOpen ? "" : "hidden"}><div class="drawer-head"><b>Все разделы</b><button data-action="more-close" aria-label="Закрыть">×</button></div>${NAV.filter(n => !n.mobile).map(n=>navItem(n,true)).join("")}</div>`;
+ return `<nav class="mobile-nav" aria-label="Мобильная навигация">${items}</nav><div class="more-drawer" id="more-drawer" ${moreOpen ? "" : "hidden"}><div class="drawer-head"><b>Все разделы</b><button data-action="more-close" aria-label="Закрыть">×</button></div>${NAV_GROUPS.map(([label,ids])=>{const list=ids.filter(id=>!MOBILE.includes(id));return list.length?`<div class="nav-group-label">${label}</div>${list.map(id=>navItem(NAV.find(n=>n.id===id),true)).join("")}`:"";}).join("")}</div>`;
 }
 function setDates() {
  const now = new Date();
@@ -912,7 +925,7 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/guests" ? guestsPage() : activePath === "/finance" ? financePage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/guests" ? guestsPage() : activePath === "/finance" ? financePage() : activePath === "/analytics" ? reportsPage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
