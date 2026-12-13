@@ -1,0 +1,15 @@
+# DUMICH CONNECT — Live Onboarding (Dev)
+## Confirmed environment
+Git Dev: dev/dumich-1.1-universal. Neon project rough-cherry-52252655, branch br-icy-union-bg1psn45, database neondb. Never deploy to default or Production. Dumrauf Consulting registered from the matching active Neon Auth owner. No real restaurant or provider credentials in the new registry at preflight. Never infer restaurant ownership from previous employers or automatically migrate external credentials.
+## Onboarding through Graphite
+Owner/admin opens Organization and Objects, creates the exact confirmed restaurant name, object kind, IANA timezone and active state. Use Europe/Moscow only for confirmed Sochi/Krasnaya Polyana/Sirius sites. Then open Integrations > DUMICH CONNECT, choose that specific restaurant, enter provider data via the protected UI and run manual diagnostics. No credentials in chat, Git, logs or artifacts.
+- iiko: organization UUID, authorized read API credential fields, currency and gross/net basis. Reconcile the previous closed day's sales to source report before enabling scheduled ingestion.
+- ReMarked: purchases read token and exact sales point ID. Read-only scope; reconcile net sales, check point mapping and no personal identifiers in output.
+- Telegram: bot token and authorized work group ID, verify bot membership, notify employees, explicitly confirm webhook activation; employee private-message opt-in before outbound notifications.
+- Gmail, Drive and Calendar: configure provider-issued OAuth clients and exact callback, then grant user consent separately; metadata-only scope currently implemented. No automatic data ingestion claim.
+- Premium Bonus: vendor contract and documented API required; no invented endpoint. Existing manual pseudonymous import remains available.
+Native Task Boards are the only task execution destination. Retired external task-provider secrets are not used by cleaned code; existing secret values and historical records are not deleted by this stage.
+## Deployment and acceptance
+The workflow deploy-secure-dev-api.yml builds the isolated Graphite artifact and deploys only the API and autonomous function sources to the explicit Dev branch, preserving existing secret values and flags. Smoke-only mode must remain on. Verify authenticated health, unauthenticated denial, removed REST route and public worker rejection. Public Graphite Pages are controlled by main; artifact is NOT a published site. Do not overwrite public Pages until explicit release acceptance.
+## Remaining gates
+Additional worker identities were not created in the previous operation (transaction rolled back, subsequent action blocked by security controls). Do not retry around the block or substitute a broad/owner/application password. Provision through the approved administrative process and validate least privilege, then deploy secured worker configuration. Keep all external worker phases disabled until authorized and tested. No production changes. No external calls or restaurant registrations without exact confirmed data.
