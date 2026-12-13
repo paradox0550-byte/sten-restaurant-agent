@@ -40,7 +40,7 @@ createServer(async (req, res) => {
     // Only known application routes and public assets are served. Local fixture APIs
     // remain loopback-only and are never copied into the deployed Pages artifact.
     if(pathname === "/" || /^\/(?:home|analytics|objects|tasks|integrations|finance|knowledge|guests|alex|settings|operations|people|marketing|audits|communications)\/?$/.test(pathname))pathname="/index.html";
-    if(!/^\/(?:index\.html|app\.js|styles\.css|task-boards\.css|graphite-v2\.css|vendor\/exceljs\.min\.js|design-system\/(?:tokens|components|responsive)\.css|frontend\/(?:finance-input|management-overview|guest-analytics|premium-bonus-import)\.js|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js)$/.test(pathname)){res.writeHead(404).end();return;}
+    if(!/^\/(?:index\.html|app\.js|styles\.css|task-boards\.css|graphite-v2\.css|vendor\/exceljs\.min\.js|design-system\/(?:tokens|components|responsive)\.css|frontend\/(?:finance-input|management-overview|guest-analytics|premium-bonus-import|business-ui|business-workspaces)\.js|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js)$/.test(pathname)){res.writeHead(404).end();return;}
     const isIndex=pathname==="/index.html";
     if(!built){
       if(pathname==="/vendor/exceljs.min.js")pathname="/node_modules/exceljs/dist/exceljs.min.js";
