@@ -1,7 +1,7 @@
 // Provider-neutral catalog. Catalog presence never implies live connectivity.
 const entries = [
  ["iiko","pos"],["r_keeper","pos"],["quick_resto","pos"],["poster","pos"],
- ["yougile","tasks"],["bitrix24","tasks"],["kaiten","tasks"],["clickup","tasks"],
+ ["bitrix24","tasks"],["kaiten","tasks"],["clickup","tasks"],
  ["premium_bonus","loyalty"],["remarked","loyalty"],["telegram","communications"],
  ["gmail","communications"],["google_drive","documents"],["1c","finance"],
  ["travelline","pms"],["bnovo","pms"],["opera","pms"]
