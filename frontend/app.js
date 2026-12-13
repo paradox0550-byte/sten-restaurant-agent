@@ -160,7 +160,7 @@ function clearPrivateState() {
  notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
  engineState={epoch:-1,data:null,error:"",busy:false};
  googleCallback=null;googleOAuthMessage="";
- integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""}; scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
+ integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""};
  unifiedResult=null;
  decisionDraft=null;
  taskDraft=null; taskStatus="";
@@ -607,9 +607,9 @@ document.addEventListener("dragend",()=>{draggedTask=null;document.querySelector
 document.addEventListener("drop",e=>{const l=e.target.closest("[data-drop-status]");if(!l||!draggedTask)return;e.preventDefault();const d=draggedTask;draggedTask=null;l.classList.remove("drop-ready");if(d.epoch===sessionEpoch&&d.boardId===nativeBoards.detail?.id)void boardAction("move",{...d,status:l.dataset.dropStatus});});
 document.addEventListener("click",e=>{const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();void boardAction(e.target.dataset.nativeForm,Object.fromEntries(new FormData(e.target)));}});
-function tasksPage(){return `<main class="workspace"><h1>Задачи и поручения</h1>${nativeBoardPanel()}${unifiedPanel()}${decisionPanel()}<p>Нет подключения к YouGile. Подтверждение сохраняет только локальный черновик, не создаёт внешнюю задачу.</p><section class="card memory-card"><form class="memory-form" data-task="prepare"><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Объект / проект<input name="project" required maxlength="100"></label><label>Доска<input name="board" required maxlength="100"></label><label>Колонка<input name="column" required maxlength="100"></label><button class="outline-button">Подготовить</button></form>${taskDraft?`<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(taskDraft,null,2))}</pre><button type="button" class="outline-button" data-task-confirm>Подтвердить локальный черновик</button><button type="button" class="outline-button" data-task-alex>Подготовить запрос ALEX</button>`:""}<p role="status">${escapeHtml(taskStatus)}</p></section></main>`;}
+function tasksPage(){return `<main class="workspace"><h1>Задачи и поручения</h1>${nativeBoardPanel()}${unifiedPanel()}${decisionPanel()}</main>`;}
 let hubState={epoch:-1,busy:false,providers:null,error:""};
-const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",yougile:"YouGile",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive",google_calendar:"Google Calendar","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
+const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive",google_calendar:"Google Calendar","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
 const hubCategories={pos:"Кассы и ресторанный учёт",tasks:"Управление задачами",loyalty:"Гости и лояльность",communications:"Коммуникации",documents:"Документы",finance:"Финансы",pms:"Управление отелями"};
 async function loadHub(preference=null){
  const epoch=sessionEpoch;
@@ -663,32 +663,7 @@ function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
 let connectState={epoch:-1,busy:false,data:null,error:""};
-let scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
 const connectLabels={unverified:"Не проверено",verified:"Проверка пройдена",error:"Ошибка",disabled:"Отключено",AUTH_DENIED:"Нет доступа",RATE_LIMIT:"Лимит запросов",UPSTREAM_UNAVAILABLE:"Сервис недоступен",PERMISSION_UNVERIFIED:"Права не подтверждены",VAULT_UNAVAILABLE:"Хранилище недоступно",INVALID_RESPONSE:"Некорректный ответ"};
-function yougileScopePanel(c){
- const s=scopedYouGile.epoch===sessionEpoch&&scopedYouGile.id===c.connection_id?scopedYouGile:null;
- return `<section class="card"><h4>YouGile · привязанный проект</h4><button type="button" data-yg-boards="${escapeHtml(c.connection_id)}" ${s?.busy?"disabled":""}>Загрузить доски проекта</button>
- ${s?`<p role="status">${escapeHtml(s.error)}</p>${s.boards.map(b=>`<button type="button" data-yg-board="${escapeHtml(b.id)}" data-yg-id="${escapeHtml(c.connection_id)}" ${s.busy?"disabled":""}>${escapeHtml(b.title||b.id)}</button>`).join(" ")}
- ${s.boardId&&s.columns.length?`<form data-yg-prepare="${escapeHtml(c.connection_id)}"><label>Колонка<select name="columnId">${s.columns.map(x=>`<option value="${escapeHtml(x.id)}">${escapeHtml(x.title||x.id)}</option>`).join("")}</select></label><label>Задача<input name="title" maxlength="200" required></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><button ${s.busy?"disabled":""}>Подготовить задачу</button></form>`:""}
- ${s.draft?`<p>Черновик подготовлен; выполнение требует отдельного доверенного подтверждения.</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(s.draft,null,2))}</pre>`:""}`:""}</section>`;
-}
-async function scopedYouGileAction(id,operation,boardId=null,body=null){
- if(LOCAL_FIXTURE||scopedYouGile.busy)return;const epoch=sessionEpoch;
- if(scopedYouGile.epoch!==epoch||scopedYouGile.id!==id||operation==="boards")scopedYouGile={epoch,id,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};
- const s=scopedYouGile;s.busy=true;s.error="";s.draft=null;
- if(operation==="columns"){s.boardId=null;s.columns=[];}
- if(activePath==="/integrations")render();
- try{
- const data=await apiRequest("/v1/integrations/connections/"+encodeURIComponent(id)+"/yougile/"+operation+(boardId?"?boardId="+encodeURIComponent(boardId):""),body?{method:"POST",body:JSON.stringify(body)}:{});
- if(epoch!==sessionEpoch||s!==scopedYouGile)return;
- if(operation==="boards")s.boards=data.boards;
- if(operation==="columns"){s.columns=data.columns;s.boardId=boardId;}
- if(operation==="prepare")s.draft=data;
- }catch{if(epoch===sessionEpoch&&s===scopedYouGile)s.error="Не удалось подтвердить доступ к проекту, доске или колонке.";}
- finally{if(epoch===sessionEpoch&&s===scopedYouGile){s.busy=false;if(activePath==="/integrations")render();}}
-}
-document.addEventListener("click",e=>{const b=e.target.closest("[data-yg-boards]");if(b)void scopedYouGileAction(b.dataset.ygBoards,"boards");const c=e.target.closest("[data-yg-board]");if(c)void scopedYouGileAction(c.dataset.ygId,"columns",c.dataset.ygBoard);});
-document.addEventListener("submit",e=>{const f=e.target;if(!f.dataset.ygPrepare)return;e.preventDefault();const d=new FormData(f);void scopedYouGileAction(f.dataset.ygPrepare,"prepare",null,{title:d.get("title"),description:d.get("description"),columnId:d.get("columnId"),boardId:scopedYouGile.boardId});});
 let googleOAuthMessage="";
 const googleProvider=p=>["gmail","google_drive","google_calendar"].includes(p);
 const googleAccess={gmail:"Чтение метаданных Gmail без текста писем",google_drive:"Чтение метаданных файлов без содержимого",google_calendar:"Чтение календарей и событий"};
@@ -738,7 +713,7 @@ function connectPanel(){
  const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>ID подключения: ${escapeHtml(c.connection_id)}</p><p>Внешний ID: ${escapeHtml(c.external_id||"—")}</p>${googleProvider(c.provider)?`<p>Отзыв разрешений Google: <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Настройки аккаунта Google</a>. Отключение в DUMICH удаляет локальный токен.</p>`:""}
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(c.health||{},null,2))}</pre>
  ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":"check","Диагностика прав API")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
- ${c.provider==="yougile"&&c.enabled&&c.state==="verified"?yougileScopePanel(c):""}${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
+ ${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Активировать webhook Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
  return `<section class="card memory-card"><h2>DUMICH CONNECT 2.0</h2><p role="status">${escapeHtml(googleOAuthMessage)}</p><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
  ${d?`<h3>Добавить подключение</h3>${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>p==="premium_bonus"?`<details><summary>Premium Bonus · ожидается API</summary>${form(p)}</details>`:(spec.fields.length||googleProvider(p))?`<details><summary>${escapeHtml(hubNames[p]||p)}</summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · OAuth ещё не подключён</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}`:""}</section>${cards}
  ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(e.action)} · ${escapeHtml(e.outcome)} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||e.error_code):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
@@ -746,7 +721,7 @@ function connectPanel(){
 async function connectAction(path="",body=null){
  if(LOCAL_FIXTURE)return;
  const epoch=sessionEpoch;if(connectState.epoch!==epoch)connectState={epoch,busy:false,data:null,error:""};
- if(connectState.busy)return;scopedYouGile={epoch:-1,id:null,boards:[],columns:[],boardId:null,draft:null,error:"",busy:false};connectState.busy=true;connectState.error="";
+ if(connectState.busy)return;connectState.busy=true;connectState.error="";
  if(activePath==="/integrations")render();
  try{
  const base="/v1/integrations/connections";
@@ -925,7 +900,7 @@ document.addEventListener("click", event => {
  if(event.target.closest("[data-core-check]")){void checkCore();return;}
  const unifiedButton=event.target.closest("[data-unified]");if(unifiedButton){void runUnified(unifiedButton.dataset.unified);return;}
  if(event.target.closest("[data-decision-alex]")&&decisionDraft?.deviation&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй отклонение по введённым пользователем данным. Отдели факты от гипотез, предложи ответственного, срок и критерий проверки. Не выполняй внешних действий. "+JSON.stringify(decisionDraft);navigate("/alex");return;}
- if(event.target.closest("[data-task-confirm]")&&taskDraft){taskStatus="Локально подтверждено. В YouGile ничего не отправлено.";render();return;}
+ if(event.target.closest("[data-task-confirm]")&&taskDraft){taskStatus="Локально подтверждено. Задача на доске ещё не создана.";render();return;}
  if(event.target.closest("[data-task-alex]")&&taskDraft&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Предложи корректирующее мероприятие и текст задачи. Не выполняй внешних действий. Черновик: "+JSON.stringify(taskDraft);navigate("/alex");return;}
  if(event.target.closest("[data-document-clear]")){documentGeneration++;localDocument=null;documentError="";render();return;}
  const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=draft;navigate("/alex");return;}
