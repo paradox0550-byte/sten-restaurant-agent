@@ -1,3 +1,5 @@
+import {createBusinessUI} from "./frontend/business-ui.js";
+import {BUSINESS_MODULES} from "./frontend/business-workspaces.js";
 import {analyzePremiumBonusImport} from "./frontend/premium-bonus-import.js";
 import {buildManagementOverview} from "./frontend/management-overview.js";
 import {analyzeGuests} from "./frontend/guest-analytics.js";
@@ -153,6 +155,7 @@ let authError = "";
 let authBusy = false;
 let authMode = "signin";
 let currentUser = null;
+let currentRole = null;
 let currentOrganization = null;
 let conversations = [];
 let activeConversationId = null;
@@ -168,6 +171,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
+ businessUI.reset();currentRole=null;
  premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
  notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
  engineState={epoch:-1,data:null,error:"",busy:false};
@@ -286,11 +290,13 @@ async function restoreSession() {
     authSession = restored.session;
     currentUser = restored.me?.user ?? null;
     currentOrganization = restored.me?.organization ?? null;
+    currentRole=restored.me?.membership?.role??null;
   } catch (error) {
     yandexToken=null;
     authSession = null;
     currentUser = null;
     currentOrganization = null;
+    currentRole=null;
     authError = error.message || "Не удалось восстановить сессию.";
   }
   authBusy = false;
@@ -455,7 +461,7 @@ function reportsPage(){
  return `<main class="workspace">${pageTitle("Отчёты и прогнозирование","АНАЛИТИКА")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
  <section class="kpi-grid">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Текущий отчёт":"Нет данных",f?.currency)}${overviewKpi("Food Cost",f?.foodCost,"chart",f?"Текущий отчёт":"Нет данных","%")}</section>
  <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","P&L, OLAP, инвестиционные расчёты"],["/guests","users","Гости и лояльность","Импорт данных, RFM и LTV"],["/tasks","check","Задачи и поручения","Доски и контроль исполнения"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
- ${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
+ ${businessUI.reportPanel()}${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
 }
 function memoryPage() {
  return `<main class="workspace memory-workspace">
@@ -521,7 +527,7 @@ function iikoLivePanel(){
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-iiko-snapshot]");if(!b||LOCAL_FIXTURE||iikoLive.busy)return;const objectId=b.form.elements.objectId.value;if(!objectId)return;const epoch=sessionEpoch;iikoLive={epoch,busy:true,report:null,error:""};try{const data=await apiRequest("/v1/finance/iiko/latest?objectId="+encodeURIComponent(objectId));if(epoch===sessionEpoch){iikoLive.report=data.snapshot?.report??null;if(!iikoLive.report)iikoLive.error="Синхронизированных данных пока нет";}}catch{if(epoch===sessionEpoch)iikoLive.error="Снимок недоступен";}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}});
 document.addEventListener("submit",e=>{if(e.target.matches("[data-iiko-live]")){e.preventDefault();void loadIikoLive(e.target);}});
 function financePage() {
- return `<main class="workspace"><h1>Финансы и экономика</h1>${iikoLivePanel()}<p>Локальные расчёты · данные не отправляются на сервер. Передача сводки ALEX только после отправки сообщения.</p>
+ return `<main class="workspace"><h1>Финансы и экономика</h1>${businessUI.panel("finance")}${iikoLivePanel()}<p>Локальные расчёты · данные не отправляются на сервер. Передача сводки ALEX только после отправки сообщения.</p>
  <section class="card memory-card"><h2>P&L и KPI</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Налоговая база<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label>${financeTable()}<label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
  <section class="card memory-card"><h2>iiko OLAP</h2><form class="memory-form" data-finance="iiko"><label>Профиль<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель CSV<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа XLSX<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}${iikoReport?mappingForm(iikoReport):""}${financeResults.mapping||""}</section>
  <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label>Начало проекта<input name="start" type="month" required></label><label>Выручка<select name="revenueBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label><label>Месяцев прогноза<input name="months" type="number" min="1" max="120" required></label>${[["revenue","Выручка в месяц"],["capex","Начальные инвестиции"],["foodCost","Себестоимость %"],["payroll","ФОТ %"],["undistributed","Операционные расходы %"],["fixed","Постоянные расходы %"],["discountRate","Дисконтирование %"],["profitTaxRate","Налог на прибыль %"],["vatRate","НДС %"]].map(([k,label])=>`<label>${label}<input name="${k}" type="number" min="0" step="any" required ${["foodCost","payroll","undistributed","fixed","profitTaxRate","vatRate"].includes(k)?`max="100"`:""}></label>`).join("")}<p>Ставки вводятся в процентах. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
@@ -834,9 +840,7 @@ async function checkCore(){
  }catch(e){if(epoch===sessionEpoch)integrationStatus={core:"unverified",error:e.message};}
  finally{if(epoch===sessionEpoch){integrationBusy=false;if(activePath==="/integrations")render();}}
 }
-function placeholderPage(item) {
- return `<main class="workspace placeholder-workspace">${pageTitle(item.label)}<section class="card placeholder-card"><span class="placeholder-symbol">${icon(item.icon)}</span><h2>Раздел ${item.label.toLowerCase()}</h2><p>Навигация и общая оболочка готовы. Экран и рабочие функции этого раздела будут реализованы отдельным этапом после определения источников данных и требований.</p><span class="source-note">Функциональность ещё не реализована</span></section></main>`;
-}
+function placeholderPage(){return `<main class="workspace">${pageTitle("Страница не найдена")}<section class="card"><p>Проверьте адрес или вернитесь в рабочий центр.</p><a class="outline-button" href="${appUrl("/home")}" data-route="/home">На главную</a></section></main>`;}
 function mobileNav() {
  const items = MOBILE.map(id => {
    if (id === "more") return `<button class="mobile-nav-item ${moreOpen ? "is-active" : ""}" data-action="more">${icon("menu")}<span>Ещё</span></button>`;
@@ -913,8 +917,11 @@ document.addEventListener("submit",async e=>{
  }catch{if(epoch===sessionEpoch&&s===premiumImport)s.error="Выгрузка отклонена: проверьте формат DUMICH, период, точку, активный ресторан и обезличивание.";}
  finally{if(epoch===sessionEpoch&&s===premiumImport){s.busy=false;if(activePath==="/guests")render();}}
 });
-function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${remarkedLivePanel()}${premiumImportPanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked · прежний локальный импорт</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${businessUI.panel("guests")}${remarkedLivePanel()}${premiumImportPanel()}<section class="card memory-card"><h2>Premium Bonus / ReMarked · прежний локальный импорт</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение API не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>JSON выгрузки<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Идентификаторы гостей и посещений согласованы между источниками</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>LTV: наблюдаемая выручка за доступную историю, не прогноз прибыли.</p><h3>Сегменты RFM (предварительные правила)</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(r.currency)}</p>`).join("")||"Нет данных об атрибуции"}<p>ROI не рассчитывается без расходов на кампании.</p></section>`:""}</main>`;}
 document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=err.message;}if(epoch===sessionEpoch&&activePath==="/guests")render();});
+const businessUI=createBusinessUI({api:apiRequest,escape:escapeHtml,icon,route:appUrl,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;chatDraft=message;navigate("/alex");}});
+function businessPage(module){const def=BUSINESS_MODULES[module];return `<main class="workspace">${pageTitle(def.label,"УПРАВЛЕНИЕ БИЗНЕСОМ")}${businessUI.panel(module)}${module==="communications"?`<section class="card"><h2>Внешние каналы</h2><p>Telegram и Google подключаются отдельно. Внутренний журнал не отправляет сообщения автоматически.</p><a class="outline-button" href="${appUrl("/integrations")}" data-route="/integrations">Настроить интеграции</a></section>`:""}</main>`;}
+function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс ID":"Neon Auth"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section><section class="card"><h2>Управление доступом и подключениями</h2><p>Роль определяется сервером. Изменение ролей и ключей через память организации запрещено.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
@@ -925,12 +932,13 @@ function render() {
    return;
  }
  const item = NAV.find(n => n.path === activePath);
- const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/guests" ? guestsPage() : activePath === "/finance" ? financePage() : activePath === "/analytics" ? reportsPage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? memoryPage() : activePath === "/integrations" ? integrationsPage() : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
+ const content = activePath === "/objects" ? objectsPage() : activePath === "/home" ? dashboard() : activePath === "/alex" ? alexPage() : activePath === "/tasks" ? tasksPage() : activePath === "/guests" ? guestsPage() : activePath === "/finance" ? financePage() : activePath === "/analytics" ? reportsPage() : activePath === "/knowledge" ? documentsPage() : activePath === "/settings" ? settingsPage() : activePath === "/integrations" ? integrationsPage() : Object.hasOwn(BUSINESS_MODULES,activePath.slice(1)) ? businessPage(activePath.slice(1)) : placeholderPage(item || {label:"Страница не найдена",icon:"alert"});
  const panels=new Map(Array.from(app.querySelectorAll("[data-persist-panel]"),p=>[p.dataset.persistPanel,p.open]));
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  for(const p of app.querySelectorAll("[data-persist-panel]"))if(panels.has(p.dataset.persistPanel))p.open=panels.get(p.dataset.persistPanel);
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
+ businessUI.ensure(activePath.slice(1));
  if(activePath==="/integrations"&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
  if(activePath==="/integrations"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});

@@ -1,3 +1,4 @@
+import {handleBusinessRequest} from "./business-handler.js";
 import {handleYandexRuntime,resolveYandexSession} from "./yandex-runtime.js";
 import {secureDevHealth} from "../integrations/secure-dev-health.js";
 import {handleNotifyRequest} from "../integrations/connect-notifications.js";
@@ -108,6 +109,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if(env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true")return json({error:"legacy_webhook_disabled"},503);
       return telegramWebhook({request,pool,env,json,readJson});
     }
+    const businessPath=/^\/v1\/business(?:\/|$)/.test(new URL(request.url).pathname);
     const telegramPath=/^\/v1\/telegram(?:\/|$)/.test(new URL(request.url).pathname);
     const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearer = readBearer(request);
@@ -118,7 +120,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const documentPath = /^\/v1\/documents(?:\/|$)/.test(new URL(request.url).pathname);
     let authContext = null;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
-      if (documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if (documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
       if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
@@ -151,7 +153,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const forMcp = audiences.includes(mcpResource);
         if (isMcp !== forMcp) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       }
-      if ((documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if ((documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       let membership;
       try {
         membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
@@ -182,6 +184,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if(businessPath)return await handleBusinessRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(iikoPath)return await handleIikoFinance({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(telegramPath&&(path==="/v1/telegram/notifications"||path.startsWith("/v1/telegram/notifications/")))return await handleNotifyRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(telegramPath){if(env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);return await telegramAdmin({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},json,readJson,connected:env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"});}
