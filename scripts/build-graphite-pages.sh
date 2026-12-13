@@ -41,7 +41,7 @@ let html = fs.readFileSync('_site/index.html','utf8');
 const auth = html.match(/neonAuthBaseUrl:\s*"([^"]+)"/)?.[1];
 const api = html.match(/apiBaseUrl:\s*"([^"]+)"/)?.[1];
 if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+$/.test(version) || !auth || !api) throw Error('Invalid build identity');
-const marker = '<div id="build-identity" style="position:fixed;bottom:4px;right:8px;z-index:10000;font:11px monospace;color:#aaa;background:#121212;padding:3px;pointer-events:none">DUMICH '+version+' · '+sha.slice(0,12)+'</div>';
+const marker = '<div id="build-identity" style="display:none">Версия '+version+' · '+sha.slice(0,12)+'</div>';
 html = html.replace(/(href="\.\/[^"\s]+\.css)"/g, (_,url)=>url+'?v='+sha+'"').replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
 fs.writeFileSync('_site/index.html',html);
 fs.writeFileSync('_site/version.json',JSON.stringify({version,sha,neonAuthBaseUrl:auth,apiBaseUrl:api},null,2)+'\n');
