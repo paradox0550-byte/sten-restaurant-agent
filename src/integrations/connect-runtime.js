@@ -2,7 +2,6 @@ import {createRemarkedPurchasesAdapter} from "./loyalty/remarked-purchases.js";
 import {randomUUID} from "node:crypto";
 import {createCredentialVault} from "./credential-vault.js";
 import {createIikoAdapter} from "./iiko/cloud-adapter.js";
-import {createYouGileClient} from "./yougile/client.js";
 import {ReMarkedReadClient} from "./loyalty/remarked-client.js";
 
 const fail=(code,status=400)=>Object.assign(Error(code),{code,status});
@@ -11,7 +10,6 @@ const text=(v,max=200)=>typeof v==="string"&&v.trim().length>0&&v.length<=max&&!
 export const connectProviders=Object.freeze({
  iiko:{fields:["appId","clientSecret","apiKey"],mapping:"ID организации iiko",sync:true},
  telegram:{fields:["token"],mapping:"ID рабочей группы Telegram",sync:false},
- yougile:{fields:["apiKey"],mapping:"ID проекта YouGile",sync:false},
  remarked:{fields:["purchasesToken"],mapping:"ID точки продаж ReMarked",sync:true},
  premium_bonus:{fields:[],mapping:"ID заведения Premium Bonus",sync:false,availability:"vendor_contract_required"},
  gmail:{fields:[],mapping:"Google OAuth",sync:false},
@@ -60,7 +58,7 @@ export function createConnectRepository({pool,actor}){
 }
 export const boundedFetch=fetchImpl=>async(url,options={})=>{
  const u=new URL(url);
- if(u.protocol!=="https:"||!["api.telegram.org","yougile.com","app.remarked.ru","api-ru.iiko.services"].includes(u.hostname)||u.username||u.password||u.port)throw fail("UPSTREAM_UNAVAILABLE",502);
+ if(u.protocol!=="https:"||!["api.telegram.org","app.remarked.ru","api-ru.iiko.services"].includes(u.hostname)||u.username||u.password||u.port)throw fail("UPSTREAM_UNAVAILABLE",502);
  const response=await fetchImpl(url,{...options,redirect:"error",signal:options.signal??AbortSignal.timeout(12000)});
  if(!response.ok){try{await response.body?.cancel();}catch{}throw Object.assign(Error("upstream"),{upstreamStatus:response.status});}
  // Limit every response to 4 MiB, even adapters which use .json() or .text().
@@ -91,12 +89,6 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
    const day=yesterday("UTC");await iiko(row,credentials).sales({start:day,end:day});
    return {verified:true,health:{authorization:"accepted",permission:"sales_report_read",mapping:"filter_applied_not_independently_verified"}};
   }
-  if(provider==="yougile"){
-   const client=createYouGileClient({apiKey:credentials.apiKey,fetchImpl:guarded});
-   const projects=await client.listProjects({maxPages:5});
-   if(!projects.some(p=>String(p.id)===row.external_id))throw fail("PERMISSION_UNVERIFIED",403);
-   return {verified:true,health:{authorization:"accepted",permission:"project_list_read",mapping:"project_found"}};
-  }
   if(provider==="telegram"){
    if(!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(credentials.token))throw fail("AUTH_DENIED",403);
    const get=async(method,params={})=>{const r=await guarded("https://api.telegram.org/bot"+credentials.token+"/"+method+"?"+new URLSearchParams(params),{method:"GET"});const data=await r.json();if(data?.ok!==true)throw fail("INVALID_RESPONSE",502);return data.result;};
@@ -124,12 +116,12 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  async function resolve(id,purpose){
  if(!uuid(id))throw fail("invalid_connection");
  const row=await repository.resolve(id,purpose);
- if(!row||row.tenant_id!==actor.tenantId||row.connection_id!==id)throw fail("forbidden",403);
+ if(!row||!Object.hasOwn(connectProviders,row.provider)||row.tenant_id!==actor.tenantId||row.connection_id!==id)throw fail("forbidden",403);
  let credentials;try{credentials=vaultFor(env).open(scopeOf(row),row.envelope);}catch{throw fail("VAULT_UNAVAILABLE",503);}
  return {row,credentials};
  }
  return Object.freeze({
- list:repository.list,
+ list:async()=>{const data=await repository.list();return {...data,connections:data.connections.filter(c=>Object.hasOwn(connectProviders,c.provider)),events:(data.events??[]).filter(e=>!e.provider||Object.hasOwn(connectProviders,e.provider))};},
  // Server-only capability. Never serialize credentials to a response.
  async withActiveConnection(id,provider,work){
   const {row,credentials}=await resolve(id,"sync");
@@ -162,7 +154,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
   return repository.invoke(op,id,{revision:body.revision,enabled:body.enabled,intervalMinutes:body.intervalMinutes});
  }
  if(!["pause","resume","disconnect"].includes(op))throw fail("invalid_operation");
- if(op==="resume"){const row=await repository.resolve(id,"check");if(row.provider==="premium_bonus")throw fail("vendor_contract_required",503);}
+ if(op==="resume"){const row=await repository.resolve(id,"check");if(!Object.hasOwn(connectProviders,row.provider))throw fail("invalid_provider",403);if(row.provider==="premium_bonus")throw fail("vendor_contract_required",503);}
  return repository.invoke(op,id,{revision:body.revision});
  },
  async latestGuestSales(id){
