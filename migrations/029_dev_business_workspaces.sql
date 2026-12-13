@@ -27,6 +27,8 @@ CREATE TABLE dumich_business.records(
  FOREIGN KEY(tenant_id,object_id) REFERENCES dumich_org.objects(tenant_id,object_id)
 );
 CREATE INDEX business_record_scope ON dumich_business.records(tenant_id,module,object_id,work_date DESC,record_id);
+-- One non-archived daily snapshot per object and module prevents double-counting.
+CREATE UNIQUE INDEX business_daily_snapshot ON dumich_business.records(tenant_id,module,object_id,work_date) WHERE module IN ('finance','guests') AND status<>'archived';
 ALTER TABLE dumich_business.records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dumich_business.records FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON dumich_business.records FROM PUBLIC,dumich_app_dev;
