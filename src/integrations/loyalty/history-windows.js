@@ -13,3 +13,9 @@ export function nextHistoryWindow({closedThrough,covered=[],historyDays=365,maxD
  }
  return null;
 }
+
+// Calendar-aligned historical target, including leap years.
+export function calendarHistoryStart(closedThrough,previousYears=2){
+ if(!valid(closedThrough)||!Number.isInteger(previousYears)||previousYears<0||previousYears>10)throw Error("invalid_history_window");
+ return String(Number(closedThrough.slice(0,4))-previousYears).padStart(4,"0")+"-01-01";
+}
