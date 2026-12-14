@@ -44,8 +44,12 @@ BEGIN
  INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(t,'task.move',now(),a,'success',jsonb_build_object('boardId',b,'taskId',k,'revision',v));
  RETURN v;
 END $$;
+-- Ownership transfer on Neon requires temporary CREATE; do not retain it.
+DO $ BEGIN IF has_schema_privilege('dumich_board_acl','dumich_tasks','CREATE') THEN RAISE EXCEPTION 'Unexpected board ACL CREATE'; END IF; END $;
+GRANT CREATE ON SCHEMA dumich_tasks TO dumich_board_acl;
 ALTER FUNCTION dumich_tasks.import_action_plan(uuid,jsonb) OWNER TO dumich_board_acl;
 ALTER FUNCTION dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) OWNER TO dumich_board_acl;
+REVOKE CREATE ON SCHEMA dumich_tasks FROM dumich_board_acl;
 REVOKE ALL ON FUNCTION dumich_tasks.import_action_plan(uuid,jsonb),dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_tasks.import_action_plan(uuid,jsonb),dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) TO dumich_app_dev;
 COMMIT;
