@@ -26,7 +26,7 @@ BEGIN
  JOIN dumich_telegram.chats ch ON ch.tenant_id=x.tenant_id AND ch.chat_id=c
  WHERE w.connection_id=k AND w.secret_digest=digest AND w.state='active' AND w.revision=x.revision
  AND x.provider='telegram' AND x.enabled AND x.state='verified' AND o.active AND ch.enabled AND ch.notice_confirmed
- AND (x.external_id=c OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings b WHERE b.tenant_id=x.tenant_id AND b.connection_id=k AND b.chat_id=c AND b.revision=x.revision AND b.enabled AND EXISTS(SELECT 1 FROM dumich_org.objects target WHERE target.tenant_id=b.tenant_id AND target.object_id=b.object_id AND target.active)));
+ AND ((x.external_id=c AND NOT EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings blocked WHERE blocked.tenant_id=x.tenant_id AND blocked.chat_id=c)) OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings b WHERE b.tenant_id=x.tenant_id AND b.connection_id=k AND b.chat_id=c AND b.revision=x.revision AND b.enabled AND EXISTS(SELECT 1 FROM dumich_org.objects target WHERE target.tenant_id=b.tenant_id AND target.object_id=b.object_id AND target.active)));
  IF t IS NULL THEN RETURN false; END IF;
  IF d NOT IN ('safety','engineering','kitchen','service','warehouse','people','bar') OR p NOT IN ('urgent','normal') OR m !~ '^[0-9]{1,20}$' OR u !~ '^[0-9]{1,20}$' THEN RAISE EXCEPTION 'Invalid message' USING ERRCODE='22023'; END IF;
  PERFORM set_config('app.tenant_id',t,true);
@@ -56,7 +56,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE t text:=current_setting('app.tenant_id',true); a text:=current_setting('app.actor_id',true); r dumich_connect.connections%ROWTYPE; target uuid;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=t AND auth_user_id=a AND status='active' AND role IN ('owner','admin')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
- SELECT * INTO r FROM dumich_connect.connections WHERE tenant_id=t AND provider='telegram' AND enabled AND state='verified' AND (external_id=c OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings cb WHERE cb.tenant_id=t AND cb.connection_id=connections.connection_id AND cb.chat_id=c AND cb.enabled AND cb.revision=connections.revision)) FOR UPDATE;
+ SELECT * INTO r FROM dumich_connect.connections WHERE tenant_id=t AND provider='telegram' AND enabled AND state='verified' AND ((external_id=c AND NOT EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings blocked WHERE blocked.tenant_id=t AND blocked.chat_id=c)) OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings cb WHERE cb.tenant_id=t AND cb.connection_id=connections.connection_id AND cb.chat_id=c AND cb.enabled AND cb.revision=connections.revision)) FOR UPDATE;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM dumich_org.objects WHERE tenant_id=t AND object_id=r.object_id AND active) THEN RAISE EXCEPTION 'Connection unavailable' USING ERRCODE='42501'; END IF;
  SELECT object_id INTO target FROM dumich_connect.telegram_chat_bindings WHERE tenant_id=t AND connection_id=r.connection_id AND chat_id=c AND enabled AND revision=r.revision;
  IF target IS NULL THEN target:=r.object_id; END IF;
@@ -94,7 +94,7 @@ REVOKE ALL ON dumich_connect.telegram_task_dispatch FROM PUBLIC,dumich_app_dev;
 GRANT SELECT,INSERT,UPDATE ON dumich_connect.telegram_task_dispatch TO dumich_connect_runtime;
 CREATE POLICY tg_dispatch_runtime ON dumich_connect.telegram_task_dispatch TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true)) WITH CHECK(tenant_id=current_setting('app.tenant_id',true));
 CREATE FUNCTION dumich_connect.approve_and_enqueue(c text,m text,k uuid,n text) RETURNS void
-LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 BEGIN
  PERFORM dumich_connect.guard_telegram_admin(c,NULL,m,true);
  PERFORM dumich_telegram.approve_message(c,m,k,n);
@@ -120,11 +120,14 @@ BEGIN
 END $fn$;
 ALTER FUNCTION dumich_connect.enqueue_approved_task(text,text,uuid) OWNER TO dumich_connect_runtime;
 REVOKE ALL ON FUNCTION dumich_connect.enqueue_approved_task(text,text,uuid),dumich_connect.approve_and_enqueue(text,text,uuid,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION dumich_connect.enqueue_approved_task(text,text,uuid),dumich_connect.approve_and_enqueue(text,text,uuid,text) TO dumich_app_dev;
+ALTER FUNCTION dumich_connect.approve_and_enqueue(text,text,uuid,text) OWNER TO dumich_connect_runtime;
+GRANT EXECUTE ON FUNCTION dumich_telegram.approve_message(text,text,uuid,text) TO dumich_connect_runtime;
+GRANT EXECUTE ON FUNCTION dumich_connect.approve_and_enqueue(text,text,uuid,text) TO dumich_app_dev;
 
 
 -- Narrow runtime reads for atomic enqueue; the application role has no direct queue access.
-GRANT SELECT ON dumich_telegram.task_links,dumich_tasks.tasks TO dumich_connect_runtime;
+GRANT SELECT(tenant_id,board_id,task_id,chat_id,message_id) ON dumich_telegram.task_links TO dumich_connect_runtime;
+GRANT SELECT(tenant_id,board_id,task_id,revision,assignee_id) ON dumich_tasks.tasks TO dumich_connect_runtime;
 CREATE POLICY tg_dispatch_runtime_links ON dumich_telegram.task_links FOR SELECT TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true));
 CREATE POLICY tg_dispatch_runtime_tasks ON dumich_tasks.tasks FOR SELECT TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true));
 -- Existing autonomous engine identity claims and completes queue records. No credential grants.
@@ -164,7 +167,7 @@ LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $fn$
  JOIN dumich_telegram.chats ch ON ch.tenant_id=q.tenant_id AND ch.chat_id=q.chat_id AND ch.enabled AND ch.notice_confirmed
  JOIN public.dumrauf_auth_memberships a ON a.tenant_id=q.tenant_id AND a.auth_user_id=q.approved_by AND a.status='active' AND a.role IN ('owner','admin')
  JOIN public.dumrauf_auth_memberships m ON m.tenant_id=q.tenant_id AND m.auth_user_id=q.assignee_id AND m.status='active'
- JOIN dumich_connect.notify_recipients r ON r.tenant_id=q.tenant_id AND r.connection_id=q.connection_id AND r.actor_id=q.assignee_id AND r.bot_id=w.bot_id AND r.opted_in
+ LEFT JOIN dumich_connect.notify_recipients r ON r.tenant_id=q.tenant_id AND r.connection_id=q.connection_id AND r.actor_id=q.assignee_id AND r.bot_id=w.bot_id AND r.opted_in
  WHERE q.tenant_id=t AND q.board_id=b AND q.task_id=k AND q.state IN ('pending','sending')
  AND task.revision=q.task_revision AND task.assignee_id=q.assignee_id AND task.status='new' AND task.due_at IS NOT NULL
  AND (EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings cb WHERE cb.tenant_id=q.tenant_id AND cb.connection_id=q.connection_id AND cb.chat_id=q.chat_id AND cb.object_id=q.object_id AND cb.enabled AND cb.revision=x.revision)
@@ -179,8 +182,9 @@ BEGIN
  IF run IS NULL OR claim IS NULL OR NOT EXISTS(SELECT 1 FROM dumich_connect.engine_control WHERE singleton AND run_id=run AND lease_until>now() FOR UPDATE) THEN RETURN NULL;END IF;
  -- Never retry a lost send; Telegram may already have accepted the message.
  UPDATE dumich_connect.telegram_task_dispatch SET state='uncertain' WHERE state='sending' AND claimed_at<now()-interval '2 minutes';
+ UPDATE dumich_connect.telegram_task_dispatch d SET state='cancelled' WHERE d.state='pending' AND dumich_connect.dispatch_data(d.tenant_id,d.board_id,d.task_id) IS NULL;
  SELECT d.* INTO q FROM dumich_connect.telegram_task_dispatch d
- WHERE d.state='pending' AND dumich_connect.dispatch_data(d.tenant_id,d.board_id,d.task_id) IS NOT NULL
+ WHERE d.state='pending' AND (dumich_connect.dispatch_data(d.tenant_id,d.board_id,d.task_id)->>'recipientId') IS NOT NULL
  ORDER BY d.created_at,d.tenant_id,d.task_id LIMIT 1 FOR UPDATE OF d SKIP LOCKED;
  IF NOT FOUND THEN RETURN NULL;END IF;
  UPDATE dumich_connect.telegram_task_dispatch SET state='sending',claim_id=claim,run_id=run,claimed_at=now()
