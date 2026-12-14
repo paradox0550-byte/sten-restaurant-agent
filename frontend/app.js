@@ -780,7 +780,7 @@ function connectPanel(){
  <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
  ${field("label",c?.label||hubNames[provider]||provider)}
  <label>${escapeHtml(provider==="telegram"?"Номер группы":provider==="remarked"?"Номер торговой точки":"Номер организации в учётной системе")}<input name="externalId" required maxlength="200" value="${escapeHtml(c?.external_id||"")}" ${disabled}></label>
- ${provider==="remarked"?`<p>Укажите ID точки ReMarked. Если доступ к точке отклонён, проверка покажет ID из доступных недавних чеков. Подтвердите соответствие ресторану перед сохранением.</p>${Array.isArray(c?.health?.observedPointIds)&&c.health.observedPointIds.length?`<p>Обнаруженные ID (не полный список): ${escapeHtml(c.health.observedPointIds.join(", "))}</p>`:""}`:""}
+ ${provider==="remarked"?`<p>Укажите ID точки ReMarked. Если доступ к точке отклонён, проверка покажет ID из доступных недавних чеков. Подтвердите соответствие ресторану перед сохранением.</p>${Array.isArray(c?.health?.observedPointIds)&&c.health.observedPointIds.length?`<p>Обнаруженные ID (не полный список): ${escapeHtml(c.health.observedPointIds.join(", "))}</p>${c.health.observedPointIds.map(id=>`<button type="button" data-remarked-point="${escapeHtml(id)}">Использовать точку ${escapeHtml(id)}</button>`).join("")}`:""}`:""}
  ${provider==="iiko"?`<label>Валюта<input name="currency" maxlength="3" required value="${escapeHtml(c?.settings?.currency||"RUB")}"></label><label>НДС<select name="taxBasis"><option value="gross" ${c?.settings?.taxBasis==="gross"?"selected":""}>С НДС</option><option value="net" ${c?.settings?.taxBasis==="net"?"selected":""}>Без НДС</option></select></label>`:""}
  <p>${configured?"Оставьте все поля секретов пустыми для сохранения текущего ключа; для замены заполните все поля.":"Введите реквизиты, полученные у провайдера."}</p>
  ${spec.fields.map(n=>field(n,"","password",!configured)).join("")}
@@ -806,11 +806,12 @@ async function connectAction(path="",body=null){
  const base="/v1/integrations/connections";
  if(body)await apiRequest(base+path,{method:"POST",body:JSON.stringify(body)});
  if(epoch!==sessionEpoch)return;
- const data=await apiRequest(base);if(epoch===sessionEpoch)connectState.data=data;
+ let data=await apiRequest(base);if(epoch===sessionEpoch){connectState.data=data;if(body?.provider==="remarked"&&path.endsWith("/save")){const id=path.split("/")[1],saved=data.connections.find(c=>c.connection_id===id);if(!saved||String(saved.external_id)!==String(body.externalId)){connectState.error="Номер точки не сохранён. Ожидался "+body.externalId;return;}await apiRequest(base+"/"+id+"/check",{method:"POST",body:JSON.stringify({revision:Number(saved.revision)})});data=await apiRequest(base);if(epoch===sessionEpoch)connectState.data=data;}}
  }catch{if(epoch===sessionEpoch)connectState.error="Операция недоступна. Проверьте права, настройки подключения или обновите список после изменения подключения.";}
  finally{if(epoch===sessionEpoch){connectState.busy=false;if(activePath==="/integrations")render();}}
 }
 document.addEventListener("click",e=>{
+ const point=e.target.closest("[data-remarked-point]");if(point){const f=point.closest("form");if(f){f.elements.externalId.value=point.dataset.remarkedPoint;f.elements.confirmMapping.checked=false;}return;}
  if(e.target.closest("[data-connect-refresh]"))void connectAction();
  const b=e.target.closest("[data-connect-action]");if(!b)return;
  if(b.dataset.connectAction==="disconnect"&&!confirm("Удалить сохранённые ключи? Отзыв доступа у провайдера выполняется отдельно (для Google — в настройках аккаунта)."))return;
