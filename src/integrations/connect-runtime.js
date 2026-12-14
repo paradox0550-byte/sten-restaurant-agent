@@ -45,14 +45,14 @@ export function vaultFor(env){
  }catch{throw fail("VAULT_UNAVAILABLE",503);}
 }
 const scopeOf=(row)=>({tenantId:row.tenant_id,objectId:row.object_id,provider:row.provider,connectionId:row.connection_id});
-export function createConnectRepository({pool,actor}){
+export function createConnectRepository({pool,actor,worker=false}){
  if(!actor?.id||!actor.tenantId||!["owner","admin"].includes(actor.role))throw fail("forbidden",403);
  async function invoke(op,id,body={}){
  const c=await pool.connect();let discard;
  try{
  await c.query("BEGIN");
  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
- const r=await c.query("SELECT dumich_connect.manage($1,$2::uuid,$3::jsonb) AS result",[op,id,JSON.stringify(body)]);
+ const r=await c.query(worker?"SELECT dumich_connect.worker_manage($1,$2::uuid,$3::jsonb) AS result":"SELECT dumich_connect.manage($1,$2::uuid,$3::jsonb) AS result",[op,id,JSON.stringify(body)]);
  await c.query("COMMIT");return r.rows[0]?.result??null;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
@@ -138,7 +138,7 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
  });
 }
 export function createConnectRuntime({pool,actor,env=process.env,adapters=createConnectedAdapters()}){
- const repository=createConnectRepository({pool,actor});
+ const repository=createConnectRepository({pool,actor,worker:env.DUMICH_WORKER_SCOPED_EXECUTION==="true"});
  async function resolve(id,purpose){
  if(!uuid(id))throw fail("invalid_connection");
  const row=await repository.resolve(id,purpose);
