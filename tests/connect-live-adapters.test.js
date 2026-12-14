@@ -36,7 +36,8 @@ test("ReMarked aggregates exact point only, omits personal identifiers, rejects 
  return response({jsonrpc:"2.0",id:b.id,result:{status:"ok",data:rows}});
  }});
  const report=await create([record,{...record,id:"receipt-2"}]).report({start:"2026-12-11",end:"2026-12-11"});
- assert.equal(report.salesAmount,182);assert.equal(report.repeatGuests,1);assert.equal(report.mapping,"point_matched");
+ assert.equal(report.salesAmount,182);assert.equal(report.identifiedGuestSalesAmount,182);assert.equal(report.anonymousSalesAmount,0);assert.equal(report.financialAuthority,false);assert.equal(report.coverage,"unverified");assert.equal(report.bonusRedemption,"unknown");
+ const mixed=await create([record,{...record,id:"anonymous",guest:null}]).report({start:"2026-12-11",end:"2026-12-11"});assert.equal(mixed.identifiedGuestSalesAmount,91);assert.equal(mixed.anonymousSalesAmount,91);assert.equal(report.repeatGuests,1);assert.equal(report.mapping,"point_matched");
  assert.ok(!JSON.stringify(report).includes("guest-id"));assert.ok(!JSON.stringify(report).includes("Private Guest"));
  await assert.rejects(create([{...record,point:"200"}]).report({start:"2026-12-11",end:"2026-12-11"}),/PERMISSION_UNVERIFIED/);
 });
