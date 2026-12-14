@@ -1,4 +1,5 @@
 import {createRemarkedPurchasesAdapter} from "./loyalty/remarked-purchases.js";
+import {historicalAnalytics} from "./loyalty/historical-analytics.js";
 import {nextHistoryWindow} from "./loyalty/history-windows.js";
 import {randomUUID} from "node:crypto";
 import {createCredentialVault} from "./credential-vault.js";
@@ -61,7 +62,7 @@ export function createConnectRepository({pool,actor}){
  await c.query("BEGIN");
  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
  const args=[id,revision,period.start,period.end];
- const sql=op==="write"?"SELECT dumich_connect.history_write($1,$2,$3,$4,$5::jsonb) AS result":"SELECT dumich_connect.history_coverage($1,$2,$3,$4) AS result";
+ const sql=op==="write"?"SELECT dumich_connect.history_write($1,$2,$3,$4,$5::jsonb) AS result":op==="read"?"SELECT dumich_connect.history_read($1,$2,$3,$4) AS result":"SELECT dumich_connect.history_coverage($1,$2,$3,$4) AS result";
  if(op==="write")args.push(JSON.stringify(records));
  const result=await c.query(sql,args);await c.query("COMMIT");return result.rows[0]?.result;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
@@ -181,6 +182,17 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  if(!["pause","resume","disconnect"].includes(op))throw fail("invalid_operation");
  if(op==="resume"){const row=await repository.resolve(id,"check");if(!Object.hasOwn(connectProviders,row.provider))throw fail("invalid_provider",403);if(row.provider==="premium_bonus")throw fail("vendor_contract_required",503);}
  return repository.invoke(op,id,{revision:body.revision});
+ },
+ async historicalGuestAnalytics(objectId,period){
+ if(env.DUMICH_REMARKED_HISTORY_ENABLED!=="true")throw fail("feature_disabled",503);
+ if(!uuid(objectId))throw fail("invalid_object");
+ const list=await repository.list();
+ const match=list.connections.find(c=>c.object_id===objectId&&c.provider==="remarked");
+ if(!match)throw fail("integration_not_configured",503);
+ const row=await repository.resolve(match.connection_id,"sync");
+ if(row.object_id!==objectId||row.tenant_id!==actor.tenantId||row.provider!=="remarked")throw fail("forbidden",403);
+ const data=await repository.history("read",match.connection_id,row.revision,period);
+ return {objectId,source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
  },
  async latestGuestSales(id){
  if(!uuid(id))throw fail("invalid_connection");
