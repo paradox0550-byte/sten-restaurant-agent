@@ -413,7 +413,7 @@ function sidebar() {
     <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная">
       <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>УПРАВЛЕНИЕ БИЗНЕСОМ</small></span>
     </a>
-    <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>`<div class="nav-group-label">${label}</div>${ids.map(id=>navItem(NAV.find(n=>n.id===id))).join("")}`).join("")}</nav>
+    <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>{const items=ids.map(id=>NAV.find(n=>n.id===id));return items.length===1?navItem({...items[0],label}):`<details class="nav-workspace" ${items.some(n=>n.path===activePath)?"open":""}><summary class="nav-link">${icon(items[0].icon)}<span>${label}</span>${icon("chevron")}</summary>${items.map(n=>navItem(n)).join("")}</details>`;}).join("")}</nav>
     <button class="profile-button" data-action="profile"><span class="avatar">D</span><span class="profile-copy"><b>Профиль</b><small>Настройки аккаунта</small></span>${icon("chevron")}</button>
   </aside>`;
 }
@@ -465,17 +465,17 @@ function dashboard() {
  const scope=f?"Источник: "+f.objectId+" · "+f.period.start+" — "+f.period.end:"Финансовый источник не загружен";
  const hour=new Date().getHours(),greeting=hour<6?"Доброй ночи":hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
  return `<main class="workspace graphite-dashboard">
- <section class="welcome-row"><div>${pageTitle(greeting,"УПРАВЛЕНЧЕСКИЙ ЦЕНТР")}<p class="page-subtitle">Показатели доступных источников за текущий сеанс</p></div></section>
+ <section class="welcome-row"><div>${pageTitle(greeting,"УПРАВЛЕНЧЕСКИЙ ЦЕНТР")}<p class="page-subtitle">Ваш бизнес · доступные данные</p></div></section>
  <p class="page-subtitle">${escapeHtml(scope)}. Данные разных объектов и периодов не объединяются.</p>
  <section class="kpi-grid" aria-label="Ключевые показатели">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Загруженный отчёт":"Нет данных",f?.currency)}${overviewKpi("Операционная прибыль",f?.operatingProfit,"chart",f?.operatingProfit==null?"Нет данных":"Загруженный отчёт",f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"database",f?.foodCost==null?"Нет данных":"Загруженный отчёт","%")}${overviewKpi("Открытые задачи",b?.open,"check",b?"Выбранная доска":"Выберите доску")}</section>
- <section><h2>Быстрые действия</h2>${quickLinks([["/tasks","plus","Задачи"],["/analytics","chart","Отчёты"],["/integrations","link","Интеграции"],["/objects","building","Объекты"]])}</section>
+ <section><h2>Что сделать сейчас</h2>${quickLinks([["/tasks","plus","Проверить задачи"],["/analytics","chart","Оценить бизнес"],["/operations","clipboard","Проверить операции"],["/alex","spark","Спросить ALEX"]])}</section>
  <section class="dashboard-grid">${alexFeature()}<article class="card"><h2>Требует внимания</h2><p>${b?.overdue==null?"Нет проверенных данных о просроченных задачах.":escapeHtml(String(b.overdue))+" · просрочено на выбранной доске"}</p><a class="outline-button" href="${appUrl("/tasks")}" data-route="/tasks">Открыть задачи ${icon("arrow")}</a></article></section>
  ${managementPanel()}
  <footer class="workspace-footer">DUMICH AI <span>Если данных нет, показатель не рассчитывается.</span></footer></main>`;
 }
 function reportsPage(){
  const o=managementOverview(),f=o.finance;
- return `<main class="workspace">${pageTitle("Отчёты и прогнозирование","АНАЛИТИКА")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
+ return `<main class="workspace">${pageTitle("Бизнес","ПОКАЗАТЕЛИ И РЕШЕНИЯ")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
  <section class="kpi-grid">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Текущий отчёт":"Нет данных",f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"chart",f?"Текущий отчёт":"Нет данных","%")}</section>
  <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","Доходы, расходы и инвестиции"],["/guests","users","Гости и лояльность","Посещения и ценность гостей"],["/tasks","check","Задачи и поручения","Доски и контроль исполнения"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
  ${businessUI.reportPanel()}${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
