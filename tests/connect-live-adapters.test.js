@@ -79,3 +79,41 @@ test("Dev webhook diagnostics distinguish group filters from rejected bindings w
  await run({...message,chat:{type:"private"}},true);
  assert.deepEqual(log,["telegram webhook accepted_or_duplicate","telegram webhook binding_rejected","telegram webhook group_filtered","telegram webhook ingest_failed"]);
 });
+
+test("iiko scopes discovery, verifies organization, handles unavailable aggregates and HTTP errors",async()=>{
+ const {createIikoAdapter}=await import("../src/integrations/iiko/cloud-adapter.js");
+ const organizationId=randomUUID(),credentials={appId:"fixture",apiKey:"fixture",clientSecret:"fixture",organizationId,currency:"RUB",taxBasis:"net"};
+ const period={start:"2025-03-01",end:"2025-03-31"};
+ const calls=[];
+ const adapter=createIikoAdapter({credentials,fetchImpl:async(url,options)=>{
+  calls.push(url);const body=JSON.parse(options.body);
+  if(url.endsWith("access_token"))return response({token:"temporary"});
+  assert.equal(options.headers.authorization,"Bearer temporary");
+  if(url.endsWith("organizations"))return response({organizations:[{id:organizationId,name:"Fixture",externalData:"private"}]});
+  if(url.includes("columns"))return response(["OpenDate.Typed","Organization.Id","DeletedWithWriteoff","OrderDeleted","DishDiscountSumInt","DishAmountInt"].map(name=>({name,canGroup:true,canFilter:true,canAggregate:true})));
+  assert.equal(body.filters[1].values[0],organizationId);
+  assert.deepEqual(body.filters.slice(2).map(x=>x.values[0]),["NOT_DELETED","NOT_DELETED"]);
+  return response({data:[{"OpenDate.Typed":"2025-03-03",DishDiscountSumInt:42,DishAmountInt:4}]});
+ }});
+ assert.deepEqual(await adapter.organizations(),[{id:organizationId,name:"Fixture"}]);
+ const r=await adapter.sales(period);
+ assert.equal(r.dishCount,4);assert.equal(r.revenue,42);assert.equal(r.cost,null);assert.equal(r.checks,null);
+ assert.equal(r.operatingProfit,null);
+ await assert.rejects(adapter.sales({...period,end:"2025-04-01"}));
+ for(const status of [401,403,429,503]){
+  const failed=createIikoAdapter({credentials,fetchImpl:async()=>new Response("private",{status})});
+  await assert.rejects(failed.sales(period),e=>e.upstreamStatus===status&&!e.message.includes("private"));
+ }
+ const denied=createIikoAdapter({credentials,fetchImpl:async url=>url.endsWith("access_token")?response({token:"temporary"}):response({organizations:[]})});
+ await assert.rejects(denied.sales(period),e=>e.code==="PERMISSION_UNVERIFIED");
+});
+test("Telegram inspection checks rights and webhook types without replacing a foreign URL",async()=>{
+ const calls=[];
+ const fetchImpl=async url=>{
+  const method=String(url).split("/").at(-1);calls.push(method);
+  return response({ok:true,result:{getMe:{id:12345,is_bot:true},getChatMember:{status:"member"},getWebhookInfo:{url:"https://other.invalid/private",allowed_updates:["message"],pending_update_count:7,last_error_message:"do-not-return"}}[method]});
+ };
+ const r=await activateTelegramWebhook({inspect:true,id,revision:3,env,runtime,fetchImpl,bind:()=>assert.fail()});
+ assert.deepEqual(calls,["getMe","getChatMember","getWebhookInfo"]);
+ assert.deepEqual(r,{probe:true,verified:false,telegram:{readable:false,route:"other",messages:true,callbacks:false,pending:7,previousError:false}});
+});

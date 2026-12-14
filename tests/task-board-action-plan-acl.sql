@@ -8,6 +8,18 @@ DO $$
 DECLARE b uuid:='00000000-0000-4000-8000-000000000035'; k uuid; result jsonb;
  p jsonb:='[{"sourceKey":"fixture:1","number":1,"zone":"Kitchen","observation":"Audit finding","response":"Reported fixed","criterion":"Check evidence","responsible":"Chef","dueDate":"2026-12-10","sourceStatus":"✅ Выполнена","externalRef":"","sourcePhoto":""}]';
 BEGIN
+ k:=gen_random_uuid();
+ PERFORM set_config('app.task_plan',jsonb_build_object('board',b,'task',k,'source','message','key','decision.'||repeat('a',64),'digest',repeat('c',64),'priority','high','criterion','Signed report','dueDate','2026-12-20')::text,true);
+ PERFORM dumich_tasks.create_task(b,k,'Check report','plan-editor');
+ IF NOT EXISTS(SELECT 1 FROM dumich_tasks.tasks WHERE task_id=k AND due_at='2026-12-20 20:59:59+00' AND audit_data->>'criterion'='Signed report') THEN RAISE EXCEPTION 'Missing decision'; END IF;
+ BEGIN PERFORM dumich_tasks.create_task(b,k,'Check report','plan-editor'); RAISE EXCEPTION 'duplicate'; EXCEPTION WHEN unique_violation THEN NULL; END;
+ PERFORM set_config('app.task_plan','',true);
+ BEGIN PERFORM dumich_tasks.move_task(b,k,'done',0); RAISE EXCEPTION 'Bypassed decision review'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM dumich_tasks.move_task(b,k,'review',0);
+ PERFORM dumich_tasks.accept_audit_task(b,k,1,'return','missing signature');
+ PERFORM dumich_tasks.move_task(b,k,'review',2);
+ PERFORM dumich_tasks.accept_audit_task(b,k,3,'accept','checked');
+ IF NOT EXISTS(SELECT 1 FROM dumich_tasks.tasks WHERE task_id=k AND jsonb_array_length(audit_data->'history')=5 AND audit_data#>>'{history,2,review,evidence}'='missing signature') THEN RAISE EXCEPTION 'Decision history missing'; END IF;
  result:=dumich_tasks.import_action_plan(b,p);
  IF result<> '{"created":1,"skipped":0}'::jsonb THEN RAISE EXCEPTION 'Import count'; END IF;
  IF dumich_tasks.import_action_plan(b,p)<> '{"created":0,"skipped":1}'::jsonb THEN RAISE EXCEPTION 'Duplicate import'; END IF;

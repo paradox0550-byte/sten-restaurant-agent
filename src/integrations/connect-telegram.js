@@ -20,7 +20,7 @@ async function bindingTx(pool,actor,args){
  await c.query("COMMIT");
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
 }
-export async function activateTelegramWebhook({pool,actor,env,id,revision,fetchImpl=globalThis.fetch,runtime=createConnectRuntime({pool,actor,env}),bind=(...args)=>bindingTx(pool,actor,args)}){
+export async function activateTelegramWebhook({inspect=false,pool,actor,env,id,revision,fetchImpl=globalThis.fetch,runtime=createConnectRuntime({pool,actor,env}),bind=(...args)=>bindingTx(pool,actor,args)}){
  if(env.DUMICH_CONNECT_TELEGRAM_ENABLED!=="true"||env.DUMICH_TELEGRAM_ENABLED!=="true")throw fail("feature_disabled",503);
  if(!Number.isSafeInteger(revision)||revision<1)throw fail("invalid_revision",400);
  const url=webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id);
@@ -36,9 +36,20 @@ export async function activateTelegramWebhook({pool,actor,env,id,revision,fetchI
   const bot=await call("getMe");
   if(bot?.is_bot!==true||!Number.isSafeInteger(bot.id)||bot.id<=0)throw fail("INVALID_RESPONSE",502);
   const member=await call("getChatMember",{chat_id:row.external_id,user_id:bot.id});
-  if(!["member","administrator","creator"].includes(member?.status)||(!bot.can_read_all_group_messages&&member.status==="member"))throw fail("PERMISSION_UNVERIFIED",403);
+  const readable=["administrator","creator"].includes(member?.status)||(member?.status==="member"&&bot.can_read_all_group_messages===true);
   const existing=await call("getWebhookInfo");
   if(typeof existing?.url!=="string")throw fail("INVALID_RESPONSE",502);
+  if(inspect){
+   const types=existing.allowed_updates;
+   const accepts=kind=>Array.isArray(types)?!types.length||types.includes(kind):null;
+   return {probe:true,verified:readable&&existing.url===url&&accepts("message")===true,telegram:{
+    readable,route:existing.url===url?"matched":existing.url?"other":"missing",
+    messages:accepts("message"),callbacks:accepts("callback_query"),
+    pending:Number.isSafeInteger(existing.pending_update_count)?existing.pending_update_count:null,
+    previousError:!!existing.last_error_date
+   }};
+  }
+  if(!readable)throw fail("PERMISSION_UNVERIFIED",403);
   if(existing.url&&existing.url!==url)throw fail("webhook_already_in_use",409);
   const secret=randomBytes(32).toString("base64url"),hash=digest(secret),botId=String(bot.id);
   await bind(id,revision,botId,hash,"reserve",null);

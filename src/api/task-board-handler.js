@@ -1,5 +1,20 @@
 import {createPostgresTaskBoardRepository} from "../core/postgres-task-board-repository.js";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function decisionPlan(p){
+ const text=(x,n)=>typeof x==="string"&&x.trim()&&x.length<=n;
+ if(!p||p.confirm!==true||!(p.objectId===null||uuid.test(p.objectId))||!text(p.criterion,500)||
+  !["normal","high","critical"].includes(p.priority)||!/^20\d{2}-\d{2}-\d{2}$/.test(p.dueDate)||
+  !Number.isFinite(Date.parse(p.dueDate))||new Date(p.dueDate).toISOString().slice(0,10)!==p.dueDate)return null;
+ const s=p.source,kind=s?.kind;
+ let source;
+ if(kind==="manual"&&uuid.test(s.id))source={kind,id:s.id.toLowerCase()};
+ else if(kind==="message"&&uuid.test(s.conversationId)&&text(s.messageId,64)&&/^[0-9a-f-]+$/i.test(s.messageId))
+  source={kind,conversationId:s.conversationId.toLowerCase(),messageId:s.messageId};
+ else if(kind==="deviation"&&[s.metric,s.scope,s.unit,s.period].every(x=>text(x,200))&&[s.actual,s.target].every(Number.isFinite))
+  source={kind,metric:s.metric.trim(),scope:s.scope.trim(),unit:s.unit.trim(),period:s.period.trim(),actual:s.actual,target:s.target};
+ else return null;
+ return {source,objectId:p.objectId,dueDate:p.dueDate,priority:p.priority,criterion:p.criterion.trim()};
+}
 export async function handleTaskBoardRequest({request,path,actor,pool,json}){
  const parts=path.split("/").slice(3);
  const repo=createPostgresTaskBoardRepository({pool,actor});
@@ -20,7 +35,13 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json}){
   return json(await repo.importActionPlan({boardId,rows}),201);
  }
  if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="audit-review"&&body.confirm===true&&["accept","return"].includes(body.decision)&&Number.isSafeInteger(body.revision)&&body.revision>=0&&typeof body.evidence==="string"&&body.evidence.trim().length>=1&&body.evidence.length<=2000)return json({task:await repo.reviewAudit({boardId,taskId,revision:body.revision,decision:body.decision,evidence:body.evidence})});
- if(parts.length===2&&kind==="tasks"&&title&&(body.assigneeId==null||typeof body.assigneeId==="string"))return json({task:await repo.createTask({boardId,title:body.title,assigneeId:body.assigneeId})},201);
+ if(parts.length===2&&kind==="tasks"&&title&&(body.assigneeId==null||typeof body.assigneeId==="string")){
+  const plan=decisionPlan(body.plan);
+  if("plan" in body&&(!plan||!body.assigneeId?.trim()))return json({error:"invalid_decision"},400);
+  const task=await repo.createTask({boardId,title:body.title,assigneeId:body.assigneeId,plan});
+  if(task.conflict)return json({error:"recommendation_already_used"},409);
+  return json({task},task.duplicate?200:201);
+ }
  if(parts.length===2&&kind==="members"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer"].includes(body.role))return json({member:await repo.addMember({boardId,actorId:body.actorId,memberRole:body.role})},201);
  if(parts.length===3&&kind==="members"&&taskId==="change"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer","remove"].includes(body.role))return json({member:await repo.changeMember({boardId,actorId:body.actorId,memberRole:body.role})});
  if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="move"&&["new","in_progress","review","done"].includes(body.status)&&Number.isSafeInteger(body.revision)&&body.revision>=0)return json({task:await repo.move({boardId,taskId,status:body.status,revision:body.revision})});

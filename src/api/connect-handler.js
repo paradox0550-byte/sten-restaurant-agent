@@ -3,7 +3,8 @@ import {readEngineStatus} from "../integrations/autonomous-sync.js";
 import {createGoogleConnect} from "../integrations/connect-google.js";
 import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
 import {randomUUID} from "node:crypto";
-import {createConnectRuntime,connectProviders} from "../integrations/connect-runtime.js";
+import {createIikoAdapter} from "../integrations/iiko/cloud-adapter.js";
+import {createConnectRuntime,connectProviders,boundedFetch,errorCode} from "../integrations/connect-runtime.js";
 export async function handleConnectRequest({request,path,pool,actor,env,json,readJson}){
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  if(env.DUMICH_CONNECT_ENABLED!=="true")return json({error:"feature_disabled"},503);
@@ -13,7 +14,24 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
   return json(await readEngineStatus({pool,actor}));
  }
  const runtime=createConnectRuntime({pool,actor,env});
- if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.list(),catalog:connectProviders});
+ if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.overview(),catalog:connectProviders});
+ if(request.method==="GET"&&path==="/v1/integrations/connections/history"){
+  const filters=Object.fromEntries(new URL(request.url).searchParams);
+  if(!/^\d{1,5}$/.test(filters.page??"0")||Number(filters.page)>10000||
+   (filters.object&&!/^[0-9a-f-]{36}$/i.test(filters.object))||
+   (filters.result&&!["success","error","cancelled"].includes(filters.result))||
+   (filters.days&&!["1","7","30","90"].includes(filters.days))||
+   Object.keys(filters).some(k=>!["object","provider","result","days","page"].includes(k)))return json({error:"invalid_filter"},400);
+  return json(await runtime.events(filters));
+ }
+ if(request.method==="POST"&&path==="/v1/integrations/connections/iiko/organizations"){
+  const {credentials}=await readJson(request,16000);
+  if(!credentials||!connectProviders.iiko.fields.every(k=>typeof credentials[k]==="string"&&credentials[k].trim()&&credentials[k].length<=4096))return json({error:"invalid_credentials"},400);
+  try{
+   const organizations=await createIikoAdapter({credentials,fetchImpl:boundedFetch(globalThis.fetch)}).organizations();
+   return json({organizations});
+  }catch(e){return json({error:"iiko_discovery_failed",diagnostic:errorCode(e)},[401,403].includes(e.upstreamStatus)?403:e.upstreamStatus===429?429:503);}
+ }
  const binding=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/telegram\/binding$/.exec(path);
  if(binding&&request.method==="POST"){
   if(env.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED!=="true")return json({error:"feature_disabled"},503);
@@ -54,6 +72,12 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  if(request.method!=="POST")return json({error:"not_found"},404);
  if(path==="/v1/integrations/connections"){
   const body=await readJson(request,24000);return json(await runtime.save(randomUUID(),body),201);
+ }
+ const inspect=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/probe$/.exec(path);
+ if(inspect){
+  const {provider,revision}=await readJson(request,4096);
+  if(provider==="telegram")return json(await activateTelegramWebhook({inspect:true,pool,actor,env,id:inspect[1],revision,runtime}));
+  return json(await runtime.probe(inspect[1],provider,revision));
  }
  const telegram=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/telegram\/activate$/.exec(path);
  if(telegram){const body=await readJson(request,4096);if(body?.confirm!==true)return json({error:"explicit_confirmation_required"},400);return json(await activateTelegramWebhook({pool,actor,env,id:telegram[1],revision:body.revision,runtime}));}

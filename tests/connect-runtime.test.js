@@ -36,7 +36,7 @@ test("schedule period uses previous local calendar day; upstream errors sanitize
 function fakePool(fn){return {connect:async()=>({query:async(sql,params)=>sql.includes("dumich_connect.manage")?{rows:[{result:await fn(params[0],params[1],JSON.parse(params[2]))}]}:{rows:[]},release(){}})};}
 test("save uses original vault envelope and never sends plaintext to DB",async()=>{
  let saved;const env={DUMICH_CONNECT_ACTIVE_VERSION:"v1",DUMICH_CONNECT_KEYS_JSON:JSON.stringify({v1:randomBytes(32).toString("hex")})};
- const runtime=createConnectRuntime({pool:fakePool((op,k,b)=>{saved=b;return {ok:true};}),actor,env});
+ const runtime=createConnectRuntime({pool:fakePool((op,k,b)=>{saved=b;return {ok:true};}),actor,env,adapters:{organizations:async()=>[{id:externalId}]}});
  await runtime.save(id,config);
  assert.equal(saved.envelope.keyVersion,"v1");assert.ok(saved.envelope.tag);assert.equal(saved.credentials,undefined);
  assert.ok(!JSON.stringify(saved).includes("fixture-secret"));

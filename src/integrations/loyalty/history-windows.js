@@ -22,7 +22,7 @@ export function calendarHistoryStart(closedThrough,previousYears=2){
 
 // Prioritize the live rolling period. Older coverage is read in at most
 // 365-day chunks, with one bounded provider request window per scheduler claim.
-export async function planScheduledHistory({closedThrough,historyDays,coverage,backfillFrom}){
+export async function planScheduledHistory({closedThrough,historyDays,coverage,backfillFrom,priorityFrom}){
  if(!valid(closedThrough)||!Number.isInteger(historyDays)||historyDays<1||historyDays>365)throw Error("invalid_history_window");
  const first=shift(closedThrough,1-historyDays);
  if(backfillFrom!==undefined&&(!valid(backfillFrom)||backfillFrom<"2024-01-01"||backfillFrom>closedThrough))throw Error("invalid_backfill_start");
@@ -35,8 +35,10 @@ export async function planScheduledHistory({closedThrough,historyDays,coverage,b
  const recent=await find(first,closedThrough);
  if(recent)return recent;
  if(backfillFrom){
-  for(let start=backfillFrom;start<first;){
-   const end=shift(start,364)<first?shift(start,364):shift(first,-1);
+  // Optional onboarding hint changes traversal order only. Always resume earlier gaps.
+  const pivot=valid(priorityFrom)&&priorityFrom>backfillFrom&&priorityFrom<first?priorityFrom:backfillFrom;
+  for(const [lo,hi] of [[pivot,first],[backfillFrom,pivot]])for(let start=lo;start<hi;){
+   const end=shift(start,364)<hi?shift(start,364):shift(hi,-1);
    const missing=await find(start,end);
    if(missing)return missing;
    start=shift(end,1);

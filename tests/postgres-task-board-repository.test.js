@@ -19,3 +19,22 @@ test("Action Plan import and acceptance use scoped database functions",async()=>
  assert.equal(calls.filter(c=>c.sql==="COMMIT").length,2);
  assert.ok(calls.some(c=>c.sql.includes("import_action_plan")&&c.args[1]==='[{"number":1}]'));
 });
+test("decision references require own assistant message and are deduplicated across sessions",async()=>{
+ let stored,plan,allowed=true,writes=0;
+ const pool={connect:async()=>({release(){},async query(q,args){
+  if(q.includes("dumich_conversation_messages")){
+   assert.deepEqual(args,["t","a","dialog","1"]);return {rowCount:allowed?1:0};
+  }
+  if(q.startsWith("SELECT 1"))return {rowCount:1};
+  if(q.includes("source_key=$3"))return {rows:stored?[stored]:[]};
+  if(q.includes("app.task_plan"))plan=JSON.parse(args[0]);
+  if(q.includes("create_task")){writes++;stored={id:args[1],digest:plan.digest,status:"new"};}
+  return {rows:[]};
+ }})};
+ const createOne=title=>create({pool,actor:{id:"a",tenantId:"t",role:"owner"}}).createTask({title,boardId:"board",assigneeId:"chef",plan:{source:{kind:"message",conversationId:"dialog",messageId:"1"},priority:"normal",criterion:"signed",dueDate:"2026-12-15",objectId:null}});
+ const first=await createOne("Report");
+ assert.equal(first.id,(await createOne("Report")).id);
+ assert.equal((await createOne("Different")).conflict,true);
+ allowed=false;await assert.rejects(createOne("Report"));
+ assert.equal(writes,1);
+});

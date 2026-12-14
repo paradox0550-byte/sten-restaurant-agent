@@ -161,8 +161,55 @@ test("Action Plan board shows source status separately from acceptance",async({p
  await expect(page.locator(".task-board__card")).toContainText("не принято");
  await page.getByRole("button",{name:"Список",exact:true}).click();
  await expect(page.locator(".task-board--list")).toBeVisible();
+ expect(await page.locator(".task-board--list").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
  await page.locator(".task-board__card summary").click();
  await expect(page.locator(".task-board__card")).toContainText("Критерий закрытия");
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ expect(errors).toEqual([]);
+});
+
+for(const width of [375,430,768,1440])test("One scoped connection center at "+width,async({page,context})=>{
+ await page.setViewportSize({width,height:900});
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",route=>new URL(route.request().url()).origin==="http://127.0.0.1:4173"?route.continue():route.abort());
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,body:await response.text()+`
+ if(LOCAL_FIXTURE){
+ const objects=[{id:"first",companyId:"one",name:"Тест Север"},{id:"second",companyId:"two",name:"Тест Юг"}];
+ const base={provider:"remarked",configured:true,enabled:true,state:"verified",revision:1,object_id:"first",connection_id:"synthetic-private-id",label:"Тест",schedule:{enabled:true,interval_minutes:300,next_at:new Date(Date.now()+3600000).toISOString()},facts:{syncAt:new Date().toISOString(),coverage:{recent:30,archive:90,expected:90},lastEvent:{outcome:"success"}}};
+ connectState={epoch:sessionEpoch,registry:{objects,companies:[{id:"one",name:"Группа А"},{id:"two",name:"Группа Б"}]},data:{
+ objects,catalog:{remarked:{fields:["purchasesToken"]},telegram:{fields:["token"]},iiko:{fields:["appId","clientSecret","apiKey"]},premium_bonus:{fields:[]}},
+ connections:[base,{...base,connection_id:"two",object_id:"second",facts:{}},{...base,connection_id:"three",provider:"telegram",enabled:false,facts:{}},{...base,connection_id:"four",provider:"telegram",object_id:"second",state:"unverified",enabled:false,facts:{}},{...base,connection_id:"foreign",object_id:"outside",label:"Чужой объект"}],
+ events:[{connection_id:base.connection_id,action:"sync",outcome:"error",occurred_at:"2020-01-01"}]}};
+ hubState={epoch:sessionEpoch,providers:[{id:"remarked",requested:true},{id:"r_keeper",requested:false}]};
+ render();
+ }`});
+ });
+ await page.goto("http://127.0.0.1:4173/integrations?fixture=1");
+ const center=page.locator(".connection-center");
+ await expect(center.locator("[data-connection-row]")).toHaveCount(4);
+ for(const label of ["Работает","Приостановлено","Ключ сохранён · требуется проверка","Доступ подтверждён · данных ещё нет"])await expect(center.getByText(label,{exact:true})).toHaveCount(1);
+ await expect(center).not.toContainText(/Чужой объект|авторизация: не проверена|synthetic-private-id/i);
+ await expect(center.locator("form")).toHaveCount(0);
+ await center.locator("[data-center-field=company]").selectOption("one");
+ await expect(center.locator("[data-connection-row]")).toHaveCount(2);
+ await center.locator("[data-center-field=object]").selectOption("first");
+ await center.locator("[data-center-tab=add]").click();
+ await expect(center.locator("[data-center-create=remarked]")).toHaveCount(0);
+ await expect(center).toContainText("Недоступно");
+ await center.locator("[data-center-create=iiko]").click();
+ await expect(center.locator("form[data-connect-save=iiko]")).toHaveCount(1);
+ await expect(center.locator("[data-iiko-discover]")).toBeVisible();
+ expect(await center.evaluate(x=>x.scrollWidth<=x.clientWidth+1)).toBeTruthy();
+ if(width<500){
+  await page.locator('[data-action="more"]').click();
+  await expect(page.locator("#more-drawer .nav-group-label")).toHaveCount(4);
+  await expect(page.locator("#more-drawer")).not.toContainText("Маркетинг");
+  await page.locator('#more-drawer [data-route="/objects"]').click();
+  await expect(page.locator("#more-drawer")).toBeHidden();
+  await page.goBack();await expect(center).toBeVisible();
+  await page.goForward();await expect(page.locator("#more-drawer")).toBeHidden();
+ }
  expect(errors).toEqual([]);
 });

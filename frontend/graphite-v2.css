@@ -167,3 +167,35 @@ body:has(.main-column){display:flex;flex-direction:column}
 
 /* Period comparison · existing Graphite tokens */
 .period-comparison{min-width:0}.period-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1}.period-pair fieldset{display:grid;gap:8px;min-width:0;margin:0;padding:12px;border:1px solid var(--dg-border);border-radius:12px}.period-pair legend{font-weight:600;padding:0 6px}.period-pair input{min-width:0;width:100%}.period-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:12px 0}.period-metric{min-width:0;padding:16px}.period-metric h3{margin:0 0 12px}.period-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.period-values>div{display:grid;gap:6px;min-width:0}.period-values small{color:var(--dg-text-secondary)}.period-values b{font:700 19px/1.3 var(--dg-font-heading);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.period-metric p{margin:12px 0 0}.alex-decision-actions{display:grid;gap:12px;min-width:0;margin-block:16px;padding:16px;border:1px solid var(--dg-border);border-radius:12px;background:var(--dg-bg)}.alex-decision-actions h3,.alex-decision-actions p{margin:0;overflow-wrap:anywhere}.alex-decision-actions .memory-form{margin:0;min-width:0}.alex-decision-actions>.outline-button{justify-self:start;max-width:100%;white-space:normal}@media(max-width:767px){.period-pair{grid-template-columns:minmax(0,1fr)}.period-metrics{grid-template-columns:minmax(0,1fr)}.alex-decision-actions{padding:12px}.alex-decision-actions>.outline-button{width:100%;justify-self:stretch}}
+/* Release 1.1 • connection list, compact drawer and status lanes */
+body{font-family:Manrope,Inter,system-ui,sans-serif}
+.connection-center,.connection-row,.connection-row>*{min-width:0;overflow-wrap:anywhere}
+.center-tabs,.center-filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.center-tabs button,.center-filters select,.center-filters button,.connection-row button{border:1px solid var(--dg-border-strong);color:var(--dg-text);background:var(--dg-surface-1);border-radius:11px;padding:9px 13px;min-height:44px}
+.center-tabs button[aria-pressed=true],.connection-row button:hover,.center-tabs button:hover{border-color:var(--dg-green);color:var(--dg-green);background:var(--dg-green-soft)}
+.connection-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:12px;align-items:center;padding:16px 18px;border:1px solid var(--dg-border);border-radius:14px;background:var(--dg-surface-1);margin:9px 0}
+.connection-row h3{margin:0 0 3px;font-size:17px}
+.connection-row small{display:block;color:var(--dg-text-secondary);margin-top:4px}
+.connection-row button{justify-self:end}
+.connection-row button:last-child{grid-column:3}
+.state-dot:before{display:inline-block;content:"";width:8px;height:8px;background:currentColor;border-radius:50%;margin-right:7px;box-shadow:0 0 9px currentColor}
+.state-dot.good{color:#55dfaa}.state-dot.bad{color:#ff858a}.state-dot.warn{color:#efbd69}.state-dot.muted{color:#adb8bf}
+.task-board.task-board--list{display:grid;grid-template-columns:minmax(0,1fr);overflow:visible;scroll-snap-type:none}
+.task-board.task-board--list .task-board__lane{min-width:0;width:100%;display:grid;grid-template-columns:minmax(0,1fr)}
+.task-board:not(.task-board--list){overflow-x:auto;max-width:100%}
+.task-board__card[data-state]{--tone:#53caff;border:1px solid color-mix(in srgb,var(--tone) 55%,#26323a);border-inline-start:3px solid var(--tone);box-shadow:0 0 13px color-mix(in srgb,var(--tone) 9%,transparent)}
+.task-board__card[data-state=in_progress]{--tone:#efbd69}
+.task-board__card[data-state=review]{--tone:#b796ff}
+.task-board__card[data-state=done]{--tone:#55dfaa}
+.task-board__card[data-state=late]{--tone:#ff747a}
+.task-board__card summary,.more-drawer .nav-link{padding-block:8px}
+.more-drawer .nav-group-label{margin:8px 0 2px;color:var(--dg-green);font-size:11px;letter-spacing:.07em;text-transform:uppercase}
+@media(max-width:680px){
+ .connection-row{grid-template-columns:minmax(0,1fr) auto;gap:7px;padding:12px}
+ .connection-row div:nth-child(2){grid-column:1/-1;grid-row:2}
+ .connection-row button:last-child{grid-column:2;grid-row:1}
+ .connection-row>span{grid-column:1/-1}
+ .center-tabs button,.center-filters select{flex:1 1 43%;padding:7px;font-size:13px}
+ .center-filters button{flex:1 0 auto}
+ .task-toolbar,.task-toolbar label,.task-board__card form{max-width:100%;min-width:0;flex-wrap:wrap}
+}

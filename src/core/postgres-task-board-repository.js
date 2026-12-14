@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+const digest=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 // Internal repository candidate. Mount only behind verified server authentication.
 export function createPostgresTaskBoardRepository({pool,actor}){
  if(typeof pool?.connect!=="function" || !actor?.id || !actor.tenantId || !["owner","admin","manager","analyst","viewer"].includes(actor.role)) throw Error("Требуется доверенный контекст");
@@ -21,8 +22,28 @@ export function createPostgresTaskBoardRepository({pool,actor}){
    const boardId=randomUUID();
    await c.query("SELECT dumich_tasks.create_board($1::uuid,$2)",[boardId,title]);return {id:boardId,title};
   });},
-  createTask:({boardId,title,assigneeId=null})=>{writable();title=titleOf(title);return transaction(async c=>{
+  createTask:({boardId,title,assigneeId=null,plan})=>{writable();title=titleOf(title);return transaction(async c=>{
    const taskId=randomUUID();
+   if(plan){
+    const {source,dueDate,criterion,priority}=plan;
+    const board=await c.query(`SELECT 1 FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id)
+     WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3 AND m.role IN ('owner','editor')
+     AND b.object_id IS NOT DISTINCT FROM $4::uuid AND EXISTS(SELECT 1 FROM dumich_tasks.members
+       WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$5)`,[tenantId,boardId,id,plan.objectId,assigneeId]);
+    if(board.rowCount!==1)throw Error("Доступ запрещён");
+    if(source.kind==="message"){
+     const found=await c.query(`SELECT 1 FROM public.dumich_conversation_messages
+      WHERE tenant_id=$1 AND actor_id=$2 AND role='assistant' AND conversation_id=$3 AND id::text=$4`,
+      [tenantId,id,source.conversationId,source.messageId]);
+     if(found.rowCount!==1)throw Error("Доступ запрещён");
+    }
+    const key="decision."+digest([tenantId,id,boardId.toLowerCase(),source]);
+    const fingerprint=digest([title,assigneeId,dueDate,criterion,priority,plan.objectId]);
+    await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[key]);
+    const previous=(await c.query("SELECT task_id AS id,title,status,audit_data->>'digest' AS digest FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 AND source_key=$3",[tenantId,boardId,key])).rows[0];
+    if(previous)return {id:previous.id,status:previous.status,duplicate:true,conflict:previous.digest!==fingerprint};
+    await c.query("SELECT set_config('app.task_plan',$1,true)",[JSON.stringify({task:taskId,board:boardId.toLowerCase(),key,digest:fingerprint,source:source.kind,dueDate,criterion,priority})]);
+   }
    await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[boardId,taskId,title,assigneeId]);return {id:taskId,title,status:"new"};
   });},
   addMember:({boardId,actorId,memberRole})=>{writable();if(typeof actorId!=="string"||!actorId.trim()||!["editor","viewer"].includes(memberRole))throw Error("Некорректный участник");return transaction(async c=>{

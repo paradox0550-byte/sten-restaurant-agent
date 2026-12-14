@@ -126,6 +126,12 @@ const NAV_GROUPS=[
  ["Задачи",["tasks"]],
  ["Управление",["objects","knowledge","integrations","settings"]]
 ];
+const MORE_GROUPS=[
+ ["Организация",[["objects","Компании и рестораны"],["settings","Сотрудники и доступ","access"]]],
+ ["Операции",[["operations","Операционный контроль"],["audits","Аудиты"],["people","Персонал"],["communications","Рабочие коммуникации"]]],
+ ["Ресурсы",[["knowledge","Документы"],["integrations","Интеграции"]]],
+ ["Настройки",[["settings","Профиль"],["settings","Безопасность","security"],["integrations","Уведомления","notify"],["integrations","Расширенная диагностика","advanced"]]]
+];
 const MOBILE_LABELS={home:"Главная",alex:"ALEX",tasks:"Задачи",analytics:"Бизнес"};
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
@@ -181,7 +187,7 @@ function clearPrivateState() {
  googleCallback=null;googleOAuthMessage="";
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""};
  unifiedResult=null;
- decisionDraft=null;
+ decisionDraft=null;boardZone="";boardFilters={};boardImport=null;nativeBoards={epoch:-1,boards:[],detail:null,error:"",busy:false};
  periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
  alexTaskStates.clear(); alexSelectedMessage=null;
  alexAnalysisSelection={source:"",focus:"diagnosis"};
@@ -531,7 +537,7 @@ function reportsPage(){
  const o=managementOverview(),f=o.finance;
  return `<main class="workspace">${pageTitle("Бизнес","ПОКАЗАТЕЛИ И РЕШЕНИЯ")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
  <section class="kpi-grid">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Текущий отчёт":"Нет данных",f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"chart",f?"Текущий отчёт":"Нет данных","%")}</section>
- <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","Доходы, расходы и инвестиции"],["/guests","users","Гости и лояльность","Посещения и ценность гостей"],["/tasks","check","Задачи и поручения","Доски и контроль исполнения"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
+ <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","Доходы, расходы и инвестиции"],["/guests","users","Гости и лояльность","Посещения и ценность гостей"],["/marketing","chart","Маркетинг","Кампании и результаты"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
  ${periodComparisonPanel()}${businessUI.reportPanel()}${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
 }
 function memoryPage() {
@@ -569,6 +575,13 @@ function alexTaskStateFor(source){
  }
  return alexTaskStates.get(source.key);
 }
+const decisionPriorities={normal:"Обычный",high:"Высокий",critical:"Критический"};
+function decisionFields(values={}){
+ return `<label>Срок исполнения по Москве<input type="date" name="due" required value="${escapeHtml(values.due||"")}"></label><label>Критерий закрытия<input name="criterion" maxlength="500" required value="${escapeHtml(values.criterion??"Представить результат и подтверждение руководителю")}"></label><label>Приоритет<select name="priority">${Object.entries(decisionPriorities).map(([v,l])=>`<option value="${v}" ${v===values.priority?"selected":""}>${l}</option>`).join("")}</select></label>`;
+}
+function decisionPlan(values,objectId,source){
+ return {confirm:true,objectId:objectId||null,criterion:values.criterion,priority:values.priority,dueDate:values.due,source};
+}
 function alexDecisionTask(){
  const source=alexTaskSource();if(!source)return "";
  const state=alexTaskStateFor(source),s=nativeBoards.epoch===sessionEpoch?nativeBoards:{boards:[],detail:null,busy:false,error:""};
@@ -576,8 +589,8 @@ function alexDecisionTask(){
  const r=state.review,locked=["sending","created","uncertain"].includes(state.phase),disabled=LOCAL_FIXTURE||s.busy||locked;
  const fmt=v=>escapeHtml(v||"");
  const sourceBlock=source.kind==="message"?`<details data-persist-panel="alex-task-source"><summary>Исходная рекомендация ALEX</summary><p class="alex-source-text">${fmt(source.text)}</p></details><button type="button" class="outline-button" data-alex-clear-source ${state.phase==="sending"?"disabled":""}>Выбрать другую рекомендацию</button>`:`<p>${fmt(source.text)}</p><button type="button" class="outline-button" data-decision-alex>Подготовить решение с ALEX</button>`;
- const review=r?`<div class="alex-task-review"><h4>Проверьте поручение перед созданием</h4><dl><dt>Поручение</dt><dd>${fmt(r.title)}</dd><dt>Доска</dt><dd>${fmt(r.boardTitle)}</dd><dt>Объект</dt><dd>${fmt(r.objectId||"Не привязан")}</dd><dt>Ответственный</dt><dd>${fmt(r.assigneeId)}</dd><dt>Срок</dt><dd>${fmt(r.due)}</dd></dl>${state.phase==="review"?`<form class="memory-form" data-alex-task-confirm><label><input type="checkbox" name="confirm" required> Подтверждаю точное поручение, доску, объект, ответственного и срок</label><button ${LOCAL_FIXTURE?"disabled":""}>Подтвердить и создать задачу</button><button type="button" class="outline-button" data-alex-task-edit>Редактировать</button></form>`:""}</div>`:"";
- const draft=state.phase==="draft"?`<button type="button" class="outline-button" data-native-board="list" ${disabled?"disabled":""}>Загрузить рабочие доски</button><p role="status">${fmt(s.error)}</p><div class="alex-board-choices">${s.boards.map(x=>`<button type="button" class="outline-button" data-native-board="detail" data-board-id="${fmt(x.id)}" ${disabled?"disabled":""}>${fmt(x.title)}</button>`).join("")}</div>${canEdit?`<form class="memory-form" data-alex-task><p>Доска: ${fmt(b.title)} · объект: ${fmt(b.objectId||"не привязан")}</p><label>Поручение<input name="action" required maxlength="177" value="${fmt(state.draft.action)}" placeholder="Укажите конкретное действие"></label><label>Ответственный<select name="assigneeId" required><option value="">Выберите участника</option>${b.members.map(m=>`<option value="${fmt(m.actorId)}" ${state.draft.assigneeId===m.actorId?"selected":""}>${fmt(m.actorId)}</option>`).join("")}</select></label><label>Срок исполнения<input type="date" name="due" required value="${fmt(state.draft.due)}"></label><p>Срок записывается в название поручения; автоматический контроль срока пока не поддерживается.</p><button ${s.busy||locked?"disabled":""}>Проверить поручение</button></form>`:"<p>Выберите доску с правом редактирования.</p>"}`:"";
+ const review=r?`<div class="alex-task-review"><h4>Проверьте поручение перед созданием</h4><dl><dt>Поручение</dt><dd>${fmt(r.title)} · срок ${fmt(r.due)}</dd><dt>Критерий</dt><dd>${fmt(r.plan.criterion)}</dd><dt>Приоритет</dt><dd>${fmt(decisionPriorities[r.plan.priority])}</dd><dt>Доска</dt><dd>${fmt(r.boardTitle)}</dd><dt>Объект</dt><dd>${fmt(r.objectId||"Не привязан")}</dd><dt>Ответственный</dt><dd>${fmt(r.assigneeId)}</dd><dt>Срок</dt><dd>${fmt(r.due)}</dd></dl>${state.phase==="review"?`<form class="memory-form" data-alex-task-confirm><label><input type="checkbox" name="confirm" required> Подтверждаю точное поручение, доску, объект, ответственного и срок</label><button ${LOCAL_FIXTURE?"disabled":""}>Подтвердить и создать задачу</button><button type="button" class="outline-button" data-alex-task-edit>Редактировать</button></form>`:""}</div>`:"";
+ const draft=state.phase==="draft"?`<button type="button" class="outline-button" data-native-board="list" ${disabled?"disabled":""}>Загрузить рабочие доски</button><p role="status">${fmt(s.error)}</p><div class="alex-board-choices">${s.boards.map(x=>`<button type="button" class="outline-button" data-native-board="detail" data-board-id="${fmt(x.id)}" ${disabled?"disabled":""}>${fmt(x.title)}</button>`).join("")}</div>${canEdit?`<form class="memory-form" data-alex-task><p>Доска: ${fmt(b.title)} · объект: ${fmt(b.objectId||"не привязан")}</p><label>Поручение<input name="action" required maxlength="177" value="${fmt(state.draft.action)}" placeholder="Укажите конкретное действие"></label><label>Ответственный<select name="assigneeId" required><option value="">Выберите участника</option>${b.members.map(m=>`<option value="${fmt(m.actorId)}" ${state.draft.assigneeId===m.actorId?"selected":""}>${fmt(m.actorId)}</option>`).join("")}</select></label>${decisionFields(state.draft)}<button ${s.busy||locked?"disabled":""}>Проверить поручение</button></form>`:"<p>Выберите доску с правом редактирования.</p>"}`:"";
  return `<section class="alex-decision-actions" data-alex-task-workflow><div class="section-head"><div><span class="eyebrow">03 · ИСПОЛНЕНИЕ</span><h3>Поручение из рекомендации</h3></div><span class="status-tag">${({draft:"Черновик",review:"На подтверждении",sending:"Создание",created:"Создано",uncertain:"Проверьте доску"})[state.phase]}</span></div><p>${fmt(source.caption)}</p>${sourceBlock}${draft}${review}<p role="status">${fmt(state.status)}</p>${state.taskId?`<p>Номер задачи: ${fmt(state.taskId)}</p>`:""}<a class="outline-button" data-route="/tasks" href="${appUrl("/tasks")}">Открыть задачи</a></section>`;
 }
 document.addEventListener("click",e=>{
@@ -602,7 +615,8 @@ document.addEventListener("submit",async e=>{
  if(prepare){
   const b=nativeBoards.epoch===epoch?nativeBoards.detail:null,v=Object.fromEntries(new FormData(form)),action=String(v.action||"").trim(),due=String(v.due||"");
   if(state.phase!=="draft"||!b||!["owner","editor"].includes(b.role)||!action||action.length>177||!compareDate(due)||!b.members.some(m=>m.actorId===v.assigneeId))return;
-  state.draft={action,assigneeId:v.assigneeId,due};state.review=Object.freeze({boardId:b.id,boardTitle:b.title,objectId:b.objectId||null,assigneeId:v.assigneeId,due,title:action+" · срок "+due});state.phase="review";state.status="";render();return;
+  const ref=source.kind==="message"?{kind:"message",...alexSelectedMessage}:{kind:"deviation",...decisionDraft};
+  state.draft={...v,action,due};state.review=Object.freeze({boardId:b.id,boardTitle:b.title,objectId:b.objectId||null,assigneeId:v.assigneeId,due,title:action,plan:decisionPlan(v,b.objectId,ref)});state.phase="review";state.status="";render();return;
  }
  if(state.phase!=="review"||!state.review||!new FormData(form).has("confirm"))return;
  const r=state.review;
@@ -616,9 +630,9 @@ document.addEventListener("submit",async e=>{
    state.phase="draft";state.review=null;state.status="Доска или участники изменились. Обновите список и подтвердите поручение заново.";return;
   }
   sent=true;
-  const result=await apiRequest(path+"/tasks",{method:"POST",body:JSON.stringify({title:r.title,assigneeId:r.assigneeId})});
+  const result=await apiRequest(path+"/tasks",{method:"POST",body:JSON.stringify({title:r.title,assigneeId:r.assigneeId,plan:r.plan})});
   if(epoch!==sessionEpoch)return;
-  if(result?.task?.id){state.phase="created";state.taskId=String(result.task.id);state.status="Задача создана на выбранной доске.";}
+  if(result?.task?.id){state.phase="created";state.taskId=String(result.task.id);state.status=result.task.duplicate?"Задача уже была создана.":"Задача создана на выбранной доске.";}
   else{state.phase="uncertain";state.status="Создание не подтверждено. Проверьте доску перед повтором.";}
  }catch{if(epoch===sessionEpoch){state.phase=sent?"uncertain":"review";state.status=sent?"Создание не подтверждено. Повтор заблокирован в текущем сеансе; проверьте доску.":"Не удалось проверить доску. Задача не отправлена.";}
  }finally{if(epoch===sessionEpoch&&activePath==="/alex")render();}
@@ -669,8 +683,8 @@ function alexPage() {
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX", "РАБОЧЕЕ ПРОСТРАНСТВО")}
   <p class="welcome-subtitle">Анализ · решения · действия</p>
-  ${alexAnalysisPanel()}
-  <section class="card memory-card"><span class="eyebrow">02 · РЕШЕНИЯ</span><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl>`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}${alexTaskSource()?alexDecisionTask():"<p>Выберите ответ ALEX в диалоге, чтобы подготовить поручение.</p>"}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section><section class="alex-layout">
+
+  <section class="card memory-card"><span class="eyebrow">02 · РЕШЕНИЯ</span><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl>`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}${alexTaskSource()?alexDecisionTask():"<p>Выберите ответ ALEX в диалоге, чтобы подготовить поручение.</p>"}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section>${alexAnalysisPanel()}<section class="alex-layout">
     <aside class="card conversation-sidebar"><div class="section-head"><h2>Диалоги</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
       <div class="conversation-list">${history}</div><a class="nav-link" data-route="/knowledge" href="${appUrl("/knowledge")}">${icon("book")}<span>Документы</span></a></aside>
@@ -789,19 +803,23 @@ async function boardAction(action,body={}){
  const post=(path,data)=>{if(epoch!==sessionEpoch)throw Error("Сессия изменена");return apiRequest(path,{method:"POST",body:JSON.stringify(data)});};
  if(action==="create")id=(await post(root,{title:body.title})).board.id;
  if(action==="audit-review")await post(root+"/"+encodeURIComponent(id)+"/tasks/"+encodeURIComponent(body.taskId)+"/audit-review",{revision:Number(body.revision),decision:body.decision,evidence:body.evidence,confirm:body.confirm==="on"});
- if(action==="task")await post(root+"/"+encodeURIComponent(id)+"/tasks",{title:body.title,assigneeId:body.assigneeId||null});
+ if(action==="task"&&body.confirmed==="on")await post(root+"/"+encodeURIComponent(id)+"/tasks",{title:body.title,assigneeId:body.assigneeId,plan:decisionPlan(body,nativeBoards.detail.objectId,{kind:"manual",id:body.requestId})});
  if(action==="move")await apiRequest(root+"/"+encodeURIComponent(id)+"/tasks/"+encodeURIComponent(body.taskId)+"/move",{method:"POST",body:JSON.stringify({status:body.status,revision:Number(body.revision)})});
  const base=root+"/"+encodeURIComponent(id);
  if(action==="member")await post(base+"/members",{actorId:body.actorId,role:body.role});
  if(action==="member-change")await post(base+"/members/change",{actorId:body.actorId,role:body.role});
  if(action==="assign")await post(base+"/tasks/"+encodeURIComponent(body.taskId)+"/assign",{assigneeId:body.assigneeId||null,revision:Number(body.revision)});
- if(action==="link")await post(base+"/link",{objectId:body.objectId||null});
+ if(action==="link"&&(body.objectId||confirm("Снять привязку доски к ресторану?")))await post(base+"/link",{objectId:body.objectId||null});
  if(epoch!==sessionEpoch)return;
- const list=await apiRequest(root);
+ const [list,registry]=await Promise.all([apiRequest(root),apiRequest("/v1/organization").catch(()=>null)]);
+ if(!Array.isArray(list?.boards))throw Error("Не удалось загрузить список досок.");
+ if(id&&!list.boards.some(b=>b.id===id))id=null;
+ if(!id&&list.boards.length===1)id=list.boards[0].id;
+ if(id!==nativeBoards.detail?.id){boardZone="";boardFilters.person=boardFilters.due="";}
  if(epoch!==sessionEpoch)return;
  const detail=id?await apiRequest(root+"/"+encodeURIComponent(id)):null;
- if(epoch===sessionEpoch)Object.assign(nativeBoards,{boards:list.boards,detail:detail?.board||null});
- }catch(e){if(epoch===sessionEpoch)nativeBoards.error=e.message;}finally{if(epoch===sessionEpoch){nativeBoards.busy=false;if(activePath==="/tasks"||activePath==="/alex")render();}}
+ if(epoch===sessionEpoch)Object.assign(nativeBoards,{boards:list.boards,registry,detail:detail?.board||null});
+ }catch(e){if(epoch===sessionEpoch){nativeBoards.error=e.message;nativeBoards.detail=null;}}finally{if(epoch===sessionEpoch){nativeBoards.busy=false;if(activePath==="/tasks"||activePath==="/alex")render();}}
 }
 let orgRegistry={epoch:-1,busy:false,data:null,error:""};
 const objectKinds={restaurant:"Ресторан",cafe:"Кафе",bar:"Бар",hotel:"Отель",resort:"Курорт",sanatorium:"Санаторий",foodservice:"Общественное питание",other:"Другой объект"};
@@ -834,7 +852,7 @@ function objectsPage(){
 document.addEventListener("click",e=>{if(e.target.closest("[data-org-refresh]"))void loadOrganization();});
 document.addEventListener("submit",e=>{const cf=e.target.closest("[data-company-form]");if(cf){e.preventDefault();void loadOrganization({entity:"company",name:new FormData(cf).get("name")},cf.dataset.id||null);return;}const f=e.target.closest("[data-object-form]");if(!f)return;e.preventDefault();const d=new FormData(f);void loadOrganization({name:d.get("name"),kind:d.get("kind"),timezone:d.get("timezone"),active:d.has("active"),companyId:d.get("companyId")||null},f.dataset.id||null);});
 
-let boardView="board",boardZone="",boardImport=null;
+let boardView="board",boardZone="",boardImport=null,boardFilters={};
 const boardStatusLabels={new:"Не начата",in_progress:"В работе",review:"На проверке",done:"Принято"};
 const boardDateFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"});
 const boardISO=d=>{const p=Object.fromEntries(boardDateFormat.formatToParts(d).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
@@ -847,16 +865,25 @@ function boardImportPanel(d,disabled){
 }
 function boardTaskCard(t,d,canEdit,memberOptions,statuses){
  const a=t.auditData,esc=v=>escapeHtml(String(v??"")),day=taskDay(t),late=taskOverdue(t),locked=!!a&&t.status==="done";
- const fields=a?[["Замечание",a.observation],["Ответ / фактическое состояние",a.response],["Критерий закрытия",a.criterion],["Ответственный по источнику",a.responsible],["Исходный статус",a.sourceStatus],["Битрикс24",a.externalRef],["Фото после",a.sourcePhoto]]:[];
- return `<article class="task-board__card" draggable="${!!canEdit&&!locked}" data-drag-task="${esc(t.id)}" data-revision="${esc(t.revision)}"><div class="task-card-meta"><small>${a?"№"+esc(a.number)+" · "+esc(a.zone):"Поручение"}</small>${late?'<span class="task-late">Просрочено</span>':""}</div><h4>${esc(t.title)}</h4><small>${esc(t.assigneeId||a?.responsible||"Не назначен")}${!t.assigneeId&&a?.responsible?" · роль из источника":""}</small><p class="${late?"task-late":""}">${day?"Срок: "+esc(day):"Срок не задан"}</p>${a?.sourceStatus==="✅ Выполнена"&&t.status!=="done"?'<small>Выполнено по отчёту · не принято</small>':""}<details data-persist-panel="task-${esc(t.id)}"><summary>Карточка задачи</summary>${fields.map(([k,v])=>`<div class="task-detail-field"><small>${k}</small><p>${esc(v||"Не указано")}</p></div>`).join("")}${a?.acceptance?`<p>Последняя приёмка: ${esc(a.acceptance.decision==="accept"?"Принято":"Возвращено")} · ${esc(a.acceptance.evidence)}</p>`:""}${canEdit&&!locked?`<form data-native-form="assign"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Исполнитель<select name="assigneeId">${memberOptions(t.assigneeId)}</select></label><button>Назначить</button></form><form data-native-form="move"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Статус<select name="status">${statuses.filter(([v])=>!a||v!=="done").map(([v,l])=>`<option value="${v}" ${v===t.status?"selected":""}>${l}</option>`).join("")}</select></label><button>Переместить</button></form>${a&&t.status==="review"&&d.role==="owner"?`<form data-native-form="audit-review"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Решение<select name="decision"><option value="accept">Принять результат</option><option value="return">Вернуть в работу</option></select></label><label>Результат проверки / ссылка на подтверждение<textarea name="evidence" required maxlength="2000"></textarea></label><label><input type="checkbox" name="confirm" required> Подтверждаю решение по критерию закрытия</label><button>Подтвердить решение</button></form>`:""}`:""}</details></article>`;
+ const fields=a?.sourceRef?[["Критерий закрытия",a.criterion],["Приоритет",decisionPriorities[a.priority]],["История",a.history?.map(h=>new Date(h.at).toLocaleString("ru-RU")+" · "+(statuses.find(([key])=>key===h.status)?.[1]||h.status)+(h.review?" · "+h.review.evidence:"")).join(" / ")]]:a?[["Замечание",a.observation],["Ответ / фактическое состояние",a.response],["Критерий закрытия",a.criterion],["Ответственный по источнику",a.responsible],["Исходный статус",a.sourceStatus],["Битрикс24",a.externalRef],["Фото после",a.sourcePhoto]]:[];
+ return `<article class="task-board__card" draggable="${!!canEdit&&!locked}" data-state="${late||a?.priority==="critical"&&!locked?"late":esc(t.status)}" data-drag-task="${esc(t.id)}" data-revision="${esc(t.revision)}"><div class="task-card-meta"><small>${a?.sourceRef?({message:"Рекомендация ALEX",deviation:"Отклонение по введённым данным",manual:"Поручение руководителя"}[a.source]||"Поручение"):a?"№"+esc(a.number)+" · "+esc(a.zone):"Поручение"}</small>${late?'<span class="task-late">Просрочено</span>':""}</div><h4>${esc(t.title)}</h4><small>${esc(t.assigneeId||a?.responsible||"Не назначен")}${!t.assigneeId&&a?.responsible?" · роль из источника":""}</small><p class="${late?"task-late":""}">${day?"Срок: "+esc(day):"Срок не задан"}</p>${a?.sourceStatus==="✅ Выполнена"&&t.status!=="done"?'<small>Выполнено по отчёту · не принято</small>':""}<details data-persist-panel="task-${esc(t.id)}"><summary>Карточка задачи</summary>${fields.map(([k,v])=>`<div class="task-detail-field"><small>${k}</small><p>${esc(v||"Не указано")}</p></div>`).join("")}${a?.acceptance?`<p>Последняя приёмка: ${esc(a.acceptance.decision==="accept"?"Принято":"Возвращено")} · ${esc(a.acceptance.evidence)}</p>`:""}${canEdit&&!locked?`<form data-native-form="assign"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Исполнитель<select name="assigneeId">${memberOptions(t.assigneeId)}</select></label><button>Назначить</button></form><form data-native-form="move"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Статус<select name="status">${statuses.filter(([v])=>!a||v!=="done").map(([v,l])=>`<option value="${v}" ${v===t.status?"selected":""}>${l}</option>`).join("")}</select></label><button>Переместить</button></form>${a&&t.status==="review"&&d.role==="owner"?`<form data-native-form="audit-review"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Решение<select name="decision"><option value="accept">Принять результат</option><option value="return">Вернуть в работу</option></select></label><label>Результат проверки / ссылка на подтверждение<textarea name="evidence" required maxlength="2000"></textarea></label><label><input type="checkbox" name="confirm" required> Подтверждаю решение по критерию закрытия</label><button>Подтвердить решение</button></form>`:""}`:""}</details></article>`;
 }
 function boardWorkspace(d,canEdit,memberOptions,statuses){
- const all=d.tasks||[],zones=[...new Set(all.map(t=>t.auditData?.zone).filter(Boolean))].sort(),zone=zones.includes(boardZone)?boardZone:"",tasks=all.filter(t=>!zone||t.auditData?.zone===zone);
+ const all=d.tasks||[],zones=[...new Set(all.map(t=>t.auditData?.zone).filter(Boolean))].sort(),zone=zones.includes(boardZone)?boardZone:"",tasks=all.filter(t=>(!zone||t.auditData?.zone===zone)&&
+ (!boardFilters.person||(t.assigneeId||"-")===boardFilters.person)&&
+ (!boardFilters.due||(boardFilters.due==="late"?taskOverdue(t):boardFilters.due==="today"?taskDay(t)===boardDay():!taskDay(t))));
  const count=k=>tasks.filter(t=>t.status===k).length,reported=tasks.filter(t=>t.auditData?.sourceStatus==="✅ Выполнена").length,late=tasks.filter(taskOverdue).length;
- return `<div class="task-summary">${[["Всего",tasks.length],["Выполнено по отчёту",reported],["На проверке",count("review")],["Принято",count("done")],["Просрочено",late]].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("")}</div><div class="task-toolbar"><label>Зона<select data-board-zone><option value="">Все зоны</option>${zones.map(z=>`<option value="${escapeHtml(z)}" ${z===zone?"selected":""}>${escapeHtml(z)}</option>`).join("")}</select></label><div class="task-view-buttons">${[["board","Доска"],["list","Список"],["alex","Контроль ALEX"]].map(([v,l])=>`<button type="button" class="outline-button" aria-pressed="${boardView===v}" data-board-view="${v}">${l}</button>`).join("")}</div></div>${boardView==="alex"?`<div class="task-control"><h3>Контроль исполнения</h3><p>Просрочено: ${late}. Ожидают приёмки: ${count("review")}. Выполнено по исходному отчёту: ${reported}.</p><button class="outline-button" data-board-alex ${LOCAL_FIXTURE||chatBusy||!tasks.length?"disabled":""}>Подготовить анализ ALEX</button>${tasks.filter(t=>taskOverdue(t)||t.status==="review").map(t=>boardTaskCard(t,d,canEdit,memberOptions,statuses)).join("")}</div>`:`<div class="task-board ${boardView==="list"?"task-board--list":""}">${statuses.map(([k,label])=>`<section class="task-board__lane" data-drop-status="${k}"><h3>${label} <span>${count(k)}</span></h3>${tasks.filter(t=>t.status===k).map(t=>boardTaskCard(t,d,canEdit,memberOptions,statuses)).join("")}</section>`).join("")}</div>`}`;
+ return `<div class="task-summary">${[["Всего",tasks.length],["Выполнено по отчёту",reported],["На проверке",count("review")],["Принято",count("done")],["Просрочено",late]].map(([l,v])=>`<div><small>${l}</small><b>${v}</b></div>`).join("")}</div><div class="task-toolbar"><label>Зона<select data-board-zone><option value="">Все зоны</option>${zones.map(z=>`<option value="${escapeHtml(z)}" ${z===zone?"selected":""}>${escapeHtml(z)}</option>`).join("")}</select></label><label>Исполнитель<select data-board-filter="person"><option value="">Все исполнители</option><option value="-" ${boardFilters.person==="-"?"selected":""}>Не назначен</option>${d.members.map(m=>`<option value="${escapeHtml(m.actorId)}" ${boardFilters.person===m.actorId?"selected":""}>${escapeHtml(m.actorId)}</option>`).join("")}</select></label>
+ <label>Срок<select data-board-filter="due">${Object.entries({"":"Любой",late:"Просрочено",today:"Сегодня",none:"Без срока"}).map(([v,n])=>`<option value="${v}" ${boardFilters.due===v?"selected":""}>${n}</option>`).join("")}</select></label>
+ <div class="task-view-buttons">${[["board","Доска"],["list","Список"],["alex","Контроль ALEX"]].map(([v,l])=>`<button type="button" class="outline-button" aria-pressed="${boardView===v}" data-board-view="${v}">${l}</button>`).join("")}</div></div>${boardView==="alex"?`<div class="task-control"><h3>Контроль исполнения</h3><p>Просрочено: ${late}. Ожидают приёмки: ${count("review")}. Выполнено по исходному отчёту: ${reported}.</p><button class="outline-button" data-board-alex ${LOCAL_FIXTURE||chatBusy||!tasks.length?"disabled":""}>Подготовить анализ ALEX</button>${tasks.filter(t=>taskOverdue(t)||t.status==="review").map(t=>boardTaskCard(t,d,canEdit,memberOptions,statuses)).join("")}</div>`:`<div class="task-board ${boardView==="list"?"task-board--list":""}">${statuses.map(([k,label])=>`<section class="task-board__lane" data-drop-status="${k}"><h3>${label} <span>${count(k)}</span></h3>${tasks.filter(t=>t.status===k).map(t=>boardTaskCard(t,d,canEdit,memberOptions,statuses)).join("")}</section>`).join("")}</div>`}`;
 }
 document.addEventListener("click",e=>{const b=e.target.closest("[data-board-view]");if(b){boardView=b.dataset.boardView;render();return;}if(e.target.closest("[data-board-alex]")&&!LOCAL_FIXTURE&&!chatBusy&&nativeBoards.epoch===sessionEpoch&&nativeBoards.detail){const d=nativeBoards.detail,zone=d.tasks.some(t=>t.auditData?.zone===boardZone)?boardZone:"",ts=d.tasks.filter(t=>!zone||t.auditData?.zone===zone);if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;const payload=ts.map(t=>({title:t.title,status:t.status,due:taskDay(t),overdue:taskOverdue(t),criterion:t.auditData?.criterion,response:t.auditData?.response}));const draft="Проверь исполнение Action Plan, отличай отчёт исполнителя от приёмки, предложи проверяемые действия. Доска: "+d.title+"\\n"+JSON.stringify(payload);if(draft.length>12000){nativeBoards.error="Слишком много данных. Выберите отдельную зону.";render();return;}chatDraft=draft;navigate("/alex");}});
 document.addEventListener("change",async e=>{
+ if(e.target.matches("[data-board-filter]")){
+  const k=e.target.dataset.boardFilter;boardFilters[k]=e.target.value;
+  if(k==="company")boardFilters.object="";
+  render();return;
+ }
  if(e.target.matches("[data-board-zone]")){boardZone=e.target.value;render();return;}
  if(!e.target.matches("[data-board-import-file]")||LOCAL_FIXTURE)return;
  const d=nativeBoards.detail,epoch=sessionEpoch,file=e.target.files?.[0];if(!d||d.role!=="owner"||!file)return;
@@ -876,12 +903,16 @@ document.addEventListener("submit",async e=>{
 
 function nativeBoardPanel(){
  const s=nativeBoards.epoch===sessionEpoch?nativeBoards:{boards:[],detail:null,error:"",busy:false};
- const d=s.detail,disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ const companies=s.registry?.companies||[],objects=(s.registry?.objects||[]).filter(o=>!boardFilters.company||o.companyId===boardFilters.company);
+ const boards=s.boards.filter(b=>(!boardFilters.object||b.objectId===boardFilters.object)&&(!boardFilters.company||objects.some(o=>o.id===b.objectId)));
+ const d=boardFilters.company||boardFilters.object?(boards.some(b=>b.id===s.detail?.id)?s.detail:null):s.detail;
+ const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ const opts=(rows,selected)=>rows.map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===selected?"selected":""}>${escapeHtml(o.name)}</option>`).join("");
  const roles={owner:"Владелец",editor:"Редактор",viewer:"Наблюдатель"};
  const canEdit=d&&["owner","editor"].includes(d.role)&&!disabled;
  const statuses=Object.entries(boardStatusLabels);
  const memberOptions=(selected)=>'<option value="">Не назначен</option>'+d.members.map(m=>`<option value="${escapeHtml(m.actorId)}" ${selected===m.actorId?"selected":""}>${escapeHtml(m.actorId)}</option>`).join("");
- return `<section class="card memory-card"><h2>Рабочие доски</h2><button data-native-board="list" ${disabled}>Обновить</button><details><summary>Создать рабочую доску</summary><form data-native-form="create"><label>Название доски<input name="title" required maxlength="200"></label><button ${disabled}>Создать доску</button></form></details><p role="status">${escapeHtml(s.error)}</p>${s.boards.map(b=>`<button data-native-board="detail" data-board-id="${escapeHtml(b.id)}" ${disabled}>${escapeHtml(b.title)}</button>`).join("")}${d?`<h3>${escapeHtml(d.title)}</h3><p>Участники: ${d.members.length}/5 · ${roles[d.role]||""}</p><p>Объект: ${escapeHtml(d.objectId||"Не привязан")}</p>${d.role==="owner"?`<form data-native-form="link"><label>Номер объекта<input name="objectId" value="${escapeHtml(d.objectId||"")}" placeholder="UUНомер объекта"></label><button ${disabled}>Сохранить привязку</button></form><details><summary>Управление участниками</summary>${d.members.map(m=>`<p>${escapeHtml(m.actorId)} · ${roles[m.role]}</p>${m.role!=="owner"?`<form data-native-form="member-change"><input type="hidden" name="actorId" value="${escapeHtml(m.actorId)}"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option><option value="remove">Исключить</option></select><button ${disabled}>Применить</button></form>`:""}`).join("")}${d.members.length<5?`<form data-native-form="member"><input name="actorId" required placeholder="Номер сотрудника"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option></select><button ${disabled}>Добавить участника</button></form>`:""}</details>`:""}${canEdit?`<form data-native-form="task"><input name="title" required maxlength="200" placeholder="Новая задача"><select name="assigneeId">${memberOptions(null)}</select><button>Добавить</button></form>`:""}${d.role==="owner"?boardImportPanel(d,disabled):""}${boardWorkspace(d,canEdit,memberOptions,statuses)}`:""}</section>`;
+ return `<section class="card memory-card"><h2>Рабочие доски</h2><button data-native-board="list" ${disabled}>Обновить</button><details><summary>Создать рабочую доску</summary><form data-native-form="create"><label>Название доски<input name="title" required maxlength="200"></label><button ${disabled}>Создать доску</button></form></details><div class="center-filters">${companies.length?`<select aria-label="Компания" data-board-filter="company"><option value="">Все компании</option>${opts(companies,boardFilters.company)}</select>`:""}${objects.length?`<select aria-label="Ресторан" data-board-filter="object"><option value="">Все рестораны</option>${opts(objects,boardFilters.object)}</select>`:""}</div><p role="status">${escapeHtml(s.error||(s.busy||s.epoch!==sessionEpoch&&!LOCAL_FIXTURE?"Загрузка досок…":!boards.length&&!d?"Нет доступных досок по выбранным условиям.":""))}</p>${boards.map(b=>`<button data-native-board="detail" data-board-id="${escapeHtml(b.id)}" ${disabled}>${escapeHtml(b.title)}</button>`).join("")}${d?`<h3>${escapeHtml(d.title)}</h3><details><summary>Настройки доски и участники</summary><p>Участники: ${d.members.length}/5 · ${roles[d.role]||""}</p><p>Объект: ${escapeHtml(objects.find(o=>o.id===d.objectId)?.name||(d.objectId?"Привязан":"Не привязан"))}</p>${d.role==="owner"?`<form data-native-form="link"><label>Ресторан<select name="objectId"><option value="">Без привязки к ресторану</option>${opts(s.registry?.objects||[],d.objectId)}</select></label><button ${disabled}>Сохранить привязку</button></form><details><summary>Управление участниками</summary>${d.members.map(m=>`<p>${escapeHtml(m.actorId)} · ${roles[m.role]}</p>${m.role!=="owner"?`<form data-native-form="member-change"><input type="hidden" name="actorId" value="${escapeHtml(m.actorId)}"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option><option value="remove">Исключить</option></select><button ${disabled}>Применить</button></form>`:""}`).join("")}${d.members.length<5?`<form data-native-form="member"><input name="actorId" required placeholder="Номер сотрудника"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option></select><button ${disabled}>Добавить участника</button></form>`:""}</details>`:""}</details>${canEdit?`<form data-native-form="task"><input name="title" required maxlength="200" placeholder="Новая задача"><select name="assigneeId" required>${memberOptions(null)}</select>${decisionFields()}<input type="hidden" name="requestId" value="${crypto.randomUUID()}"><label><input type="checkbox" name="confirmed" required> Подтверждаю назначение на этой доске</label><button>Добавить</button></form>`:""}${d.role==="owner"?boardImportPanel(d,disabled):""}${boardWorkspace(d,canEdit,memberOptions,statuses)}`:""}</section>`;
 }
 let draggedTask=null;
 document.addEventListener("dragstart",e=>{const c=e.target.closest('[data-drag-task][draggable="true"]');if(!c)return;draggedTask={taskId:c.dataset.dragTask,revision:c.dataset.revision,boardId:nativeBoards.detail?.id,epoch:sessionEpoch};e.dataTransfer.setData("text/plain",c.dataset.dragTask);e.dataTransfer.effectAllowed="move";});
@@ -975,46 +1006,168 @@ async function finishGoogleOAuth(cb){
 }
 document.addEventListener("submit",e=>{if(e.target.dataset.googleOauth){e.preventDefault();void startGoogleOAuth(e.target);}});
 function connectPanel(){
- if(LOCAL_FIXTURE)return '<section class="card memory-card"><h2>Подключения к рабочим системам</h2><p>Учебный режим: ввод рабочих ключей отключён.</p></section>';
+ if(LOCAL_FIXTURE&&!connectState.data)return advancedIntegrations();
  const s=connectState.epoch===sessionEpoch?connectState:{data:null,busy:false,error:""};
  const d=s.data, disabled=s.busy?"disabled":"";
  const field=(name,value="",type="text",required=true)=>`<label>${escapeHtml(({label:"Название подключения",appId:"Номер приложения",clientSecret:"Секрет приложения",apiKey:"Ключ доступа",purchasesToken:"Ключ доступа к продажам",botToken:"Ключ бота",token:"Ключ доступа"})[name]||"Реквизит подключения")}<input name="${escapeHtml(name)}" type="${type}" value="${escapeHtml(value)}" maxlength="${type==="password"?4096:200}" ${type==="password"?'autocomplete="new-password" spellcheck="false"':""} ${required?"required":""} ${disabled}></label>`;
  const form=(provider,c=null)=>{
  const spec=d.catalog[provider],configured=c?.configured===true;
  if(provider==="premium_bonus")return `<p>Ожидаем разрешение поставщика на прямое подключение. Ввод ключей временно закрыт. <a href="${appUrl("/guests")}" data-route="/guests">Импорт обезличенной выгрузки</a>.</p>`;
- if(googleProvider(provider))return googleConnectForm(provider,c?.object_id||null);
+ if(googleProvider(provider))return googleConnectForm(provider,c?.object_id||s.object||null);
  return `<form class="memory-form" data-connect-save="${escapeHtml(provider)}" data-id="${escapeHtml(c?.connection_id||"")}" data-revision="${c?.revision||0}">
- <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ <label>Ресторан<select name="objectId" ${c?"disabled":""} required>${d.objects.filter(o=>!s.object||o.id===s.object).map(o=>`<option value="${escapeHtml(o.id)}" ${c?.object_id===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
  ${provider==="telegram"?`<label>Название рабочего чата<input name="label" required maxlength="120" value="${escapeHtml(c?.label||"")}" placeholder="Введите название чата" ${disabled}></label><p>Выберите существующий ресторан организации. Укажите название и ID рабочей группы. Проверка подключения подтверждает членство бота, но не получение сообщений.</p>`:field("label",c?.label||hubNames[provider]||provider)}
- <label>${escapeHtml(provider==="telegram"?"Chat ID рабочей группы":provider==="remarked"?"Номер торговой точки":"Номер организации в учётной системе")}<input name="externalId" required maxlength="200" value="${escapeHtml(c?.external_id||"")}" ${disabled}></label>
+ ${provider==="iiko"?"":` <label>${escapeHtml(provider==="telegram"?"Chat ID рабочей группы":provider==="remarked"?"Номер торговой точки":"Номер организации в учётной системе")}<input name="externalId" required maxlength="200" value="${escapeHtml(c?.external_id||"")}" ${disabled}></label>`}
  ${provider==="remarked"?`<p>Укажите ID точки ReMarked. Если доступ к точке отклонён, проверка покажет ID из доступных недавних чеков. Подтвердите соответствие ресторану перед сохранением.</p>${Array.isArray(c?.health?.observedPointIds)&&c.health.observedPointIds.length?`<p>Обнаруженные ID (не полный список): ${escapeHtml(c.health.observedPointIds.join(", "))}</p>${c.health.observedPointIds.map(id=>`<button type="button" data-remarked-point="${escapeHtml(id)}">Использовать точку ${escapeHtml(id)}</button>`).join("")}`:""}`:""}
  ${provider==="iiko"?`<label>Валюта<input name="currency" maxlength="3" required value="${escapeHtml(c?.settings?.currency||"RUB")}"></label><label>НДС<select name="taxBasis"><option value="gross" ${c?.settings?.taxBasis==="gross"?"selected":""}>С НДС</option><option value="net" ${c?.settings?.taxBasis==="net"?"selected":""}>Без НДС</option></select></label>`:""}
  <p>${configured?"Оставьте все поля секретов пустыми для сохранения текущего ключа; для замены заполните все поля.":"Введите реквизиты, полученные у провайдера."}</p>
  ${spec.fields.map(n=>field(n,"","password",!configured)).join("")}
+ ${provider==="iiko"?`<button type="button" data-iiko-discover>Проверить ключи и получить организации</button><p role="status"></p><label>Организация iiko<select name="externalId" required>${c?`<option value="${escapeHtml(c.external_id)}">Сохранённая организация</option>`:'<option value="">Получите список организаций</option>'}</select></label><small>После сохранения проверьте доступ к отчёту SALES за закрытый день. Отдельно сверьте сумму с iikoOffice.</small>`:""}
  <label><input type="checkbox" name="confirmMapping" required> Подтверждаю соответствие номера в сторонней системе выбранному ресторану</label>
  <button ${disabled}>Сохранить настройки</button></form>`;
  };
  const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
- const cards=d?d.connections.map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p><p>Номер подключения: ${escapeHtml(c.connection_id)}</p><p>Номер в сторонней системе: ${escapeHtml(c.external_id||"—")}</p>${googleProvider(c.provider)?`<p>Отзыв разрешений Google: <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Настройки аккаунта Google</a>. Отключение в DUMICH удаляет локальный токен.</p>`:""}
+ const cards=d?d.connections.filter(c=>c.connection_id===s.open).map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p>${c.facts?.telegram?`<p>Вебхук · ${c.facts.telegram.registered?"зарегистрирован":"проверьте привязку"}</p><p>Дополнительные группы по объектам · ${c.facts.telegram.groups.map(g=>escapeHtml(g)).join(", ")||"нет"}</p>`:""}${c.facts?.coverage?`<p>Архив с 2024 года · обработано ${Number(c.facts.coverage.archive)} из ${Number(c.facts.coverage.expected)} календарных дней. Пустой ответ не подтверждает наличие продаж.</p>`:""}${googleProvider(c.provider)?`<p>Отзыв разрешений Google: <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Настройки аккаунта Google</a>. Отключение в DUMICH удаляет локальный токен.</p>`:""}
  ${c.provider==="remarked"&&c.health?.mapping==="point_access_denied"?`<p>Токен принят, но доступ к указанной точке отклонён. ${Array.isArray(c.health.observedPointIds)&&c.health.observedPointIds.length?"Обнаруженные ID: "+escapeHtml(c.health.observedPointIds.join(", ")):"В недавней выборке точки не обнаружены."} Список не полный; подтвердите ID у ReMarked.</p>`:""}
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><p>Состояние: ${escapeHtml(connectLabels[c.state]||"Не проверено")}</p>
- ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":"check","Проверить доступ")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
+ ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":c.enabled&&c.state==="verified"&&["iiko","remarked","telegram"].includes(c.provider)?"probe":"check","Проверить доступ")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
  ${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Включить получение сообщений Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
- return `<section class="card memory-card"><h2>Подключения к рабочим системам</h2><p role="status">${escapeHtml(googleOAuthMessage)}</p><p>Настройка по ресторанам. Доступ только владельцу и администратору. Проверка доступа не равна полной синхронизации.</p><button data-connect-refresh ${disabled}>Обновить подключения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>
- ${d?`<h3>Добавить подключение</h3><div class="provider-list">${d.objects.length?Object.entries(d.catalog).map(([p,spec])=>p==="premium_bonus"?`<details><summary><span class="section-symbol">${icon("users")}</span><span>Premium Bonus</span><small class="provider-state">Ожидаем подключение</small></summary>${form(p)}</details>`:(spec.fields.length||googleProvider(p))?`<details><summary><span class="section-symbol">${icon(p==="iiko"?"wallet":p==="telegram"?"link":"database")}</span><span>${escapeHtml(hubNames[p]||p)}</span><small class="provider-state">${d.connections.some(c=>c.provider===p&&c.configured)?"Ключ сохранён":d.connections.some(c=>c.provider===p)?"Создано":"Нет подключения"}</small></summary>${form(p)}</details>`:`<p>${escapeHtml(hubNames[p]||p)} · Вход через сервис пока недоступен</p>`).join(""):"<p>Сначала создайте ресторан в разделе «Организация и объекты».</p>"}</div>`:""}</section>${cards}
- ${d?`<section class="card memory-card"><h2>Журнал интеграций</h2>${d.events.map(e=>`<p>${escapeHtml(new Date(e.occurred_at).toLocaleString("ru-RU"))} · ${escapeHtml(d.connections.find(c=>c.connection_id===e.connection_id)?.label||e.connection_id)} · ${escapeHtml(({save:"Сохранение",check:"Проверка",pause:"Приостановка",resume:"Возобновление",disconnect:"Отключение",sync:"Обновление данных",create:"Создание",update:"Изменение"})[e.action]||"Изменение подключения")} · ${escapeHtml(ruStatus(e.outcome))} ${e.error_code?"· "+escapeHtml(connectLabels[e.error_code]||"Ошибка подключения"):""}</p>`).join("")||"<p>Нет операций</p>"}</section>`:""}`;
+ return renderConnections(s,d,form,cards);
 }
+function connectionStatus(c,now=Date.now()){
+ const f=c.facts,last=[f?.syncAt,f?.telegram?.sentAt,f?.telegram?.receivedAt].filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
+ const status=(text,color="muted",hint="")=>({text,color,hint,last});
+ if(c.state==="error"||f?.lastEvent?.outcome==="error"&&(!last||Date.parse(f.lastEvent.at)>=Date.parse(last)))return status("Требует внимания","bad","Последняя операция завершилась ошибкой. Откройте историю.");
+ if(c.configured===false)return status("Не подключено");
+ if(c.configured!==true)return status("Не удалось проверить","warn");
+ if(c.state!=="verified")return status("Ключ сохранён · требуется проверка","warn");
+ if(!c.enabled)return status("Приостановлено");
+ if(!f)return status("Не удалось проверить","warn","Повторите загрузку состояния.");
+ if(f.syncing)return status("Синхронизация","warn");
+ if(c.schedule?.failures>0||["failed","uncertain"].includes(f.telegram?.delivery))return status("Требует внимания","bad","Проверьте журнал. Не повторяйте неподтверждённую отправку.");
+ if(c.provider==="telegram"&&!f.telegram?.registered)return status("Требует внимания","warn","Проверьте регистрацию вебхука.");
+ if(!last)return status("Доступ подтверждён · данных ещё нет","warn");
+ const age=now-Date.parse(last),deadline=Number(c.schedule?.interval_minutes)*60000;
+ if(f.coverage?.recent<30||f.coverage?.archive<f.coverage?.expected||!Number.isFinite(age)||age<0||age>Math.max(86400000,(deadline||0)*2)||
+    c.schedule?.enabled&&Date.parse(c.schedule.next_at)<now-1800000||
+    ["iiko","remarked"].includes(c.provider)&&!c.schedule?.enabled)
+  return status("Требует внимания","warn","Проверьте актуальность данных, покрытие и расписание.");
+ if(c.provider==="iiko"&&!c.health?.dataVerified)return status("Требует внимания","warn","Нужна сверка OLAP.");
+ if(c.provider==="telegram"&&(!f.telegram.receivedAt||!f.telegram.sentAt))return status("Требует внимания","warn","Двусторонний обмен ещё не подтверждён.");
+ return status("Работает","good");
+}
+const connectDate=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Moscow"}):"нет подтверждения";
+function connectionSummary(c,d){
+ const status=connectionStatus(c),f=c.facts,t=f?.telegram,h=f?.coverage;
+ const object=d.objects.find(o=>o.id===c.object_id);
+ return `<article class="connection-row" data-connection-row>
+ <div><h3>${escapeHtml(hubNames[c.provider]||c.provider)}</h3><span>${escapeHtml(object?.name||"Объект недоступен")}</span>
+ <small>Ключ · ${c.configured===true?"сохранён":c.configured===false?"не сохранён":"нет сведений"}</small></div>
+ <div><b class="state-dot ${status.color}">${status.text}</b>
+ ${t?`<small>Входящие · ${connectDate(t.receivedAt)}</small><small>Поручения · ${connectDate(t.sentAt)}</small>`:`<small>Обмен · ${connectDate(status.last)}</small>`}
+ ${h?`<small>Последние 30 дней · ${Number(h.recent)} / 30${h.archive<h.expected?" · архив неполный":""}</small>`:""}
+ ${c.schedule?.enabled?`<small>Далее · ${connectDate(c.schedule.next_at)} МСК</small>`:""}</div>
+ <button data-conn-open="${escapeHtml(c.connection_id)}">Открыть</button></article>`;
+}
+function centerPicker(s,d){
+ const options=(xs,v)=>xs.map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===v?"selected":""}>${escapeHtml(o.name)}</option>`).join("");
+ const companies=s.registry?.companies||[],objects=d.objects.filter(o=>!s.company||s.registry?.objects?.some(v=>v.id===o.id&&v.companyId===s.company));
+ return `<div class="center-filters">${companies.length?`<select aria-label="Компания" data-center-field="company"><option value="">Все компании</option>${options(companies,s.company)}</select>`:""}<select aria-label="Ресторан" data-center-field="object"><option value="">Все рестораны</option>${options(objects,s.object)}</select><button class="outline-button" data-connect-refresh ${s.busy?"disabled":""}>Обновить</button></div>`;
+}
+function connectHistory(s,d){
+ const filters=s.filters||{},rows=s.history?.events||[];
+ const select=(key,label,options)=>`<select aria-label="${label}" data-log-filter="${key}"><option value="">${label}</option>${Object.entries(options).map(([v,n])=>`<option value="${escapeHtml(v)}" ${filters[key]===v?"selected":""}>${escapeHtml(n)}</option>`).join("")}</select>`;
+ return `<section class="card"><div class="center-filters">${select("provider","Все системы",Object.fromEntries(Object.keys(d.catalog).map(k=>[k,hubNames[k]||k])))}${select("object","Все рестораны",Object.fromEntries(d.objects.map(o=>[o.id,o.name])))}${select("days","Весь период",{1:"Сутки",7:"7 дней",30:"30 дней",90:"90 дней"})}${select("result","Все результаты",{success:"Успех",error:"Ошибка",cancelled:"Отменено"})}</div>
+ ${s.logError?'<p role="alert">Не удалось проверить журнал. <button data-log-page="0">Повторить</button></p>':!s.history?"Загрузка…":rows.map(e=>{
+ const c=d.connections.find(v=>v.connection_id===e.connection_id),o=d.objects.find(v=>v.id===c?.object_id);
+ return `<div class="connection-row"><span>${escapeHtml(hubNames[c?.provider]||"Подключение")} · ${escapeHtml(o?.name||"—")}<small>${connectDate(e.occurred_at)} МСК</small></span><span>${escapeHtml(({save:"Настройки",check:"Проверка доступа",resume:"Включение",pause:"Пауза",disconnect:"Отключение",schedule:"Расписание",sync:"Обмен",telegram_webhook:"Регистрация бота"})[e.action]||"Операция")}</span><b>${e.outcome==="success"?"Успех":e.outcome==="error"?"Ошибка":"Отменено"} ${escapeHtml(e.error_code||"")}</b></div>`;
+ }).join("")||"Нет событий по фильтру"}
+ <div class="center-tabs"><button data-log-page="${s.page-1}" ${s.page>0&&s.history?"":"disabled"}>Назад</button><button data-log-page="${s.page+1}" ${s.history?.more?"":"disabled"}>Далее</button></div></section>`;
+}
+async function loadConnectionLog(page=0){
+ const s=connectState,run=Symbol();s.logRun=run;s.logError=false;s.history=null;s.page=page;render();
+ try{const data=await apiRequest("/v1/integrations/connections/history?"+new URLSearchParams({...s.filters,page}));
+ if(run===s.logRun)s.history=data;}catch{if(run===s.logRun)s.logError=true;}
+ if(connectState===s&&activePath==="/integrations"&&s.tab==="history")render();
+}
+function renderConnections(s,d,form,detail){
+ const tab=s.tab||"mine";
+ const tabs=`<div class="center-tabs">${Object.entries({mine:"Мои подключения",add:"Добавить интеграцию",history:"История",advanced:"Диагностика"}).map(([k,n])=>`<button data-center-tab="${k}" aria-pressed="${tab===k}">${n}</button>`).join("")}</div>`;
+ if(s.error||!d)return tabs+`<section class="card" role="status">${s.error?'Не удалось проверить. '+escapeHtml(s.error)+' <button data-connect-refresh>Повторить</button>':"Загрузка подключений…"}</section>`;
+ const all=d.connections.filter(c=>d.objects.some(o=>o.id===c.object_id)&&(!s.object||c.object_id===s.object)&&(!s.company||s.registry?.objects?.some(o=>o.id===c.object_id&&o.companyId===s.company)));
+ const current=all.find(c=>c.connection_id===s.open);
+ const header=tabs+`<p role="status">${escapeHtml(s.busy?"Обновление…":s.notice||googleOAuthMessage||"")}</p>`;
+ if(tab==="history")return header+connectHistory(s,d);
+ if(tab==="advanced")return header+advancedIntegrations();
+ if(current)return header+`<button class="outline-button" data-center-tab="mine">← Мои подключения</button>${connectionSummary(current,d)}<p>${connectionStatus(current).hint}</p>${detail}`;
+ const picker=centerPicker(s,d);
+ if(tab==="mine")return header+picker+(all.map(c=>connectionSummary(c,d)).join("")||'<p class="card">Для выбранных объектов пока нет подключений.</p>');
+ const catalog=[...new Set([...Object.keys(d.catalog),...(hubState.epoch===sessionEpoch?hubState.providers||[]:[]).map(p=>p.id)])];
+ const selected=s.object||(!s.company&&d.objects.length===1?d.objects[0].id:"");
+ return header+picker+`<section class="card memory-card">${!selected?"Выберите ресторан для настройки.":""}${catalog.map(k=>{
+  const c=all.find(v=>v.provider===k&&v.object_id===selected),spec=d.catalog[k],requested=hubState.epoch===sessionEpoch&&hubState.providers?.some(p=>p.id===k&&p.requested);
+  const supported=spec&&(spec.fields.length||googleProvider(k));
+  return `<div class="connection-row"><b>${escapeHtml(hubNames[k]||k)}</b>${c?`<button data-conn-open="${escapeHtml(c.connection_id)}">Открыть</button>`:supported?`<button data-center-create="${escapeHtml(k)}" ${!selected?"disabled":""}>${requested?"Настроить":"Подключить"}</button>`:k==="premium_bonus"?`<a data-route="/guests" href="${appUrl('/guests')}">Ожидается доступ поставщика · Импорт</a>`:`<span>Недоступно</span><button data-hub-provider="${escapeHtml(k)}" data-hub-enabled="${!requested}">${requested?"Отменить запрос":"Запросить подключение"}</button>`}</div>${!c&&selected&&supported&&s.create===k?form(k):""}`;
+ }).join("")}</section>`;
+}
+document.addEventListener("change",e=>{
+ const k=e.target.dataset.centerField,log=e.target.dataset.logFilter,s=connectState;
+ if(k){s[k]=e.target.value;if(k==="company")s.object="";s.open=s.create="";render();}
+ if(log){s.filters||={};if(e.target.value)s.filters[log]=e.target.value;else delete s.filters[log];void loadConnectionLog();}
+ if(e.target.closest('[data-connect-save="iiko"]')&&["appId","clientSecret","apiKey"].includes(e.target.name)){
+  const select=e.target.form.elements.externalId;select.replaceChildren(new Option("Получите список организаций",""));
+ }
+});
+document.addEventListener("click",async e=>{
+ const b=e.target.closest("button");if(!b)return;
+ const s=connectState,x=b.dataset;
+ if(x.logPage!==undefined){void loadConnectionLog(Number(x.logPage));return;}
+ if(x.centerTab||x.connOpen||x.centerCreate){
+  s.tab=x.centerTab||(x.connOpen?"mine":"add");s.open=x.connOpen||"";s.create=x.centerCreate||"";s.notice="";
+  if(s.tab==="history"&&s.data){void loadConnectionLog();return;}
+  render();return;
+ }
+ if(x.iikoDiscover!==undefined){
+  const f=b.form,fields=["appId","clientSecret","apiKey"],credentials=Object.fromEntries(fields.map(k=>[k,f.elements[k].value.trim()]));
+  const select=f.elements.externalId,msg=f.querySelector("[role=status]");
+  if(fields.some(k=>!credentials[k])){msg.textContent="Заполните все три реквизита iiko.";return;}
+  b.disabled=true;msg.textContent="Проверяем доступ…";
+  try{
+   const r=await apiRequest("/v1/integrations/connections/iiko/organizations",{method:"POST",body:JSON.stringify({credentials})});
+   if(!f.isConnected||fields.some(k=>credentials[k]!==f.elements[k].value.trim()))return;
+   select.replaceChildren(new Option("Выбрать организацию",""),...r.organizations.map(o=>new Option(o.name,o.id)));
+   msg.textContent=r.organizations.length?"Доступ подтверждён. Выберите организацию и проверьте настройки НДС.":"Нет доступных организаций.";
+  }catch(err){msg.textContent=err.status===429?"Лимит запросов. Повторите позже.":err.status===403?"Проверьте права приложения и ключ организации.":"Не удалось получить организации. Повторите позже.";}
+  finally{b.disabled=false;}
+ }
+});
+
 async function connectAction(path="",body=null){
  if(LOCAL_FIXTURE)return;
- const epoch=sessionEpoch;if(connectState.epoch!==epoch)connectState={epoch,busy:false,data:null,error:""};
- if(connectState.busy)return;connectState.busy=true;connectState.error="";
+ const epoch=sessionEpoch;if(connectState.epoch!==epoch)connectState={epoch,busy:false,data:null,error:"",tab:["advanced","notify"].includes(location.hash.slice(1))?"advanced":"mine"};
+ if(connectState.busy)return;connectState.busy=true;connectState.error="";connectState.notice="";
  if(activePath==="/integrations")render();
  try{
  const base="/v1/integrations/connections";
- if(body)await apiRequest(base+path,{method:"POST",body:JSON.stringify(body)});
+ const changed=body?await apiRequest(base+path,{method:"POST",body:JSON.stringify(body)}):null;
  if(epoch!==sessionEpoch)return;
- let data=await apiRequest(base);if(epoch===sessionEpoch){connectState.data=data;if(body?.provider==="remarked"&&path.endsWith("/save")){const id=path.split("/")[1],saved=data.connections.find(c=>c.connection_id===id);if(!saved||String(saved.external_id)!==String(body.externalId)){connectState.error="Номер точки не сохранён. Ожидался "+body.externalId;return;}await apiRequest(base+"/"+id+"/check",{method:"POST",body:JSON.stringify({revision:Number(saved.revision)})});data=await apiRequest(base);if(epoch===sessionEpoch)connectState.data=data;}}
- }catch{if(epoch===sessionEpoch)connectState.error="Операция недоступна. Проверьте права, настройки подключения или обновите список после изменения подключения.";}
+ const [data,registry]=await Promise.all([apiRequest(base),apiRequest("/v1/organization").catch(()=>null)]);
+ if(epoch!==sessionEpoch)return;
+ if(!Array.isArray(data?.connections)||!Array.isArray(data.objects)||!data.catalog)throw Error();
+ Object.assign(connectState,{data,registry});
+ if(!registry)connectState.company="";
+ if(body){
+  const saved=data.connections.find(c=>c.connection_id===(changed?.connectionId||path.split("/")[1])||body.provider&&c.provider===body.provider&&c.object_id===body.objectId);
+  connectState.tab="mine";connectState.open=saved?.connection_id;connectState.create="";
+  connectState.notice=body.provider?"Настройки сохранены. Проверьте доступ.":saved?.state==="error"?"Проверка не пройдена. Ключ остаётся сохранённым.":"Состояние обновлено.";
+  if(changed?.probe){
+   const tg=changed.telegram,flag=v=>v==null?"неизвестно":v?"да":"нет";
+   connectState.notice=tg?`Бот читает группу · ${flag(tg.readable)}. Вебхук · ${({matched:"наш адрес",other:"другой адрес",missing:"не задан"})[tg.route]}. Сообщения · ${flag(tg.messages)}. Кнопки · ${flag(tg.callbacks)}. В очереди · ${tg.pending??"неизвестно"}. Ошибки в истории · ${flag(tg.previousError)}.`:changed.verified?"Доступ подтверждён. Настройки и архив сохранены.":"Подтвердить доступ не удалось. Настройки сохранены.";
+  }else if(body.provider&&(!saved||String(saved.external_id)!==String(body.externalId)))throw Error();
+ }
+ }catch(e){if(epoch===sessionEpoch){
+ if(path.endsWith("/probe")&&connectState.data){connectState.notice="Проверка недоступна. Ключ и настройки не изменены.";return;}
+ connectState.data=null;connectState.error=e.status===403?"Проверьте права доступа.":"Состояние неизвестно. Обновите список перед повтором.";}}
  finally{if(epoch===sessionEpoch){connectState.busy=false;if(activePath==="/integrations")render();}}
 }
 document.addEventListener("click",e=>{
@@ -1026,7 +1179,8 @@ document.addEventListener("click",e=>{
  if(!confirm("Подключить бота к DUMICH для мониторинга указанной рабочей группы? Убедитесь, что сотрудники уведомлены. Существующий webhook другого сервиса не будет заменён."))return;
  void connectAction("/"+b.dataset.id+"/telegram/activate",{revision:Number(b.dataset.revision),confirm:true});return;
  }
- void connectAction("/"+b.dataset.id+"/"+b.dataset.connectAction,{revision:Number(b.dataset.revision)});
+ const provider=connectState.data?.connections.find(c=>c.connection_id===b.dataset.id)?.provider;
+ void connectAction("/"+b.dataset.id+"/"+b.dataset.connectAction,{revision:Number(b.dataset.revision),...(b.dataset.connectAction==="probe"?{provider}:{})});
 });
 document.addEventListener("submit",e=>{
  const f=e.target;if(f.dataset.connectSave){
@@ -1034,6 +1188,7 @@ document.addEventListener("submit",e=>{
  const credentials=Object.fromEntries(spec.fields.map(k=>[k,String(d.get(k)||"")]));
  spec.fields.forEach(k=>{f.elements[k].value="";});
  const existing=connectState.data.connections.find(c=>c.connection_id===f.dataset.id);
+ if(existing?.configured&&Object.values(credentials).some(Boolean)&&!confirm("Заменить сохранённые реквизиты? Повторная проверка потребуется до включения."))return;
  const body={provider:p,objectId:existing?.object_id||d.get("objectId"),label:d.get("label"),externalId:d.get("externalId"),revision:Number(f.dataset.revision),settings:p==="iiko"?{currency:String(d.get("currency")).toUpperCase(),taxBasis:d.get("taxBasis")}:{},...(Object.values(credentials).some(Boolean)?{credentials}:{})};
  void connectAction(existing?"/"+existing.connection_id+"/save":"",body);
  }else if(f.matches("[data-connect-schedule]")){
@@ -1056,10 +1211,11 @@ function enginePanel(){
  return `<section class="card memory-card"><h2>Автоматическое обновление данных</h2><p>Состояние подключений организации. Фоновая диагностика не изменяет конфигурацию. Отсутствие наблюдения не подтверждает работоспособность.</p><button data-engine-status ${s.busy||LOCAL_FIXTURE?"disabled":""}>Обновить диагностику</button><p role="status">${escapeHtml(s.error)}</p>${s.data?s.data.connections.map(c=>`<article class="card"><h3>${escapeHtml(hubNames[c.provider]||c.provider)}</h3><p>Объект: ${escapeHtml(c.objectId)} · ${c.enabled?"Включено":"Выключено"} · ${escapeHtml(connectLabels[c.connectionState]||c.connectionState)}</p><p>Фоновая проверка: ${escapeHtml(labels[c.observation?.status]||"Нет наблюдений")} · ${escapeHtml(at(c.observation?.checked_at))} ${escapeHtml(c.observation?.error_code?connectLabels[c.observation.error_code]||"Ошибка проверки":"")}</p><p>Следующая проверка: ${escapeHtml(at(c.observation?.next_at))} · Последняя синхронизация: ${escapeHtml(at(c.lastSync?.at))} ${escapeHtml(c.lastSync?.outcome?ruStatus(c.lastSync.outcome):"")} ${escapeHtml(c.lastSync?.errorCode?connectLabels[c.lastSync.errorCode]||"Ошибка обновления":"")}</p><p>Расписание: ${c.schedule?.enabled?"Включено":"Нет"} · Следующий запуск: ${escapeHtml(at(c.schedule?.nextAt))}</p></article>`).join("")||"<p>Нет подключений</p>":""}</section>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"))void loadEngineStatus();});
+function advancedIntegrations(){
+ return `<section class="card"><details><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section>`;
+}
 function integrationsPage(){
- const s=hubState.epoch===sessionEpoch?hubState:{providers:null,busy:false,error:""};
- const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<main class="workspace">${pageTitle("Центр интеграций","ПОДКЛЮЧЕНИЯ")}${connectPanel()}<section class="card"><h2>Дополнительные настройки</h2><details><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><p>Выберите необходимые системы. Запрос подключения не означает авторизацию или обмен данными.</p><button data-hub-refresh ${disabled}>Обновить</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.providers?Object.entries(hubCategories).map(([category,label])=>`<section class="card memory-card"><h2>${label}</h2><div class="integration-grid">${s.providers.filter(p=>p.category===category).map(p=>`<article class="integration-provider"><h3>${escapeHtml(hubNames[p.id]||p.id)}</h3><p>${p.requested?"Подключение запрошено":"Не выбрано"}</p><small>Настройка: не подтверждена · Авторизация: не проверена · Связь: не проверена</small><p><button data-hub-provider="${escapeHtml(p.id)}" data-hub-enabled="${!p.requested}" ${disabled}>${p.requested?"Отменить запрос":"Запросить подключение"}</button></p></article>`).join("")}</div></section>`).join(""):""}<section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section></main>`;
+ return `<main class="workspace connection-center">${pageTitle("Центр интеграций","ПОДКЛЮЧЕНИЯ")}${connectPanel()}</main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
@@ -1083,7 +1239,10 @@ function mobileNav() {
    const item = NAV.find(n => n.id === id);
    return `<a class="mobile-nav-item ${activePath === item.path ? "is-active" : ""}" href="${appUrl(item.path)}" data-route="${item.path}">${icon(item.icon)}<span>${MOBILE_LABELS[item.id]||item.label}</span></a>`;
  }).join("");
- return `<nav class="mobile-nav" aria-label="Мобильная навигация">${items}</nav><div class="more-drawer" id="more-drawer" ${moreOpen ? "" : "hidden"}><div class="drawer-head"><b>Все разделы</b><button data-action="more-close" aria-label="Закрыть">×</button></div>${NAV_GROUPS.map(([label,ids])=>{const list=ids.filter(id=>!MOBILE.includes(id));return list.length?`<div class="nav-group-label">${label}</div>${list.map(id=>navItem(NAV.find(n=>n.id===id),true)).join("")}`:"";}).join("")}</div>`;
+ return `<nav class="mobile-nav" aria-label="Мобильная навигация">${items}</nav><div class="more-drawer" id="more-drawer" ${moreOpen ? "" : "hidden"}><div class="drawer-head"><b>Все разделы</b><button data-action="more-close" aria-label="Закрыть">×</button></div>${MORE_GROUPS.map(([label,rows])=>`<div class="nav-group-label">${label}</div>${rows.filter(([id])=>id!=="integrations"||LOCAL_FIXTURE||["owner","admin"].includes(currentRole)).map(([id,title,section])=>{
+ const item=NAV.find(n=>n.id===id);
+ return `<a class="nav-link nav-link--mobile" data-route="${item.path}" data-section="${section||''}" href="${appUrl(item.path)}${section?'#'+section:''}">${icon(item.icon)}<span>${title}</span></a>`;
+ }).join("")}`).join("")}</div>`;
 }
 function setDates() {
  const now = new Date();
@@ -1227,17 +1386,28 @@ function render() {
  const panels=new Map(Array.from(app.querySelectorAll("[data-persist-panel]"),p=>[p.dataset.persistPanel,p.open]));
  app.innerHTML = `${sidebar()}<div class="main-column">${topbar()}${content}</div>${mobileNav()}`;
  for(const p of app.querySelectorAll("[data-persist-panel]"))if(panels.has(p.dataset.persistPanel))p.open=panels.get(p.dataset.persistPanel);
+ if(location.hash==="#notify"&&activePath==="/integrations"){const el=app.querySelector(".connection-center details:nth-of-type(2)");if(el)el.open=true;}
+ if(activePath==="/settings"&&["#access","#security"].includes(location.hash))app.querySelector(".workspace section:nth-of-type(2)")?.scrollIntoView();
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
  businessUI.ensure(activePath.slice(1));
+ if(activePath==="/tasks"&&nativeBoards.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/tasks"&&authSession?.user&&nativeBoards.epoch!==sessionEpoch)void boardAction("list");});
  if(activePath==="/settings"&&!LOCAL_FIXTURE&&["owner","admin"].includes(currentRole)&&chatgptAccessState.epoch!==sessionEpoch)queueMicrotask(()=>{if(activePath==="/settings"&&chatgptAccessState.epoch!==sessionEpoch)void refreshChatgptAccess();});
  if(activePath==="/integrations"&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
- if(activePath==="/integrations"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
+ if(activePath==="/integrations"&&connectState.tab==="add"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
 }
-function navigate(path) {
+function applySection(section){
+ moreOpen=false;
+ if(activePath==="/integrations"){
+  connectState.tab=["advanced","notify"].includes(section)?"advanced":"mine";
+  connectState.open=connectState.create="";
+ }
+}
+function navigate(path,section="") {
  activePath = NAV.some(n => n.path === path) ? path : "/not-found";
- history.pushState({}, "", appUrl(path));
+ history.pushState({}, "", appUrl(path)+(section?"#"+section:""));
+ applySection(section);
  searchOpen = noticeOpen = profileOpen = moreOpen = false;
  render();
  if (activePath === "/alex") loadConversations();
@@ -1260,7 +1430,7 @@ document.addEventListener("click", event => {
  const conversationButton = event.target.closest("[data-conversation]");
  if (conversationButton) { if (chatBusy || conversationsLoading) return; chatDraft = ""; loadConversation(conversationButton.dataset.conversation); return; }
  const route = event.target.closest("[data-route]");
- if (route) { event.preventDefault(); navigate(route.dataset.route); return; }
+ if (route) { event.preventDefault(); navigate(route.dataset.route,route.dataset.section||""); return; }
  const action = event.target.closest("[data-action]")?.dataset.action;
  if (!action) {
    if (!event.target.closest(".popover") && !event.target.closest("[data-action]")) {
@@ -1351,5 +1521,7 @@ document.addEventListener("input", event => {
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });
-window.addEventListener("popstate", () => { activePath = readRoute(); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); });
+window.addEventListener("popstate", () => { activePath = readRoute(); applySection(location.hash.slice(1)); render(); if (activePath === "/alex" && authSession?.user) loadConversations(); });
 restoreSession();
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&moreOpen)document.querySelector('[data-action="more-close"]')?.click();});
+document.addEventListener("click",e=>{if(moreOpen&&!e.target.closest('#more-drawer,[data-action="more"]'))document.querySelector('[data-action="more-close"]')?.click();});

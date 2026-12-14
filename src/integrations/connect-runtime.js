@@ -72,7 +72,17 @@ export function createConnectRepository({pool,actor,worker=false}){
  const result=await c.query(sql,args);await c.query("COMMIT");return result.rows[0]?.result;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
- return Object.freeze({history,invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
+ async function facts(filters=null){
+ if(worker)throw fail("forbidden",403);
+ const c=await pool.connect();let discard;
+ try{
+ await c.query("BEGIN READ ONLY");
+ await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+ const r=await c.query("SELECT dumich_connect.connection_facts($1::jsonb) AS result",[filters?JSON.stringify(filters):null]);
+ await c.query("COMMIT");return r.rows[0].result;
+ }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
+ }
+ return Object.freeze({facts,history,invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
 }
 export const boundedFetch=fetchImpl=>async(url,options={})=>{
  const u=new URL(url);
@@ -99,13 +109,14 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
  const iiko=(row,credentials)=>createIikoAdapter({credentials:{...credentials,organizationId:row.external_id,currency:row.settings.currency,taxBasis:row.settings.taxBasis},fetchImpl:guarded});
  const remarked=(row,credentials)=>createRemarkedPurchasesAdapter({token:credentials.purchasesToken,point:row.external_id,fetchImpl:guarded});
  return Object.freeze({
+ async organizations(credentials){return createIikoAdapter({credentials,fetchImpl:guarded}).organizations();},
  async guestSales(row,credentials,period,history=null){if(row.provider!=="remarked")throw fail("invalid_provider");return remarked(row,credentials).report(period,history);},
  async sales(row,credentials,period){if(row.provider!=="iiko")throw fail("invalid_provider");return iiko(row,credentials).sales(period);},
  async check(row,credentials){
   const provider=row.provider;
   if(provider==="iiko"){
-   const day=yesterday("UTC");await iiko(row,credentials).sales({start:day,end:day});
-   return {verified:true,health:{authorization:"accepted",permission:"sales_report_read",mapping:"filter_applied_not_independently_verified"}};
+   const day=yesterday(row.timezone||"Europe/Moscow");const report=await iiko(row,credentials).sales({start:day,end:day});
+   return {verified:true,health:{authorization:"accepted",permission:"sales_report_read",mapping:"organization_matched",dataVerified:report.rows>0&&report.revenue!==null,fields:report.availableFields}};
   }
   if(provider==="telegram"){
    if(!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(credentials.token))throw fail("AUTH_DENIED",403);
@@ -152,6 +163,19 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  return {row,credentials};
  }
  return Object.freeze({
+ async overview(){
+ const data=await this.list();
+ const facts=await repository.facts().catch(()=>null);
+ const active=new Set(data.objects.map(o=>o.id));
+ return {...data,events:[],connections:data.connections.filter(c=>active.has(c.object_id)).map(c=>{
+  const f=facts?.[c.connection_id];
+  return {...c,facts:f&&String(c.revision)===String(f.revision)?f:null};
+ })};
+ },
+ async events(filters){
+ const rows=await repository.facts(filters);
+ return {events:rows.slice(0,10),more:rows.length>10};
+ },
  list:async()=>{const data=await repository.list();return {...data,connections:data.connections.filter(c=>Object.hasOwn(connectProviders,c.provider)),events:(data.events??[]).filter(e=>!e.provider||Object.hasOwn(connectProviders,e.provider))};},
  // Server-only capability. Never serialize credentials to a response.
  async withActiveConnection(id,provider,work){
@@ -166,8 +190,22 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
   await assertCurrent();
   return result;
  },
+ async probe(id,provider,revision){
+  if(!["iiko","remarked"].includes(provider)||!Number.isSafeInteger(revision))throw fail("invalid_probe");
+  if((provider==="iiko"?env.DUMICH_IIKO_ENABLED:env.DUMICH_CONNECT_REMARKED_ENABLED)!=="true")throw fail("feature_disabled",503);
+  return this.withActiveConnection(id,provider,async({row,credentials})=>{
+   if(Number(row.revision)!==revision)throw fail("revision_changed",409);
+   const result=await adapters.check(row,credentials);
+   return {probe:true,verified:result.verified===true,hasData:result.health?.dataVerified===true};
+  });
+ },
  async save(id,body){
  const settings=settingsOf(body);if(!uuid(id))throw fail("invalid_connection");
+ if(settings.provider==="iiko"){
+ const credentials=body.credentials??(await resolve(id,"check")).credentials;
+ const options=await adapters.organizations(credentials);
+ if(!options.some(o=>o.id===settings.externalId))throw fail("PERMISSION_UNVERIFIED",403);
+ }
  const envelope=body.credentials?vaultFor(env).seal({tenantId:actor.tenantId,objectId:settings.objectId,provider:settings.provider,connectionId:id},body.credentials):undefined;
  return repository.invoke("save",id,{...settings,...(envelope?{envelope}:{})});
  },
@@ -246,6 +284,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const backfill=env.DUMICH_WORKER_SCOPED_EXECUTION==="true"&&
   env.DUMICH_REMARKED_BACKFILL_TARGET===createHash("sha256").update(JSON.stringify([row.tenant_id,id,String(row.revision)])).digest("hex");
  period=await planScheduledHistory({
+  priorityFrom:backfill?env.DUMICH_REMARKED_BACKFILL_PRIORITY:undefined,
   closedThrough:day,historyDays,backfillFrom:backfill?env.DUMICH_REMARKED_BACKFILL_FROM:undefined,
   coverage:window=>repository.history("coverage",id,revision,window,null,claimId)
  });

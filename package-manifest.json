@@ -1,6 +1,6 @@
 {
   "package": "DUMICH AI — AI Management Partner",
-  "version": "1.0.8",
+  "version": "1.1.0-rc.1",
   "status": "working-core",
   "stage_integration": [
     1,
@@ -258,6 +258,7 @@
     "docs/RC2-consolidated-report.md",
     "docs/RC2-dev-acceptance.md",
     "docs/RC2-live-integration.md",
+    "docs/RELEASE_1_1_RC_RU.md",
     "docs/RELEASE_PACKAGE_RU.md",
     "docs/REMARKED_INTEGRATION_DESIGN_RU.md",
     "docs/SECURITY-HARDENING-108.md",
@@ -521,6 +522,8 @@
     "migrations/034_dev_history_worker_acl.sql",
     "migrations/035_dev_action_plan_boards.sql",
     "migrations/036_dev_telegram_recheck.sql",
+    "migrations/037_dev_connection_facts.sql",
+    "migrations/038_dev_task_decisions.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",
@@ -752,6 +755,7 @@
     "tests/connect-runtime-acl.sql",
     "tests/connect-runtime.test.js",
     "tests/connect-telegram-acl.sql",
+    "tests/connection-facts-acl.sql",
     "tests/credential-vault.test.js",
     "tests/daily-monitor.test.js",
     "tests/director-calendar.test.js",

@@ -25,3 +25,10 @@ test("archive scans include leap day, stop before covered days and respect SQL l
  assert.deepEqual(await planScheduledHistory({...options,coverage}),{start:"2026-12-14",end:"2026-12-14"});
  assert.deepEqual(await planScheduledHistory({...options,coverage:async w=>w.end===options.closedThrough?coverage(w):[]}),{start:"2024-01-01",end:"2024-01-30"});
 });
+test("an uncertain onboarding date changes order only, retaining earlier history and recent priority",async()=>{
+ const args={closedThrough:"2026-03-31",historyDays:30,backfillFrom:"2024-01-01",priorityFrom:"2025-08-03"};
+ const coverage=async w=>daysBetween(w.start,w.end).filter(d=>d>=args.priorityFrom);
+ assert.deepEqual(await planScheduledHistory({...args,coverage}),{start:"2024-01-01",end:"2024-01-30"});
+ assert.deepEqual(await planScheduledHistory({...args,coverage:async w=>w.end===args.closedThrough?coverage(w):[]}),{start:"2025-08-03",end:"2025-09-01"});
+ assert.deepEqual(await planScheduledHistory({...args,coverage:async()=>[]}),{start:"2026-03-02",end:"2026-03-31"});
+});
