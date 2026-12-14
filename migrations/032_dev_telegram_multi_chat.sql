@@ -32,4 +32,20 @@ BEGIN
  INSERT INTO dumich_telegram.inbox(tenant_id,chat_id,message_id,update_id,department,priority) VALUES(t,c,m,u,d,p) ON CONFLICT DO NOTHING;
  RETURN true;
 END $$;
+CREATE FUNCTION dumich_connect.set_telegram_chat(k uuid,rev bigint,c text,en boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+DECLARE t text:=current_setting('app.tenant_id',true); a text:=current_setting('app.actor_id',true);
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=t AND auth_user_id=a AND status='active' AND role IN ('owner','admin')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM dumich_connect.connections x JOIN dumich_org.objects o ON o.tenant_id=x.tenant_id AND o.object_id=x.object_id WHERE x.tenant_id=t AND x.connection_id=k AND x.revision=rev AND x.provider='telegram' AND x.enabled AND x.state='verified' AND o.active) THEN RAISE EXCEPTION 'Connection unavailable' USING ERRCODE='42501'; END IF;
+ IF en AND NOT EXISTS(SELECT 1 FROM dumich_telegram.chats WHERE tenant_id=t AND chat_id=c AND enabled AND notice_confirmed) THEN RAISE EXCEPTION 'Chat unavailable' USING ERRCODE='42501'; END IF;
+ IF en THEN
+ INSERT INTO dumich_connect.telegram_chat_bindings(tenant_id,connection_id,chat_id,revision,enabled) VALUES(t,k,c,rev,true)
+ ON CONFLICT(tenant_id,connection_id,chat_id) DO UPDATE SET revision=excluded.revision,enabled=true;
+ ELSE UPDATE dumich_connect.telegram_chat_bindings SET enabled=false WHERE tenant_id=t AND connection_id=k AND chat_id=c;
+ END IF;
+END $;
+ALTER FUNCTION dumich_connect.set_telegram_chat(uuid,bigint,text,boolean) OWNER TO dumich_connect_runtime;
+REVOKE ALL ON FUNCTION dumich_connect.set_telegram_chat(uuid,bigint,text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_connect.set_telegram_chat(uuid,bigint,text,boolean) TO dumich_app_dev;
 COMMIT;
