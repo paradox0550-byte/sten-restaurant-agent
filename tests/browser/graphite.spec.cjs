@@ -74,3 +74,5 @@ test("Russian management interface contains no developer terminology",async({pag
  }
  expect(errors).toEqual([]);
 });
+
+test("ChatGPT access settings are visible and safe in fixture mode",async({page,context})=>{await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());await page.goto("http://127.0.0.1:4173/settings?fixture=1");await expect(page.getByRole("heading",{name:"Доступ ChatGPT"})).toBeVisible();await expect(page.locator("[data-chatgpt-access-form]")).toHaveCount(0);});

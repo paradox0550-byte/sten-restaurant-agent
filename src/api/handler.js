@@ -1,3 +1,4 @@
+import {handleChatgptAccess} from "./chatgpt-access.js";
 import {hasBusinessReadScope} from "./dumich-mcp-business.js";
 import {handleBusinessRequest} from "./business-handler.js";
 import {handleYandexRuntime,resolveYandexSession} from "./yandex-runtime.js";
@@ -110,6 +111,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if(env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true")return json({error:"legacy_webhook_disabled"},503);
       return telegramWebhook({request,pool,env,json,readJson});
     }
+    const chatgptAccessPath=/^\/v1\/chatgpt\/access(?:\/|$)/.test(incomingPath);
     const businessPath=/^\/v1\/business(?:\/|$)/.test(new URL(request.url).pathname);
     const telegramPath=/^\/v1\/telegram(?:\/|$)/.test(new URL(request.url).pathname);
     const authorizationHeader = request.headers.get("authorization") ?? "";
@@ -122,7 +124,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     let authContext = null;
     let mcpBusinessAuthorized=false;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
-      if (documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if (documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath || chatgptAccessPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
     } else {
       if (!authorizationHeader.startsWith("Bearer ") || !bearer) {
@@ -155,7 +157,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const forMcp = audiences.includes(mcpResource);
         if (isMcp !== forMcp) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       }
-      if ((documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
+      if ((documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath || chatgptAccessPath) && claims.aud !== "dumich-core") return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       let membership;
       try {
         membership = await resolveNeonAuthMembership({ pool, authUserId: claims.sub });
@@ -188,6 +190,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if(chatgptAccessPath)return await handleChatgptAccess({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(businessPath)return await handleBusinessRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(iikoPath)return await handleIikoFinance({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(telegramPath&&(path==="/v1/telegram/notifications"||path.startsWith("/v1/telegram/notifications/")))return await handleNotifyRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
