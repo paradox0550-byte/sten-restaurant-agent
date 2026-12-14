@@ -1,5 +1,8 @@
 name: Graphite 2.0 browser acceptance
 on:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: ['frontend/**','design-system/**','scripts/build-graphite-pages.sh','tests/browser/**','.github/workflows/graphite-v2-browser.yml']
   pull_request:
     branches: [dev/dumich-1.1-universal]
     paths: ['frontend/**','design-system/**','scripts/build-graphite-pages.sh','tests/browser/**','.github/workflows/graphite-v2-browser.yml']
