@@ -1,3 +1,4 @@
+import {createConnectRuntime} from "../integrations/connect-runtime.js";
 import {handleChatgptAccess} from "./chatgpt-access.js";
 import {hasBusinessReadScope} from "./dumich-mcp-business.js";
 import {handleBusinessRequest} from "./business-handler.js";
@@ -61,8 +62,8 @@ function toolPermissionsForRole(role) {
     viewer: ["memory.read"],
     analyst: ["memory.read"],
     manager: ["memory.read"],
-    admin: ["memory.read"],
-    owner: ["memory.read"],
+    admin: ["memory.read","marketing.history.read"],
+    owner: ["memory.read","marketing.history.read"],
     service: ["memory.read"]
   };
   return Object.hasOwn(grants, role) ? [...grants[role]] : [];
@@ -366,6 +367,14 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
             return memory.get({ tenantId, namespace, key });
           }
         });
+        if(permissions.includes("marketing.history.read")&&env.DUMICH_REMARKED_HISTORY_ENABLED==="true"&&env.DUMICH_CONNECT_ENABLED==="true"){
+          tools.register({name:"marketing.history.read",description:"Read historical ReMarked aggregate RFM, observed LTV, retention and recommendations for a selected restaurant. First call with no objectId to list available restaurants. Never treat observed sales as total financial revenue.",approval:"not_required",schema:{type:"object",additionalProperties:false,properties:{objectId:{type:"string"},start:{type:"string"},end:{type:"string"}}},execute:async({tenantId:toolTenantId,objectId,start,end})=>{
+            if(toolTenantId!==tenantId)throw Object.assign(Error("Tenant scope mismatch"),{code:"TENANT_SCOPE_MISMATCH"});
+            const connect=createConnectRuntime({pool,actor:{id:actor,tenantId,role:authContext.role},env});
+            if(!objectId){const d=await connect.list();return {objects:d.objects.filter(o=>o.active!==false&&d.connections.some(c=>c.object_id===o.id&&c.provider==="remarked"&&c.enabled&&c.state==="verified")).map(o=>({id:o.id,name:o.name}))};}
+            return connect.historicalGuestAnalytics(objectId,{start,end});
+          }});
+        }
         const traceAudit = {
           write: event => audit.write({
             ...event,
@@ -385,7 +394,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
             "Use memory.read when the answer depends on saved organization or restaurant profile facts.",
             "Never invent missing facts. Missing is not zero: distinguish not_found, null, empty, and numeric zero.",
             "If memory.read returns not_found, say the information is not available and ask for the missing input when needed.",
-            "Do not claim to have read data that the tool did not return."
+            "Do not claim to have read data that the tool did not return. For historical guest analytics use marketing.history.read when available; distinguish incomplete coverage and observed LTV from predictions."
           ].join(" ")
         };
         const result = await runtime.runAgent({
