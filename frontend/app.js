@@ -171,7 +171,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
- businessUI.reset();currentRole=null;
+ businessUI.reset();currentRole=null;chatgptAccessState={epoch:-1,data:null,busy:false,error:""};
  premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
  notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
  engineState={epoch:-1,data:null,error:"",busy:false};
@@ -947,7 +947,39 @@ function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytic
 document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=userError(err);}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 const businessUI=createBusinessUI({api:apiRequest,escape:escapeHtml,icon,route:appUrl,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});
 function businessPage(module){const def=BUSINESS_MODULES[module];return `<main class="workspace">${pageTitle(def.label,"УПРАВЛЕНИЕ БИЗНЕСОМ")}${businessUI.panel(module)}${module==="communications"?`<section class="card"><h2>Внешние каналы</h2><p>Telegram и Google подключаются отдельно. Внутренний журнал не отправляет сообщения автоматически.</p><a class="outline-button" href="${appUrl("/integrations")}" data-route="/integrations">Настроить интеграции</a></section>`:""}</main>`;}
-function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section><section class="card"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
+let chatgptAccessState={epoch:-1,data:null,busy:false,error:""};
+const CHATGPT_ACCESS_LABELS={finance:"Финансы",operations:"Операционное управление",people:"Персонал (общие показатели)",guests:"Гости (общие показатели)",marketing:"Маркетинг",audits:"Аудиты",communications:"Сводка коммуникаций",tasks:"Задачи и поручения",documents:"Список документов",integrations:"Состояние подключений"};
+function chatgptAccessPanel(){
+ const s=chatgptAccessState;
+ if(LOCAL_FIXTURE)return '<section class="card"><h2>Доступ ChatGPT</h2><p>Учебный режим: изменение разрешений недоступно.</p></section>';
+ if(!["owner","admin"].includes(currentRole))return "";
+ const disabled=s.busy?"disabled":"";
+ return `<section class="card business-workspace"><h2>Доступ ChatGPT</h2><p>Вы сами выбираете, какие сведения вашего предприятия разрешено читать через подключение ChatGPT. Разрешения относятся только к вашей учётной записи. Изменение записей и отправка сообщений запрещены.</p><button type="button" class="outline-button" data-chatgpt-access-refresh ${disabled}>Обновить разрешения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.data?`<p>${s.data.businessTransportEnabled?"Серверное подключение включено. Доступ зависит от подтверждённой авторизации.":"Подключение к рабочим данным ещё не активировано. Сохранённые разрешения сами по себе не открывают доступ."}</p>${s.data.objects.map(o=>{
+ const g=s.data.grants.find(g=>g.objectId===o.id);
+ return `<details data-persist-panel="chatgpt-${escapeHtml(o.id)}"><summary>${escapeHtml(o.name)} · ${g?"Разрешения сохранены":"Доступ закрыт"}</summary>${g?`<p>Действуют до ${escapeHtml(new Date(g.expiresAt).toLocaleString("ru-RU"))}</p>`:""}<form data-chatgpt-access-form="${escapeHtml(o.id)}"><fieldset><legend>Разделы для чтения</legend>${Object.entries(CHATGPT_ACCESS_LABELS).map(([k,label])=>`<label><input type="checkbox" name="section" value="${k}" ${g?.sections.includes(k)?"checked":""} ${disabled}> ${escapeHtml(label)}</label>`).join("")}</fieldset><label>Срок<select name="days" ${disabled}><option value="1">1 день</option><option value="7" selected>7 дней</option><option value="30">30 дней</option></select></label><button ${disabled}>Сохранить разрешения</button>${g?`<button type="button" class="outline-button" data-chatgpt-access-revoke="${escapeHtml(o.id)}" ${disabled}>Отозвать весь доступ к объекту</button>`:""}</form></details>`;
+ }).join("")||"<p>Нет активных предприятий.</p>"}`:""}</section>`;
+}
+async function refreshChatgptAccess(update=null){
+ if(LOCAL_FIXTURE||!["owner","admin"].includes(currentRole)||chatgptAccessState.busy)return;
+ const e=sessionEpoch,s=chatgptAccessState;s.busy=true;s.error="";s.epoch=e;render();
+ try{
+  if(update)await apiRequest("/v1/chatgpt/access",{method:"POST",body:JSON.stringify(update)});
+  const data=await apiRequest("/v1/chatgpt/access");
+  if(e===sessionEpoch&&s===chatgptAccessState)s.data=data;
+ }catch(err){if(e===sessionEpoch&&s===chatgptAccessState){s.error=userError(err);s.data=null;}}
+ finally{if(e===sessionEpoch&&s===chatgptAccessState){s.busy=false;render();}}
+}
+document.addEventListener("submit",e=>{
+ const f=e.target;if(!f.matches("[data-chatgpt-access-form]"))return;e.preventDefault();
+ const d=new FormData(f),sections=d.getAll("section"),days=Number(d.get("days")),objectId=f.dataset.chatgptAccessForm;
+ if(confirm(sections.length?"Разрешить чтение выбранных разделов этого предприятия через ChatGPT на "+days+" дн.?":"Отозвать все разрешения для этого предприятия?"))void refreshChatgptAccess({objectId,sections,days,confirm:true});
+});
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-chatgpt-access-refresh]"))void refreshChatgptAccess();
+ const b=e.target.closest("[data-chatgpt-access-revoke]");
+ if(b&&confirm("Отозвать весь доступ ChatGPT к этому предприятию?"))void refreshChatgptAccess({objectId:b.dataset.chatgptAccessRevoke,sections:[],days:1,confirm:true});
+});
+function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section><section class="card"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
@@ -965,6 +997,7 @@ function render() {
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
  businessUI.ensure(activePath.slice(1));
+ if(activePath==="/settings"&&!LOCAL_FIXTURE&&["owner","admin"].includes(currentRole)&&chatgptAccessState.epoch!==sessionEpoch)queueMicrotask(()=>{if(activePath==="/settings"&&chatgptAccessState.epoch!==sessionEpoch)void refreshChatgptAccess();});
  if(activePath==="/integrations"&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
  if(activePath==="/integrations"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
