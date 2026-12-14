@@ -670,6 +670,7 @@
     "src/integrations/secure-dev-health.js",
     "src/integrations/telegram/bot-registry.js",
     "src/integrations/telegram/chat-routing.js",
+    "src/integrations/telegram/dispatch-worker.js",
     "src/integrations/telegram/notifications.js",
     "src/integrations/telegram/operations-agent.js",
     "src/integrations/telegram/operations-gateway.js",
