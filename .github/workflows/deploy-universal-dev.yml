@@ -1,6 +1,15 @@
 name: DUMICH — Deploy Universal Dev
 on:
   workflow_dispatch:
+    inputs:
+      source:
+        description: 'Accepted Dev or pinned PR 127 Telegram acceptance candidate'
+        type: choice
+        required: true
+        default: accepted-dev
+        options:
+          - accepted-dev
+          - pr-127-telegram
 permissions:
   contents: read
   pages: write
@@ -19,9 +28,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: dev/dumich-1.1-universal
+          ref: ${{ inputs.source == 'pr-127-telegram' && '10fa28e56caf13d05c45f2f92399b5f6494c870e' || 'dev/dumich-1.1-universal' }}
       - id: revision
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          RELEASE_SOURCE: ${{ inputs.source }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          case "$RELEASE_SOURCE" in
+            accepted-dev) ;;
+            pr-127-telegram) test "$sha" = 10fa28e56caf13d05c45f2f92399b5f6494c870e ;;
+            *) exit 1 ;;
+          esac
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,10 +52,12 @@ jobs:
       - name: Confirm intended frontend and Dev backend
         env:
           DEV_SHA: ${{ steps.revision.outputs.sha }}
+          RELEASE_SOURCE: ${{ inputs.source }}
         run: |
           set -euo pipefail
           jq -e --arg sha "$DEV_SHA" '.sha == $sha and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
           grep -Fq 'data-company-form' _site/app.js
+          if [ "$RELEASE_SOURCE" = pr-127-telegram ]; then grep -Fq 'Telegram Bot Center' _site/app.js; fi
           grep -Fq 'app.dumrauf.online' _site/CNAME
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
@@ -56,13 +77,21 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - name: Deploy accepted Dev API source, retain existing environment
+      - name: Deploy selected Dev API source, retain existing environment
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          RELEASE_SOURCE: ${{ inputs.source }}
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
-          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs
+          args=()
+          if [ "$RELEASE_SOURCE" = pr-127-telegram ]; then
+            args+=(--env DUMICH_DEPLOYMENT_ENV=dev --env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=true --env DUMICH_TELEGRAM_DISPATCH_ENABLED=true)
+          else
+            # Rollback to accepted Dev cannot leave the candidate dispatch API enabled.
+            args+=(--env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=false --env DUMICH_TELEGRAM_DISPATCH_ENABLED=false)
+          fi
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs "${args[@]}"
       - name: Check Dev API readiness before website publication
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
