@@ -1,3 +1,4 @@
+import {createBotRegistry} from "../integrations/telegram/bot-registry.js";
 import {readEngineStatus} from "../integrations/autonomous-sync.js";
 import {createGoogleConnect} from "../integrations/connect-google.js";
 import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
@@ -13,6 +14,23 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  }
  const runtime=createConnectRuntime({pool,actor,env});
  if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.list(),catalog:connectProviders});
+ const binding=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/telegram\/binding$/.exec(path);
+ if(binding&&request.method==="POST"){
+  if(env.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED!=="true")return json({error:"feature_disabled"},503);
+  const b=await readJson(request,4096);
+  if(b?.confirm!==true||typeof b.enabled!=="boolean"||typeof b.chatId!=="string"||!/^-[0-9]{1,20}$/.test(b.chatId)||typeof b.objectId!=="string"||!/^[0-9a-f-]{36}$/i.test(b.objectId)||!Number.isSafeInteger(b.revision))return json({error:"invalid_binding"},400);
+  if(b.enabled){
+   const verified=await createBotRegistry({runtime}).verifyChat({registryConnectionId:binding[1],chatId:b.chatId,expectedBotId:b.botId});
+   if(verified.tenantId!==actor.tenantId||verified.revision!==b.revision)return json({error:"connection_changed"},409);
+  }
+  const client=await pool.connect();let discard;
+  try{
+   await client.query("BEGIN");
+   await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+   await client.query("SELECT dumich_connect.set_telegram_chat($1::uuid,$2::bigint,$3,$4,$5::uuid)",[binding[1],b.revision,b.chatId,b.enabled,b.objectId]);
+   await client.query("COMMIT");return json({ok:true});
+  }catch(e){try{await client.query("ROLLBACK");}catch(err){discard=err;}throw e;}finally{client.release(discard);}
+ }
  const googlePath=path==="/v1/integrations/connections/google/begin"||path==="/v1/integrations/connections/google/finish";
  const googleCheck=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/google\/check$/.exec(path);
  if(googlePath||googleCheck){
@@ -20,6 +38,11 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
   if(request.method!=="POST")return json({error:"not_found"},404);
   const body=await readJson(request,8192),google=createGoogleConnect({pool,actor,env});
   return json(googleCheck?await google.check(googleCheck[1],body?.revision):path.endsWith("/begin")?await google.begin(body):await google.finish(body));
+ }
+ const historical=/^\/v1\/integrations\/connections\/remarked\/analytics$/.test(path);
+ if(historical&&request.method==="POST"){
+ const b=await readJson(request,4096);
+ return json({report:await runtime.historicalGuestAnalytics(b?.objectId,{start:b?.start,end:b?.end})});
  }
  const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report)$/.exec(path);
  if(rm){

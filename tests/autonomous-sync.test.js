@@ -43,3 +43,11 @@ test("smoke uses only engine lease and refuses enabled business phases",async()=
  await assert.rejects(runAutonomousSmoke({enginePool:f.enginePool,env:{...e,DUMICH_IIKO_ENABLED:"true"}}),/smoke_requires_disabled_providers/);
  await assert.rejects(runAutonomousSmoke({enginePool:f.enginePool,env:{...e,DUMICH_CONNECT_NOTIFY_WORKER_ENABLED:"true"}}),/smoke_requires_disabled_providers/);
 });
+
+test("Dev dispatch-only activation does not run other business phases",async()=>{
+ const f=fixture();let calls=0;
+ const activation={...env,DUMICH_CONNECT_SCHEDULER_ENABLED:"false",DUMICH_CONNECT_NOTIFY_WORKER_ENABLED:"false",DUMICH_AUTONOMOUS_HEALTH_ENABLED:"false",DUMICH_TELEGRAM_MULTI_CHAT_ENABLED:"true",DUMICH_TELEGRAM_DISPATCH_ENABLED:"true"};
+ const never=async()=>{throw Error("unexpected business phase");};
+ const r=await runAutonomousSync({...f,env:activation,syncRunner:never,notifyRunner:never,healthRunner:never,dispatchRunner:async o=>{calls++;assert.equal(o.limit,1);return {sent:0,failed:0,uncertain:0,cancelled:0};}});
+ assert.equal(r.status,"success");assert.equal(calls,1);assert.equal(r.phases.telegramDispatch.status,"success");assert.equal(r.phases.sync.status,"disabled");assert.equal(r.phases.notifications.status,"disabled");assert.equal(r.phases.health.status,"disabled");
+});

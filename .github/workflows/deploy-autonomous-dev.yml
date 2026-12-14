@@ -1,7 +1,7 @@
 name: Provision isolated DUMICH autonomous Dev function
 on:
   push:
-    branches: [feat/neon-dev-runtime-activation]
+    branches: [feat/neon-dev-runtime-activation, feat/intelligence-3-unified]
     paths: [.github/workflows/deploy-autonomous-dev.yml]
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feat/neon-dev-runtime-activation' || github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    if: github.ref == 'refs/heads/feat/neon-dev-runtime-activation' || github.ref == 'refs/heads/dev/dumich-1.1-universal' || (github.ref == 'refs/heads/feat/intelligence-3-unified' && github.event_name == 'push' && github.event.head_commit.message == 'Activate isolated Telegram Dispatch Worker in Neon Dev')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -25,6 +25,7 @@ jobs:
       - run: npm test
       - run: npm run scan:secrets
       - name: Deploy isolated worker with every execution gate closed
+        if: github.ref != 'refs/heads/feat/intelligence-3-unified'
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
@@ -32,9 +33,30 @@ jobs:
           test -n "$NEON_API_KEY" || { echo 'Missing approved Neon deployment credential'; exit 1; }
           npx --yes neon@latest functions deploy dumichautonomous --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumich-autonomous.mjs --env DUMICH_DEPLOYMENT_ENV=dev --env DUMICH_AUTONOMOUS_SYNC_ENABLED=false --env DUMICH_NEON_TRIGGER_ENABLED=false --env DUMICH_AUTONOMOUS_SMOKE_ONLY=true --env DUMICH_CONNECT_ENABLED=false --env DUMICH_CONNECT_SCHEDULER_ENABLED=false --env DUMICH_AUTONOMOUS_HEALTH_ENABLED=false --env DUMICH_CONNECT_NOTIFY_WORKER_ENABLED=false
       - name: Verify public requests cannot start worker
+        if: github.ref != 'refs/heads/feat/intelligence-3-unified'
         run: |
           set -euo pipefail
           url=https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech
           status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$url/tick" -H 'Content-Type: application/json' -d '{}')
           test "$status" = 503
           echo 'Disabled worker rejects public execution'
+
+      # Explicit one-time activation from PR 127, never a general auto-deployment.
+      - name: Deploy dispatch-only Dev worker after all tests
+        if: github.ref == 'refs/heads/feat/intelligence-3-unified' && github.event_name == 'push' && github.event.head_commit.message == 'Activate isolated Telegram Dispatch Worker in Neon Dev'
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY" || { echo 'Missing approved Neon deployment credential'; exit 1; }
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm run validate:package
+          npx --yes neon@latest functions deploy dumichautonomous --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumich-autonomous.mjs --env DUMICH_DEPLOYMENT_ENV=dev --env DUMICH_NEON_DEV_DB_HOST=ep-royal-mountain-bg0ntrfi-pooler.c-9.eu-central-1.aws.neon.tech --env DUMICH_AUTONOMOUS_SYNC_ENABLED=true --env DUMICH_NEON_TRIGGER_ENABLED=true --env DUMICH_AUTONOMOUS_SMOKE_ONLY=false --env DUMICH_CONNECT_ENABLED=true --env DUMICH_CONNECT_TELEGRAM_ENABLED=true --env DUMICH_TELEGRAM_ENABLED=true --env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=true --env DUMICH_TELEGRAM_DISPATCH_ENABLED=true --env DUMICH_CONNECT_SCHEDULER_ENABLED=false --env DUMICH_AUTONOMOUS_HEALTH_ENABLED=false --env DUMICH_CONNECT_NOTIFY_WORKER_ENABLED=false
+      - name: Verify active Dev worker rejects public execution
+        if: github.ref == 'refs/heads/feat/intelligence-3-unified'
+        run: |
+          set -euo pipefail
+          url=https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST "$url/tick" -H 'Content-Type: application/json' -d '{}')
+          test "$status" = 401
+          echo 'Active worker rejects unauthenticated public invocation'

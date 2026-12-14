@@ -25,6 +25,7 @@ const journalSpecs=[
  ["communications","Количество записей внутренней передачи смен, без текста сообщений."]
 ];
 export const businessSpecs=[
+ ["dumich_remarked_analytics","Исторические агрегаты ReMarked: RFM, наблюдаемый LTV, удержание и покрытие.",period,periodKeys],
  ["dumich_business_list","Список доступных предприятий организации.",{},[]],
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
@@ -75,7 +76,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
  if(env.DUMICH_MCP_ACCESS_ENABLED!=="true")throw fail("forbidden","Доступ не настроен.");
  const grants=await readChatgptAccess(pool,actor);
  const allowed=new Map(grants.map(g=>[g.objectId,new Set(g.sections)]));
- const allowedSection=name.slice("dumich_".length);
+ const allowedSection=name==="dumich_remarked_analytics"?"marketing":name.slice("dumich_".length);
  if(args.objectId&&(!allowed.has(args.objectId)||(!["business_profile","business_audit"].includes(allowedSection)&&!allowed.get(args.objectId).has(allowedSection))))throw fail("forbidden","Разрешение на объект или раздел отсутствует.");
  const registry=await createOrganizationRepository({pool,actor}).list();
  if(!registry.organization||registry.organization.id!==actor.tenantId)throw fail("forbidden","Организация недоступна.");
@@ -89,6 +90,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
   if(!object)throw fail("object_unavailable","Объект недоступен. Выберите его из списка предприятий.");
   const module=name.slice("dumich_".length);
   if(name==="dumich_business_profile")value={organization:registry.organization.name,object:profile(object)};
+  else if(name==="dumich_remarked_analytics")value=await createConnectRuntime({pool,actor,env}).historicalGuestAnalytics(object.id,{start:args.start,end:args.end});
   else if(journalSpecs.some(([m])=>m===module))value=env.DUMICH_BUSINESS_ENABLED==="true"?await readJournal(pool,actor,module,args):unavailable();
   else if(name==="dumich_business_audit"){
    const sections={};

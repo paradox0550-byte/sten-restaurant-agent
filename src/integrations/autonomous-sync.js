@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import {dispatchEnabled,runTelegramDispatch} from "./telegram/dispatch-worker.js";
 import {createConnectRuntime,createConnectedAdapters,errorCode,runConnectScheduler} from "./connect-runtime.js";
 const enabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_CONNECT_ENABLED==="true"&&e.DUMICH_AUTONOMOUS_SYNC_ENABLED==="true";
 const notifyEnabled=e=>e.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&e.DUMICH_TELEGRAM_ENABLED==="true"&&e.DUMICH_CONNECT_NOTIFY_ENABLED==="true"&&e.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true";
@@ -40,7 +41,7 @@ async function runNotify(options){
  const {runConnectedNotifications}=await import("./connect-notifications.js");
  return runConnectedNotifications(options);
 }
-export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPool,env=process.env,syncRunner=runConnectScheduler,notifyRunner=runNotify,healthRunner=runHealthProbe}){
+export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPool,env=process.env,syncRunner=runConnectScheduler,notifyRunner=runNotify,healthRunner=runHealthProbe,dispatchRunner=runTelegramDispatch}){
  if(!enabled(env))throw Error("engine_disabled");
  if(!enginePool||!pool||enginePool===pool)throw Error("separate_engine_identity_required");
  const runId=randomUUID();
@@ -62,6 +63,7 @@ export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPoo
    if(!notifyPool||notifyPool===pool||notifyPool===enginePool||notifyPool===schedulerPool)throw Error("separate_notification_identity_required");
    return notifyRunner({pool:notifyPool,env,limit:20});
   },["planned","sent","failed","uncertain","cancelled","retry"],["failed","uncertain"]);
+  if(dispatchEnabled(env))await phase("telegramDispatch",true,()=>dispatchRunner({enginePool,pool,runId,env,limit:1}),["sent","failed","uncertain","cancelled"],["failed","uncertain"]);
   await phase("sync",env.DUMICH_CONNECT_SCHEDULER_ENABLED==="true"&&(flags(env)[0]||flags(env)[1]),()=>{
    if(!schedulerPool||schedulerPool===pool||schedulerPool===enginePool)throw Error("separate_sync_identity_required");
    return syncRunner({schedulerPool,pool,env,limit:1,filteredDue:true});
@@ -75,7 +77,7 @@ export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPoo
 
 /** Real scheduler smoke: no application pool, provider adapters, credentials or external I/O. */
 export async function runAutonomousSmoke({enginePool,env=process.env}){
- if(!enabled(env)||env.DUMICH_AUTONOMOUS_SMOKE_ONLY!=="true"||env.DUMICH_CONNECT_SCHEDULER_ENABLED==="true"||env.DUMICH_AUTONOMOUS_HEALTH_ENABLED==="true"||env.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true"||flags(env).some(Boolean))throw Error("smoke_requires_disabled_providers");
+ if(!enabled(env)||env.DUMICH_AUTONOMOUS_SMOKE_ONLY!=="true"||env.DUMICH_CONNECT_SCHEDULER_ENABLED==="true"||env.DUMICH_AUTONOMOUS_HEALTH_ENABLED==="true"||env.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true"||env.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"||flags(env).some(Boolean))throw Error("smoke_requires_disabled_providers");
  if(!enginePool)throw Error("separate_engine_identity_required");
  const runId=randomUUID();
  const lease=(op,status=null,summary={})=>queryResult(enginePool,"SELECT dumich_connect.engine_lease($1,$2::uuid,$3,$4::jsonb) AS result",[op,runId,status,JSON.stringify(summary)]);

@@ -9,7 +9,7 @@ export async function telegramWebhook({request,pool,env,json,readJson}){
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  try{const update=await readJson(request,262144);const chat=String(update?.message?.chat?.id??"");const item=normalizeTelegramUpdate(update,new Set([chat]));if(item)await tx(pool,null,c=>c.query("SELECT dumich_telegram.accept_message($1,$2,$3,$4,$5)",[item.chatId,item.messageId,item.updateId,item.department,item.priority]));return json({ok:true});}catch{return json({error:"telegram_ingest_failed"},503);}
 }
-export async function telegramAdmin({request,path,pool,actor,json,readJson,connected=false}){
+export async function telegramAdmin({request,path,pool,actor,json,readJson,connected=false,dispatch=false}){
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  try{return await tx(pool,actor,async c=>{
  const active=await c.query("SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=$1 AND auth_user_id=$2 AND status='active' AND role IN ('owner','admin')",[actor.tenantId,actor.id]);if(active.rowCount!==1)return json({error:"forbidden"},403);
@@ -25,8 +25,8 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  await c.query("SELECT dumich_telegram.configure_route($1,$2,$3::uuid,$4)",[b.chatId,b.department,b.boardId,b.managerId]);
  }
  else if(path==="/v1/telegram/approve"&&typeof b.messageId==="string"&&typeof b.title==="string"&&b.title.trim()&&b.title.length<=200){
- if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,NULL,$2,true)",[b.chatId,b.messageId]);
- await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);
+ if(connected&&dispatch)await c.query("SELECT dumich_connect.approve_and_enqueue($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);
+ else {if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,NULL,$2,true)",[b.chatId,b.messageId]);await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);}
  }
  else return json({error:"invalid_operation"},400);
  return json({ok:true});
