@@ -202,6 +202,7 @@
     ".github/workflows/deploy-graphite-dev-pages.yml",
     ".github/workflows/deploy-neon-dev.yml",
     ".github/workflows/deploy-neon-production.yml",
+    ".github/workflows/deploy-universal-dev.yml",
     ".github/workflows/dumich-dev-validation.yml",
     ".github/workflows/dumrauf-auth-health-check.yml",
     ".github/workflows/integration-ci.yml",
