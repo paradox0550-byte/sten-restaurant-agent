@@ -32,7 +32,7 @@ test("webhook hashes secret and passes only classified group metadata to databas
 test("ReMarked aggregates exact point only, omits personal identifiers, rejects wrong point",async()=>{
  const record={id:"receipt-1",point:"100",date:"2026-12-11 13:00:00",order_type:"sales",order_sum:"100.00",discount_sum:"10.00",increase_sum:"1.00",guest:{id:"guest-id",fio:"Private Guest",phone:"private-phone"}};
  const create=rows=>createRemarkedPurchasesAdapter({token:"fixture",point:"100",fetchImpl:async(url,options)=>{
- const b=JSON.parse(options.body);assert.equal(b.params.point,"100");assert.equal(b.params.with_items,false);assert.equal(b.method,"PurchasesApi.GetPurchasesData");
+ const b=JSON.parse(options.body);assert.equal(b.params.point,100);assert.equal(b.params.with_items,false);assert.equal(b.method,"PurchasesApi.GetPurchasesData");
  return response({jsonrpc:"2.0",id:b.id,result:{status:"ok",data:rows}});
  }});
  const report=await create([record,{...record,id:"receipt-2"}]).report({start:"2026-12-11",end:"2026-12-11"});
@@ -40,4 +40,9 @@ test("ReMarked aggregates exact point only, omits personal identifiers, rejects 
  const mixed=await create([record,{...record,id:"anonymous",guest:null}]).report({start:"2026-12-11",end:"2026-12-11"});assert.equal(mixed.identifiedGuestSalesAmount,91);assert.equal(mixed.anonymousSalesAmount,91);assert.equal(report.repeatGuests,1);assert.equal(report.mapping,"point_matched");
  assert.ok(!JSON.stringify(report).includes("guest-id"));assert.ok(!JSON.stringify(report).includes("Private Guest"));
  await assert.rejects(create([{...record,point:"200"}]).report({start:"2026-12-11",end:"2026-12-11"}),/PERMISSION_UNVERIFIED/);
+});
+
+test("ReMarked historical windows preserve guest identity and normalize point",async()=>{
+ const calls=[];const a=createRemarkedPurchasesAdapter({token:"fixture",point:"001",fetchImpl:async(url,options)=>{const b=JSON.parse(options.body);calls.push(b.params);assert.equal(b.params.point,1);return response({jsonrpc:"2.0",id:b.id,result:{status:"ok",data:[{id:String(b.id),point:1,date:b.params.from,order_type:"sales",order_sum:"100",discount_sum:"0",increase_sum:"0",guest:{id:"same"}}]}});}});
+ const r=await a.report({start:"2026-01-01",end:"2026-03-01"});assert.equal(calls.length,2);assert.equal(calls[0].to,calls[1].from);assert.equal(r.identifiedGuests,1);assert.equal(r.repeatGuests,1);assert.equal(r.salesAmount,200);
 });

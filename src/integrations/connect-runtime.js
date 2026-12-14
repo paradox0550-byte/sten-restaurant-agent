@@ -100,7 +100,7 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
   }
   if(provider==="remarked"){
    if(credentials.purchasesToken){
-    const day=yesterday("Europe/Moscow"),report=await remarked(row,credentials).report({start:day,end:day});
+    const day=yesterday("Europe/Moscow"),start=new Date(Date.parse(day)-6*86400000).toISOString().slice(0,10),report=await remarked(row,credentials).report({start,end:day});
     return {verified:report.mapping==="point_matched",...(report.mapping==="point_matched"?{}:{errorCode:"PERMISSION_UNVERIFIED"}),health:{authorization:"accepted",permission:"purchases_read",mapping:report.mapping}};
    }
    const client=new ReMarkedReadClient({cashboxToken:credentials.cashboxToken,fetchImpl:guarded});
