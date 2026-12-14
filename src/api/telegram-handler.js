@@ -25,8 +25,8 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  await c.query("SELECT dumich_telegram.configure_route($1,$2,$3::uuid,$4)",[b.chatId,b.department,b.boardId,b.managerId]);
  }
  else if(path==="/v1/telegram/approve"&&typeof b.messageId==="string"&&typeof b.title==="string"&&b.title.trim()&&b.title.length<=200){
- if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,NULL,$2,true)",[b.chatId,b.messageId]);
- await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);
+ if(connected)await c.query("SELECT dumich_connect.approve_and_enqueue($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);
+ else await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);
  }
  else return json({error:"invalid_operation"},400);
  return json({ok:true});
