@@ -1,0 +1,129 @@
+import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
+import {createPostgresTaskBoardRepository} from "../core/postgres-task-board-repository.js";
+import {createPostgresDocumentRepository} from "../core/security/postgres-document-repository.js";
+import {createConnectRuntime} from "../integrations/connect-runtime.js";
+import {BUSINESS_MODULES,validBusinessId,validBusinessDate,businessMetrics} from "../../frontend/business-workspaces.js";
+
+export const BUSINESS_READ_SCOPE="dumich.business.read";
+export function hasBusinessReadScope(claims){
+ const scope=typeof claims?.scope==="string"?claims.scope.split(/\s+/):[];
+ const scp=Array.isArray(claims?.scp)?claims.scp:[];
+ return scope.includes(BUSINESS_READ_SCOPE)||scp.includes(BUSINESS_READ_SCOPE);
+}
+const id={type:"string",description:"Номер объекта из dumich_business_list",pattern:"^[0-9a-fA-F-]{36}$"};
+const date={type:"string",description:"Дата в формате ГГГГ-ММ-ДД",format:"date"};
+const period={objectId:id,start:date,end:date};
+const periodKeys=["objectId","start","end"];
+const journalSpecs=[
+ ["finance","Финансовые показатели по сохранённым дневным записям. Без автоматического запроса iiko."],
+ ["operations","Операционные записи, категории и приоритеты."],
+ ["people","Обезличенные показатели численности и рабочих часов."],
+ ["guests","Обезличенные дневные показатели гостей; уникальные гости за разные дни не складываются."],
+ ["marketing","Подтверждённые расходы и результаты рекламы."],
+ ["audits","Результаты проверок и уровень риска."],
+ ["communications","Количество записей внутренней передачи смен, без текста сообщений."]
+];
+export const businessSpecs=[
+ ["dumich_business_list","Список доступных предприятий организации.",{},[]],
+ ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
+ ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
+ ["dumich_tasks","Доски и задачи выбранного объекта, только с действующим членством на доске.",{objectId:id},["objectId"]],
+ ["dumich_documents","Метаданные доступных документов выбранного объекта. Без содержимого и персональных данных.",{objectId:id},["objectId"]],
+ ["dumich_integrations","Сохранённое состояние подключений выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
+ ["dumich_business_audit","Сводка доступных журналов по объекту и периоду, без выдуманных данных и без заключения о соответствии законодательству.",period,periodKeys]
+];
+const specByName=new Map(businessSpecs.map(x=>[x[0],x]));
+const fail=(code,message)=>Object.assign(new Error(message),{code});
+const unavailable=()=>({status:"unavailable",message:"Источник недоступен или доступ не подтверждён."});
+export function validateBusinessToolArgs(name,args){
+ const spec=specByName.get(name);
+ if(!spec||!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).some(k=>!spec[3].includes(k))||spec[3].some(k=>!Object.hasOwn(args,k)))throw fail("invalid_arguments","Укажите только предусмотренные параметры.");
+ if(spec[3].includes("objectId")&&!validBusinessId(args.objectId))throw fail("invalid_arguments","Выберите объект из списка предприятий.");
+ if(spec[3].includes("start")&&(!validBusinessDate(args.start)||!validBusinessDate(args.end)||args.end<args.start||(Date.parse(args.end)-Date.parse(args.start))/86400000>366))throw fail("invalid_arguments","Укажите корректный период не более 366 дней.");
+ return {...args,...(args.objectId?{objectId:args.objectId.toLowerCase()}:{})};
+}
+const num=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
+const cleanRecord=(module,r)=>{
+ // Only structured aggregate values and validated fixed choices cross the MCP boundary.
+ // No free-form notes, employee IDs, guest IDs, document bodies or secret material.
+ const p={};
+ for(const f of BUSINESS_MODULES[module].fields){
+  if(f.type==="number")p[f.label]=num(r.payload?.[f.key]);
+  else if(f.type==="choice"&&f.options.includes(r.payload?.[f.key]))p[f.label]=r.payload[f.key];
+ }
+ const metrics=businessMetrics(module,r.payload||{}).map(([label,value,unit])=>({label,value:num(value),unit:typeof unit==="string"&&["%","RUB","USD","EUR","GBP","ч","чел.",""].includes(unit)?unit:""}));
+ return {id:r.id,date:r.workDate,status:r.status,values:p,metrics};
+};
+async function readJournal(pool,actor,module,args){
+ const c=await pool.connect();let discard;
+ try{
+  await c.query("BEGIN READ ONLY");
+  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+  const r=await c.query("SELECT dumich_business.list_records($1,$2::uuid,$3::date,$4::date) AS result",[module,args.objectId,args.start,args.end]);
+  const d=r.rows[0]?.result;
+  if(!d||!Array.isArray(d.records)||!Number.isSafeInteger(Number(d.total))||Number(d.total)<0)throw Error("Invalid journal");
+  const rows=d.records.filter(x=>x.objectId===args.objectId);
+  if(rows.length!==d.records.length)throw Error("Scope mismatch");
+  await c.query("COMMIT");
+  return {status:Number(d.total)?"available":"no_data",source:"Рабочий журнал Graphite",period:{start:args.start,end:args.end},total:Number(d.total),returned:rows.length,truncated:Number(d.total)>rows.length,records:rows.map(r=>cleanRecord(module,r))};
+ }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
+}
+export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit,clock=()=>new Date().toISOString()}){
+ if(env.DUMICH_DEPLOYMENT_ENV!=="dev"||env.DUMICH_MCP_BUSINESS_READ_ENABLED!=="true"||!actor?.id||!actor.tenantId||!["owner","admin"].includes(actor.role))throw fail("forbidden","Доступ к рабочим данным не предоставлен.");
+ args=validateBusinessToolArgs(name,args);
+ const registry=await createOrganizationRepository({pool,actor}).list();
+ if(!registry.organization||registry.organization.id!==actor.tenantId)throw fail("forbidden","Организация недоступна.");
+ const objects=registry.objects.filter(o=>o.active===true);
+ const company=o=>registry.companies.find(c=>c.id===o.companyId)?.name??null;
+ const profile=o=>({id:o.id,name:o.name,kind:o.kind,timezone:o.timezone,company:company(o),active:o.active});
+ let value;
+ if(name==="dumich_business_list")value={organization:registry.organization.name,objects:objects.map(profile),limit:500,possiblyTruncated:registry.objects.length===500};
+ else{
+  const object=objects.find(o=>o.id===args.objectId);
+  if(!object)throw fail("object_unavailable","Объект недоступен. Выберите его из списка предприятий.");
+  const module=name.slice("dumich_".length);
+  if(name==="dumich_business_profile")value={organization:registry.organization.name,object:profile(object)};
+  else if(journalSpecs.some(([m])=>m===module))value=env.DUMICH_BUSINESS_ENABLED==="true"?await readJournal(pool,actor,module,args):unavailable();
+  else if(name==="dumich_business_audit"){
+   const sections={};
+   for(const [m] of journalSpecs){
+    if(env.DUMICH_BUSINESS_ENABLED!=="true"){sections[m]=unavailable();continue;}
+    try{
+     const j=await readJournal(pool,actor,m,args);
+     const active=j.records.filter(r=>r.status!=="archived");
+     sections[m]={status:j.status,total:j.total,returned:j.returned,truncated:j.truncated,openAmongReturned:active.filter(r=>["open","in_progress"].includes(r.status)).length,doneAmongReturned:active.filter(r=>r.status==="done").length,source:j.source,recentRecords:active.slice(0,7),recentRecordsOnly:true};
+    }catch{sections[m]=unavailable();}
+   }
+   value={period:{start:args.start,end:args.end},sections,limitations:["Только сохранённые журналы, без внешних запросов.","Не является полной проверкой предприятия; отсутствие записи не означает отсутствие проблемы.","Для полного финансового расчёта запросите финансовый журнал отдельно."]};
+  }else if(name==="dumich_tasks"){
+   if(env.DUMICH_TASK_BOARDS_ENABLED!=="true")value=unavailable();
+   else{
+    const repo=createPostgresTaskBoardRepository({pool,actor});
+    const boards=await repo.list();
+    const matched=boards.filter(b=>b.objectId===object.id);
+    const selected=matched.slice(0,10);
+    const out=[];
+    for(const b of selected){
+     const d=await repo.detail({boardId:b.id});
+     if(d.objectId!==object.id)continue;
+     // Task titles are deliberately omitted: they may contain private staff information.
+     out.push({id:d.id,title:d.title,role:d.role,returned:d.tasks.length,possiblyTruncated:d.tasks.length===500,tasks:d.tasks.map(t=>({id:t.id,status:t.status,assigned:!!t.assigneeId}))});
+    }
+    value={status:out.length?"available":"no_data",boards:out,possiblyTruncated:boards.length===100||matched.length>selected.length,limitations:"Только доски с членством пользователя. Нет сроков в текущем источнике; просрочку не рассчитываем."};
+   }
+  }else if(name==="dumich_documents"){
+   const documents=(await createPostgresDocumentRepository({pool:tenantPool,actor}).list()).filter(d=>d.objectId===object.id);
+   value={status:documents.length?"available":"no_accessible_metadata",documents,limit:100,limitations:"Только разрешённые метаданные; содержимое документов не передаётся."};
+  }else if(name==="dumich_integrations"){
+   if(env.DUMICH_CONNECT_ENABLED!=="true")value=unavailable();
+   else{
+    const data=await createConnectRuntime({pool,actor,env}).list();
+    value={status:"available",connections:data.connections.filter(c=>c.object_id===object.id).map(c=>({provider:c.provider,configured:c.configured===true,enabled:c.enabled===true,state:c.state,checkedAt:c.checked_at??null})),limitations:"Сохранённое состояние. Внешние сервисы не проверялись."};
+   }
+  }else throw fail("unknown_tool","Инструмент недоступен.");
+  value={object:profile(object),...value};
+ }
+ // Record only the identity, tool and selected scope, never input content or returned data.
+ await audit.write({tenantId:actor.tenantId,actor:actor.id,type:"mcp.business.read",at:clock(),outcome:"success",metadata:{tool:name,...(args.objectId?{objectId:args.objectId}:{}),...(args.start?{start:args.start,end:args.end}:{})}});
+ return value;
+}
