@@ -30,3 +30,10 @@ test("scoped sync executor rejects direct app membership and excess ACL",async()
  await validateSyncExecutionRole({query:async()=>({rows:[{safe:true}]})});
  await assert.rejects(validateSyncExecutionRole({query:async()=>({rows:[{safe:false}]})}),/dev_sync_execution_acl/);
 });
+
+test("worker executor requires restricted function and denies direct manage",async()=>{
+ let sql="";
+ await validateSyncExecutionRole({query:async q=>{sql=q;return {rows:[{safe:true}]};}});
+ assert.match(sql,/has_function_privilege\(current_user,'dumich_connect\.worker_manage\(text,uuid,jsonb\)','EXECUTE'\)/);
+ assert.match(sql,/NOT has_function_privilege\(current_user,'dumich_connect\.manage\(text,uuid,jsonb\)','EXECUTE'\)/);
+});
