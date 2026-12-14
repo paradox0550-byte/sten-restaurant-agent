@@ -518,6 +518,7 @@
     "migrations/031_dev_remarked_history.sql",
     "migrations/032_dev_telegram_multi_chat.sql",
     "migrations/033_dev_worker_execution_acl.sql",
+    "migrations/034_dev_history_worker_acl.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",
