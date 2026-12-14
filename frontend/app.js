@@ -182,8 +182,8 @@ function clearPrivateState() {
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""};
  unifiedResult=null;
  decisionDraft=null;
+ periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
  alexTaskState={decision:null,busy:false,status:"",locked:false};
- taskDraft=null; taskStatus="";
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  yandexToken=null;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
@@ -471,12 +471,67 @@ function dashboard() {
  ${managementPanel()}
  <footer class="workspace-footer">DUMICH AI <span>Если данных нет, показатель не рассчитывается.</span></footer></main>`;
 }
+
+let periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
+function periodComparisonPanel(){
+ const s=periodCompare.epoch===sessionEpoch?periodCompare:{form:{},objects:[],busy:false,result:null,error:""};
+ const v=k=>escapeHtml(s.form[k]||""),r=s.result,fmt=n=>n==null?"—":Number(n).toLocaleString("ru-RU",{maximumFractionDigits:2}),delta=n=>n==null?"—":(n>0?"+":"")+fmt(n);
+ const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ return `<section class="card memory-card period-comparison"><div class="section-head"><div><span class="eyebrow">АНАЛИТИКА</span><h2>Сравнение периодов</h2></div></div><form class="memory-form" data-period-compare>
+ <label>Источник<select name="source"><option value="remarked" ${s.form.source==="iiko"?"":"selected"}>ReMarked · гости и лояльность</option><option value="iiko" ${s.form.source==="iiko"?"selected":""}>iiko · продажи и себестоимость</option></select></label>
+ <button type="button" class="outline-button" data-compare-objects ${disabled}>Загрузить предприятия</button>
+ <label>Предприятие<select name="objectId" required><option value="">Выберите предприятие</option>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${s.form.objectId===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ <label>Способ сравнения<select name="preset" data-compare-preset><option value="custom">Произвольные периоды</option><option value="previous">Предыдущий равный период</option><option value="year">Те же даты прошлого года</option></select></label>
+ <div class="period-pair"><fieldset><legend>Период A · отчётный</legend><label>С<input name="aStart" type="date" required value="${v("aStart")}"></label><label>По<input name="aEnd" type="date" required value="${v("aEnd")}"></label></fieldset><fieldset><legend>Период B · базовый</legend><label>С<input name="bStart" type="date" required value="${v("bStart")}"></label><label>По<input name="bEnd" type="date" required value="${v("bEnd")}"></label></fieldset></div>
+ <button ${disabled}>Сравнить периоды</button></form><p role="status">${escapeHtml(s.error|| (s.busy?"Загрузка двух отчётов…":""))}</p>
+ ${r?`<p>${escapeHtml(r.a.start)} — ${escapeHtml(r.a.end)} против ${escapeHtml(r.b.start)} — ${escapeHtml(r.b.end)} · ${r.a.days} / ${r.b.days} дней</p>${r.warning?`<p role="alert">${escapeHtml(r.warning)}</p>`:""}<div class="period-metrics">${r.rows.map(m=>`<article class="card period-metric"><h3>${escapeHtml(m.label)}</h3><div class="period-values"><div><small>Период A</small><b>${fmt(m.a)} ${escapeHtml(m.unit)}</b></div><div><small>Период B</small><b>${fmt(m.b)} ${escapeHtml(m.unit)}</b></div></div><p>Изменение: <strong>${delta(m.delta)} ${m.rate?"п.п.":escapeHtml(m.unit)}</strong>${m.relative==null?"":` · ${delta(m.relative)}%`}</p></article>`).join("")}</div><button class="outline-button" data-compare-alex ${r.comparable&&!chatBusy?"":"disabled"}>Разобрать изменения с ALEX</button>`:""}<p>Периоды включают обе даты. Отсутствие данных не означает ноль. ReMarked — маркетинговая выборка, не общая выручка.</p></section>`;
+}
+function compareDate(v){return /^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;}
+function applyComparePreset(form){
+ const a=form.elements.aStart.value,b=form.elements.aEnd.value,mode=form.elements.preset.value;
+ if(!compareDate(a)||!compareDate(b)||a>b||mode==="custom")return;
+ const day=86400000,iso=t=>new Date(t).toISOString().slice(0,10);
+ if(mode==="previous"){form.elements.bEnd.value=iso(Date.parse(a)-day);form.elements.bStart.value=iso(Date.parse(a)-(1+(Date.parse(b)-Date.parse(a))/day)*day);}
+ else if(mode==="year"){const prev=v=>{const [y,m,d]=v.split("-").map(Number);return iso(Date.UTC(y-1,m-1,Math.min(d,new Date(Date.UTC(y-1,m,0)).getUTCDate())));};form.elements.bStart.value=prev(a);form.elements.bEnd.value=prev(b);}
+}
+document.addEventListener("change",e=>{const f=e.target.form;if(f?.matches("[data-period-compare]")&&["preset","aStart","aEnd"].includes(e.target.name))applyComparePreset(f);});
+document.addEventListener("click",async e=>{
+ const button=e.target.closest("[data-compare-objects]");if(!button||LOCAL_FIXTURE||periodCompare.busy&&periodCompare.epoch===sessionEpoch)return;
+ const epoch=sessionEpoch,form=Object.fromEntries(new FormData(button.form));periodCompare={epoch,form,objects:[],busy:true,result:null,error:""};const state=periodCompare;render();
+ try{const d=await apiRequest("/v1/integrations/connections");if(epoch===sessionEpoch&&state===periodCompare)state.objects=(d.objects||[]).filter(o=>o.active!==false);}
+ catch{if(epoch===sessionEpoch&&state===periodCompare)state.error="Не удалось загрузить предприятия.";}
+ finally{if(epoch===sessionEpoch&&state===periodCompare){state.busy=false;if(activePath==="/analytics")render();}}
+});
+document.addEventListener("submit",async e=>{
+ const f=e.target;if(!f.matches("[data-period-compare]"))return;e.preventDefault();
+ if(LOCAL_FIXTURE||periodCompare.busy&&periodCompare.epoch===sessionEpoch)return;
+ const v=Object.fromEntries(new FormData(f)),epoch=sessionEpoch,objects=periodCompare.objects||[],max=v.source==="iiko"?31:365;
+ const range=(start,end)=>({start,end,days:compareDate(start)&&compareDate(end)?(Date.parse(end)-Date.parse(start))/86400000+1:0});
+ const a=range(v.aStart,v.aEnd),b=range(v.bStart,v.bEnd);
+ periodCompare={epoch,form:v,objects,busy:false,result:null,error:""};const state=periodCompare;
+ if(!["iiko","remarked"].includes(v.source)||!objects.some(o=>o.id===v.objectId)||[a,b].some(p=>p.days<1||p.days>max)){state.error="Выберите предприятие и два корректных периода до "+max+" дней.";render();return;}
+ state.busy=true;render();
+ try{
+ const load=async p=>{const d=await apiRequest(v.source==="iiko"?"/v1/finance/iiko/sales":"/v1/integrations/connections/remarked/analytics",{method:"POST",body:JSON.stringify({objectId:v.objectId,start:p.start,end:p.end})});if(d.report?.period?.start!==p.start||d.report?.period?.end!==p.end)throw Error("period");return d.report;};
+ const x=await load(a);if(epoch!==sessionEpoch||state!==periodCompare)return;const y=await load(b);if(epoch!==sessionEpoch||state!==periodCompare)return;
+ const iiko=v.source==="iiko";
+ if(iiko&&(x.objectId!==v.objectId||y.objectId!==v.objectId||x.currency!==y.currency||x.taxBasis!==y.taxBasis||!x.currency||!["net","gross"].includes(x.taxBasis)))throw Error("scope");
+ const complete=iiko?true:x.coverage?.complete===true&&y.coverage?.complete===true;
+ const comparable=complete&&a.days===b.days;
+ const defs=iiko?[["Выручка",x.revenue,y.revenue,x.currency,false],["Себестоимость",x.cost,y.cost,x.currency,false],["Доля себестоимости",x.foodCost,y.foodCost,"%",true],["Выручка в день",x.revenue==null?null:x.revenue/a.days,y.revenue==null?null:y.revenue/b.days,x.currency,false]]:[["Продажи в выборке",x.observedSalesAmount,y.observedSalesAmount,"₽",false],["Чеки",x.salesReceipts,y.salesReceipts,"",false],["Идентифицированные гости",x.identifiedGuests,y.identifiedGuests,"",false],["Повторные гости",x.retention?.repeatRate,y.retention?.repeatRate,"%",true],["Средний чек",x.salesReceipts>0?x.observedSalesAmount/x.salesReceipts:null,y.salesReceipts>0?y.observedSalesAmount/y.salesReceipts:null,"₽",false]];
+ const num=n=>typeof n==="number"&&Number.isFinite(n)?n:null;
+ state.result={source:v.source,objectId:v.objectId,a,b,comparable,warning:!complete?"История неполная: изменения не рассчитываются.":a.days!==b.days?"Разная длительность: изменения не рассчитываются. Выберите равные периоды.":"",rows:defs.map(([label,va,vb,unit,rate])=>{const aa=num(va),bb=num(vb),delta=comparable&&aa!==null&&bb!==null?aa-bb:null;return {label,a:aa,b:bb,unit,rate,delta,relative:delta!==null&&!rate&&bb>0?delta/bb*100:null};})};
+ }catch{if(epoch===sessionEpoch&&state===periodCompare)state.error="Сравнение недоступно: проверьте подключение, права и сопоставимость отчётов.";}
+ finally{if(epoch===sessionEpoch&&state===periodCompare){state.busy=false;if(activePath==="/analytics")render();}}
+});
+document.addEventListener("click",e=>{if(!e.target.closest("[data-compare-alex]")||chatBusy||periodCompare.epoch!==sessionEpoch||!periodCompare.result?.comparable)return;if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй сравнение периодов одного предприятия. Отдели факты от причин-гипотез, предложи проверяемые действия. Не создавай задач без подтверждения. "+JSON.stringify(periodCompare.result);navigate("/alex");});
+
 function reportsPage(){
  const o=managementOverview(),f=o.finance;
  return `<main class="workspace">${pageTitle("Бизнес","ПОКАЗАТЕЛИ И РЕШЕНИЯ")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
  <section class="kpi-grid">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Текущий отчёт":"Нет данных",f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"chart",f?"Текущий отчёт":"Нет данных","%")}</section>
  <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","Доходы, расходы и инвестиции"],["/guests","users","Гости и лояльность","Посещения и ценность гостей"],["/tasks","check","Задачи и поручения","Доски и контроль исполнения"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
- ${businessUI.reportPanel()}${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
+ ${periodComparisonPanel()}${businessUI.reportPanel()}${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
 }
 function memoryPage() {
  return `<main class="workspace memory-workspace">
@@ -629,7 +684,6 @@ async function previewDocument(form){
  try{const file=data.get("file"), classification=data.get("classification");if(!["public","internal","confidential","restricted"].includes(classification))throw Error("Укажите классификацию");if(!file||file.size>10000000)throw Error("Максимум 10 МБ");let rows,parsed;if(/\\.xlsx$/i.test(file.name)){rows=await readFinanceFile(file,{sheet:Number(data.get("sheet")),ExcelJS:globalThis.ExcelJS});}else{if(location.hostname!=="127.0.0.1"||! /\\.(docx|pdf)$/i.test(file.name))throw Error("Просмотр документов Word и PDF пока недоступен.");const response=await fetch("/__local/document-preview?format="+file.name.split(".").pop().toLowerCase(),{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Local-Preview":"1"},body:file});if(!response.ok)throw Error("Ошибка извлечения");parsed=await response.json();}if(epoch!==sessionEpoch||generation!==documentGeneration)return;localDocument={name:file.name,classification,rows,parsed};}catch(e){if(epoch!==sessionEpoch||generation!==documentGeneration)return;documentError=userError(e);}if(activePath==="/knowledge")render();
 }
 
-let taskDraft=null,taskStatus="";
 let decisionDraft=null;
 let alexTaskState={decision:null,busy:false,status:"",locked:false};
 let unifiedResult=null,unifiedBusy=false;
@@ -1065,8 +1119,6 @@ document.addEventListener("click", event => {
  if(event.target.closest("[data-core-check]")){void checkCore();return;}
  const unifiedButton=event.target.closest("[data-unified]");if(unifiedButton){void runUnified(unifiedButton.dataset.unified);return;}
  if(event.target.closest("[data-decision-alex]")&&decisionDraft?.deviation&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик для АЛЕКСА?"))return;chatDraft="Проанализируй отклонение по введённым пользователем данным. Отдели факты от гипотез, предложи ответственного, срок и критерий проверки. Не выполняй внешних действий. "+JSON.stringify(decisionDraft);navigate("/alex");return;}
- if(event.target.closest("[data-task-confirm]")&&taskDraft){taskStatus="Локально подтверждено. Задача на доске ещё не создана.";render();return;}
- if(event.target.closest("[data-task-alex]")&&taskDraft&&!chatBusy){if(chatDraft&&!confirm("Заменить черновик для АЛЕКСА?"))return;chatDraft="Предложи корректирующее мероприятие и текст задачи. Не выполняй внешних действий. Черновик: "+JSON.stringify(taskDraft);navigate("/alex");return;}
  if(event.target.closest("[data-document-clear]")){documentGeneration++;localDocument=null;documentError="";render();return;}
  const share=event.target.closest("[data-finance-share]");if(share){const draft=financeContexts[share.dataset.financeShare];if(!draft||chatBusy||draft.length>12000)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=draft;navigate("/alex");return;}
  if(event.target.closest("[data-yandex-signin]")){void startYandex();return;}
@@ -1116,7 +1168,6 @@ document.addEventListener("input", event=>{const form=event.target.form;if(form?
 document.addEventListener("change",event=>{const form=event.target.form;if(form?.dataset.finance)saveFinanceDraft(form);});
 document.addEventListener("submit", async event => {
  if(event.target.dataset.decision==="compare"){event.preventDefault();const d=Object.fromEntries(new FormData(event.target));const a=Number(d.actual),t=Number(d.target),tol=Number(d.tolerance);if(!d.approved||![a,t,tol].every(Number.isFinite)||tol<0)return;decisionDraft={scope:d.scope,period:d.period,metric:d.metric,unit:d.unit,actual:a,target:t,tolerance:tol,direction:d.direction,source:d.source,plan:d.plan,delta:a-t,deviation:(d.direction==="max"?a-t:t-a)>tol};render();return;}
- if(event.target.dataset.task==="prepare"){event.preventDefault();const d=new FormData(event.target);taskDraft=Object.fromEntries(["title","description","project","board","column"].map(k=>[k,String(d.get(k)||"").trim()]));taskStatus="Ожидает локального подтверждения";render();return;}
  if(event.target.dataset.document==="preview"){event.preventDefault();await previewDocument(event.target);return;}
  if (event.target.dataset.finance) { event.preventDefault(); await handleFinance(event.target); return; }
  if (event.target.id === "alex-form") { event.preventDefault(); await sendChat(String(new FormData(event.target).get("message") || "").trim()); return; }
