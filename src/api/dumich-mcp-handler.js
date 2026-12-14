@@ -1,13 +1,15 @@
+import {BUSINESS_READ_SCOPE,businessSpecs,runBusinessTool} from "./dumich-mcp-business.js";
 import { createProviderRegistry } from "../integrations/provider-registry.js";
 
 const VERSION = "2025-03-26";
+const SERVER_VERSION="2.0.0";
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
 });
-const tool = (name, description, properties = {}, required = []) => {
+const tool = (name, description, properties = {}, required = [], scopes = ["openid"]) => {
   // All tools require an authenticated MCP resource token. These hints do not grant access.
   const readOnly = true;
-  const securitySchemes = [{ type: "oauth2", scopes: ["openid"] }];
+  const securitySchemes = [{ type: "oauth2", scopes }];
   return {
     name, title: name.replaceAll("_", " "), description,
     inputSchema: { type: "object", properties, required, additionalProperties: false },
@@ -27,7 +29,7 @@ const diagnostics = [
   tool("dumich_capabilities", "Перечень реально объявленных инструментов MCP."),
   tool("dumich_integration_status", "Статус конфигурации внутренних досок DUMICH. Не является проверкой подключения внешних сервисов.")
 ];
-const tools = diagnostics;
+const businessTools=businessSpecs.map(([name,description,properties,required])=>tool(name,description,properties,required,["openid",BUSINESS_READ_SCOPE]));
 function rpcError(id, code, message) { return json({ jsonrpc: "2.0", id, error: { code, message } }); }
 function result(id, value) { return json({ jsonrpc: "2.0", id, result: value }); }
 function textResult(value) {
@@ -38,11 +40,12 @@ async function readBody(request) {
   if (Buffer.byteLength(raw, "utf8") > 100_000) throw Object.assign(new Error("Request too large"), { status: 413 });
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON-RPC body"), { status: 400 }); }
 }
-export async function handleDumichMcp({ request, tenantId, actorId, env, pool }) {
+export async function handleDumichMcp({ request, tenantId, actorId, role, businessAuthorized=false, env, pool, rawPool, audit, clock }) {
   if (typeof actorId !== "string" || !actorId.trim()) { discoveryLog("rejected", { reason: "actor_required" }); return json({error:"actor_required"},403); }
   // The host has verified the JWT, active membership and role before dispatch.
   if (typeof tenantId !== "string" || !tenantId.trim()) { discoveryLog("rejected", { reason: "tenant_required" }); return json({error:"tenant_required"},403); }
-  const visibleTools = diagnostics;
+  const enabled=businessAuthorized===true&&["owner","admin"].includes(role)&&env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_MCP_BUSINESS_READ_ENABLED==="true"&&env.DUMICH_ORGANIZATION_ENABLED==="true"&&!!rawPool&&!!audit;
+  const visibleTools = enabled?[...diagnostics,...businessTools]:diagnostics;
   if (request.method === "GET") { discoveryLog("get_not_supported"); return new Response(null, {status:405,headers:{allow:"POST","cache-control":"no-store"}}); }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!pool) { discoveryLog("rejected", {reason:"database_not_configured"}); return json({ error: "database_not_configured" }, 503); }
@@ -57,8 +60,8 @@ export async function handleDumichMcp({ request, tenantId, actorId, env, pool })
     return result(id, {
       protocolVersion: requested === VERSION ? requested : VERSION,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "dumich-ai", version: "1.0.0" },
-      instructions: "DUMICH AI diagnostics. Tasks are managed in native DUMICH Task Boards."
+      serverInfo: { name: "dumich-ai", version: SERVER_VERSION },
+      instructions: enabled?"Доступ только на чтение. Сначала получите список предприятий, затем выберите объект и период. Данные разных объектов не объединяйте. Отсутствие данных не означает нулевые показатели.":"Диагностика DUMICH AI. Доступ к рабочим данным не предоставлен."
     });
   }
   if (message.method === "ping") return result(id, {});
@@ -70,8 +73,12 @@ export async function handleDumichMcp({ request, tenantId, actorId, env, pool })
   if (message.method !== "tools/call") { discoveryLog("unsupported_method", { method: message.method === "server/discover" ? "server/discover" : "other" }); return rpcError(id, -32601, "Method not found"); }
   const name = message.params?.name;
   const args = message.params?.arguments ?? {};
-  const known = tools.some(item => item.name === name);
+  const known = visibleTools.some(item => item.name === name);
   if (!known) return rpcError(id, -32602, "Unknown tool");
+  if(businessTools.some(t=>t.name===name)){
+    try{return result(id,textResult(await runBusinessTool({name,args,actor:{id:actorId,tenantId,role},pool:rawPool,tenantPool:pool,env,audit,clock})));}
+    catch(e){const safe={invalid_arguments:"Проверьте объект и период.",forbidden:"Недостаточно прав.",object_unavailable:"Выберите доступный объект.",unknown_tool:"Инструмент недоступен."};return result(id,{...textResult({status:"error",message:safe[e.code]||"Источник недоступен. Проверьте подключение и права."}),isError:true});}
+  }
   if (name === "dumich_list_integrations") return result(id, textResult({ providers: createProviderRegistry().catalog().map(({implemented,...p}) => ({...p, configured: null})) }));
   if (name === "dumich_health") return result(id, textResult({ mcp: "available", upstreamVerified: false }));
   if (name === "dumich_database_health") {
@@ -85,7 +92,7 @@ export async function handleDumichMcp({ request, tenantId, actorId, env, pool })
       return result(id, { ...textResult({ database: "unavailable" }), isError: true });
     }
   }
-  if (name === "dumich_version") return result(id, textResult({ protocolVersion: VERSION, serverVersion: "1.0.0" }));
+  if (name === "dumich_version") return result(id, textResult({ protocolVersion: VERSION, serverVersion: SERVER_VERSION }));
   if (name === "dumich_capabilities") return result(id, textResult({ tools: visibleTools.map(item => item.name) }));
   if (name === "dumich_integration_status") return result(id, textResult({ taskBoards: { configured: env.DUMICH_TASK_BOARDS_ENABLED === "true", connectivity: "internal" } }));
   return rpcError(id,-32602,"Unknown tool");
