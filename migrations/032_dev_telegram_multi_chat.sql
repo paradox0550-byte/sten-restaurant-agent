@@ -49,4 +49,23 @@ END $$;
 ALTER FUNCTION dumich_connect.set_telegram_chat(uuid,bigint,text,boolean) OWNER TO dumich_connect_runtime;
 REVOKE ALL ON FUNCTION dumich_connect.set_telegram_chat(uuid,bigint,text,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_connect.set_telegram_chat(uuid,bigint,text,boolean) TO dumich_app_dev;
+CREATE OR REPLACE FUNCTION dumich_connect.guard_telegram_admin(c text,b uuid,m text,require_binding boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE t text:=current_setting('app.tenant_id',true); a text:=current_setting('app.actor_id',true); r dumich_connect.connections%ROWTYPE;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=t AND auth_user_id=a AND status='active' AND role IN ('owner','admin')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+ SELECT * INTO r FROM dumich_connect.connections WHERE tenant_id=t AND provider='telegram' AND enabled AND state='verified' AND (external_id=c OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings cb WHERE cb.tenant_id=t AND cb.connection_id=connections.connection_id AND cb.chat_id=c AND cb.enabled AND cb.revision=connections.revision AND cb.object_id=connections.object_id)) FOR UPDATE;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM dumich_org.objects WHERE tenant_id=t AND object_id=r.object_id AND active) THEN RAISE EXCEPTION 'Connection unavailable' USING ERRCODE='42501'; END IF;
+ IF require_binding AND NOT EXISTS(SELECT 1 FROM dumich_connect.telegram_webhooks WHERE tenant_id=t AND connection_id=r.connection_id AND revision=r.revision AND state='active') THEN RAISE EXCEPTION 'Webhook unavailable' USING ERRCODE='42501'; END IF;
+ IF m IS NOT NULL THEN
+  SELECT rt.board_id INTO b FROM dumich_telegram.inbox i JOIN dumich_telegram.routes rt ON rt.tenant_id=i.tenant_id AND rt.chat_id=i.chat_id AND rt.department=i.department WHERE i.tenant_id=t AND i.chat_id=c AND i.message_id=m AND i.review_status='pending';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Route unavailable' USING ERRCODE='42501'; END IF;
+ END IF;
+ IF b IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dumich_tasks.boards WHERE tenant_id=t AND board_id=b AND object_id=r.object_id) THEN RAISE EXCEPTION 'Restaurant mismatch' USING ERRCODE='42501'; END IF;
+END $$;
+ALTER FUNCTION dumich_connect.guard_telegram_admin(text,uuid,text,boolean) OWNER TO dumich_connect_runtime;
+REVOKE ALL ON FUNCTION dumich_connect.guard_telegram_admin(text,uuid,text,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_connect.guard_telegram_admin(text,uuid,text,boolean) TO dumich_app_dev;
+
+
 COMMIT;
