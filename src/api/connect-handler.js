@@ -21,6 +21,11 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
   const body=await readJson(request,8192),google=createGoogleConnect({pool,actor,env});
   return json(googleCheck?await google.check(googleCheck[1],body?.revision):path.endsWith("/begin")?await google.begin(body):await google.finish(body));
  }
+ const historical=/^\/v1\/integrations\/connections\/remarked\/analytics$/.test(path);
+ if(historical&&request.method==="POST"){
+ const b=await readJson(request,4096);
+ return json({report:await runtime.historicalGuestAnalytics(b?.objectId,{start:b?.start,end:b?.end})});
+ }
  const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report)$/.exec(path);
  if(rm){
  if(env.DUMICH_CONNECT_REMARKED_ENABLED!=="true")return json({error:"feature_disabled"},503);
