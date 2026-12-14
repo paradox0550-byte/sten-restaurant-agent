@@ -100,7 +100,19 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
   }
   if(provider==="remarked"){
    if(credentials.purchasesToken){
-    const day=yesterday("Europe/Moscow"),start=new Date(Date.parse(day)-6*86400000).toISOString().slice(0,10),report=await remarked(row,credentials).report({start,end:day});
+    const day=yesterday("Europe/Moscow"),start=new Date(Date.parse(day)-6*86400000).toISOString().slice(0,10);
+    let report;
+    try{report=await remarked(row,credentials).report({start,end:day});}
+    catch(e){
+     if(![401,403].includes(e?.upstreamStatus))throw e;
+     // A point-specific denial does not prove that the token is invalid.
+     const to=new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
+     const probe=await guarded("https://app.remarked.ru/api/v1/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"PurchasesApi.GetPurchasesData",params:{token:credentials.purchasesToken,from:start+" 00:00:00",to:to+" 00:00:00",order:"DESC",limit:1,offset:0,with_items:false}})});
+     const p=await probe.json();
+     if(p?.jsonrpc!=="2.0"||p.id!==1||p.result?.status!=="ok"||!Array.isArray(p.result.data)||p.result.data.length>1)throw fail("INVALID_RESPONSE",502);
+     // Never return or persist unscoped receipts or their guest data.
+     return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"accepted",permission:"purchases_read",mapping:"point_access_denied"}};
+    }
     return {verified:report.mapping==="point_matched",...(report.mapping==="point_matched"?{}:{errorCode:"PERMISSION_UNVERIFIED"}),health:{authorization:"accepted",permission:"purchases_read",mapping:report.mapping}};
    }
    const client=new ReMarkedReadClient({cashboxToken:credentials.cashboxToken,fetchImpl:guarded});
