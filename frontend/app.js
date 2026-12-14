@@ -501,20 +501,20 @@ function memoryPage() {
 function alexPage() {
  const history = conversations.length
    ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
-   : `<div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>${conversationsLoading ? "Загрузка истории…" : "История пока пуста"}</b><p>Создайте первый диалог. История будет храниться в вашей организации и аккаунте.</p></div>`;
+   : `<div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>${conversationsLoading ? "Загрузка истории…" : "История пока пуста"}</b><p>Начните новый диалог.</p></div>`;
  const transcript = conversationMessages.length
    ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? "DUMICH" : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p></article>`).join("")
-   : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Ваш помощник по бизнесу"}</h2><p>Создайте или выберите диалог и отправьте сообщение. История сохраняется в вашем аккаунте.</p><div class="capability-chips"><span>Защищённый вход</span><span>История диалогов</span><span>Данные организации</span></div></div>`;
+   : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Ваш помощник по бизнесу"}</h2><p>Начните с вопроса о бизнесе.</p><div class="capability-chips"><a data-route="/finance" href="${appUrl('/finance')}">Финансы</a><a data-route="/tasks" href="${appUrl('/tasks')}">Задачи</a><a data-route="/guests" href="${appUrl('/guests')}">Гости</a></div></div>`;
  return `<main class="workspace alex-workspace">
-  ${pageTitle("ALEX — AI директор", "РАБОЧЕЕ ПРОСТРАНСТВО")}
-  <p class="welcome-subtitle">Задавайте вопросы о бизнесе, анализируйте показатели и готовьте управленческие решения.</p>
+  ${pageTitle("ALEX", "РАБОЧЕЕ ПРОСТРАНСТВО")}
+  <p class="welcome-subtitle">Анализ · решения · действия</p>
   <section class="alex-layout">
-    <aside class="card conversation-sidebar"><div class="section-head"><h2>История диалогов</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
+    <aside class="card conversation-sidebar"><div class="section-head"><h2>Диалоги</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
-      <div class="conversation-list">${history}</div><div class="side-caption">ИСТОЧНИКИ И ФАЙЛЫ</div><div class="file-placeholder">${icon("database")}<span>Файлы можно просматривать в разделе «Документы»</span></div></aside>
-    <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>АЛЕКС</b><small>Помощник в управлении</small></div><span class="status-tag status-tag--muted">Рабочий помощник</span></div>
+      <div class="conversation-list">${history}</div><a class="nav-link" data-route="/knowledge" href="${appUrl("/knowledge")}">${icon("book")}<span>Документы</span></a></aside>
+    <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>АЛЕКС</b><small>Помощник в управлении</small></div></div>
       <div class="chat-transcript">${transcript}</div>
-      <form id="alex-form" class="chat-composer"><input name="message" type="text" maxlength="12000" required aria-label="Сообщение АЛЕКСУ" value="${escapeHtml(chatDraft.replace(/\n/g," "))}" placeholder="${activeConversationId ? "Сообщение АЛЕКСУ…" : "Создайте или выберите диалог"}" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}><button type="submit" aria-label="Отправить" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}>${icon("arrow")}</button></form><small role="status">${chatBusy ? "Запрос выполняется…" : "При ошибке проверьте историю диалога перед повторной отправкой."}</small>
+      <form id="alex-form" class="chat-composer"><input name="message" type="text" maxlength="12000" required aria-label="Сообщение АЛЕКСУ" value="${escapeHtml(chatDraft.replace(/\n/g," "))}" placeholder="${activeConversationId ? "Сообщение АЛЕКСУ…" : "Создайте или выберите диалог"}" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}><button type="submit" aria-label="Отправить" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}>${icon("arrow")}</button></form><small role="status">${chatBusy ? "Запрос выполняется…" : ""}</small>
     </section>
   </section>
  </main>`;
