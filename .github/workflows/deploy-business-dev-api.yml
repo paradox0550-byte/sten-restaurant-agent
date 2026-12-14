@@ -43,7 +43,14 @@ jobs:
           for i in $(seq 1 12); do
             if curl --fail --silent --max-time 20 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" | jq -e '.status=="ok" and .secureRuntime.ready==true' >/dev/null && test "$(curl --silent --max-time 20 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -o /tmp/business-denied.json -w '%{http_code}' "$url/v1/business/operations?start=2026-12-01&end=2026-12-31")" = 401 && jq -e '.error=="INVALID_TOKEN_AUDIENCE"' /tmp/business-denied.json >/dev/null; then
               test "$(curl --silent --max-time 20 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
-              echo "Dev API healthy; business route denies service credentials"
+              rpc() {
+                curl --fail --silent --show-error --max-time 20 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -H "Content-Type: application/json" --data "$1" "$url/mcp"
+              }
+              rpc '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq -e '(.result.tools | length)==6 and all(.result.tools[]; .annotations.readOnlyHint==true) and ([.result.tools[].name] | index("dumich_business_list")==null)' >/dev/null
+              rpc '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dumich_version","arguments":{}}}' | jq -e '(.result.content[0].text | fromjson | .serverVersion)=="2.0.0"' >/dev/null
+              rpc '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dumich_business_list","arguments":{}}}' | jq -e '.error.code==-32602' >/dev/null
+              test "$(curl --silent --max-time 20 -H "Content-Type: application/json" --data '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' -o /dev/null -w '%{http_code}' "$url/mcp")" = 401
+              echo "Dev API healthy; MCP 2.0 diagnostic staging accepted; business data inaccessible to service and unauthenticated requests"
               exit 0
             fi
             sleep 5
