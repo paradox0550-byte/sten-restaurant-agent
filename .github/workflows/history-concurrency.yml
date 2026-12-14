@@ -13,7 +13,7 @@ jobs:
         image: postgres:18
         env:
           POSTGRES_PASSWORD: fixture
-          POSTGRES_DB: history_fixture
+          POSTGRES_DB: neondb
         ports:
           - 5432:5432
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
@@ -30,7 +30,7 @@ jobs:
           PGPASSWORD: fixture
           PGHOST: 127.0.0.1
           PGUSER: postgres
-          PGDATABASE: history_fixture
+          PGDATABASE: neondb
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE dumich_app_dev NOLOGIN NOSUPERUSER NOBYPASSRLS'
@@ -42,7 +42,7 @@ jobs:
           PGHOST: 127.0.0.1
           PGUSER: postgres
           PGPASSWORD: fixture
-          PGDATABASE: history_fixture
+          PGDATABASE: neondb
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
