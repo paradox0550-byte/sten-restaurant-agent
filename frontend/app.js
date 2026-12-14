@@ -505,7 +505,7 @@ function alexPage() {
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX", "РАБОЧЕЕ ПРОСТРАНСТВО")}
   <p class="welcome-subtitle">Анализ · решения · действия</p>
-  <section class="alex-layout">
+  <section class="card memory-card"><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl><button class="outline-button" data-decision-alex>Подготовить решение с ALEX</button><a class="nav-link" data-route="/tasks" href="${appUrl("/tasks")}">Перейти к созданию задачи</a>`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section><section class="alex-layout">
     <aside class="card conversation-sidebar"><div class="section-head"><h2>Диалоги</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
       <div class="conversation-list">${history}</div><a class="nav-link" data-route="/knowledge" href="${appUrl("/knowledge")}">${icon("book")}<span>Документы</span></a></aside>
