@@ -1,4 +1,4 @@
--- Disposable fixture after connect-runtime-acl.sql and migrations 008–023.
+-- Disposable fixture after connect-runtime-acl.sql and migrations 008–023, 036.
 INSERT INTO dumich_tasks.boards(tenant_id,board_id,title,object_id) VALUES
  ('tenant-a','60000000-0000-4000-8000-000000000001','A board','10000000-0000-4000-8000-000000000001'),
  ('tenant-a','60000000-0000-4000-8000-000000000002','A2 board','10000000-0000-4000-8000-000000000002');
@@ -24,6 +24,18 @@ DO $$ BEGIN
  IF NOT dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','1','1','kitchen','normal') THEN RAISE EXCEPTION 'duplicate not acknowledged';END IF;
  IF has_table_privilege(current_user,'dumich_connect.telegram_webhooks','SELECT') THEN RAISE EXCEPTION 'webhook secret digest exposed';END IF;
 END $$;
+-- A clean recheck preserves a current webhook, but a pause still revokes it.
+BEGIN;
+SELECT dumich_connect.manage('check','70000000-0000-4000-8000-000000000001','{"revision":3,"verified":true,"health":{"permission":"bot_chat_membership","authorization":"accepted","mapping":"chat_membership_confirmed"}}');
+DO $$ BEGIN
+ IF NOT dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','2','2','kitchen','normal') THEN RAISE EXCEPTION 'valid webhook lost on recheck';END IF;
+ IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('b',64),'-123','3','3','kitchen','normal') THEN RAISE EXCEPTION 'wrong secret after recheck';END IF;
+END $$;
+SELECT dumich_connect.manage('check','70000000-0000-4000-8000-000000000001','{"revision":4,"verified":false,"health":{},"errorCode":"AUTH_DENIED"}');
+DO $$ BEGIN
+ IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','4','4','kitchen','normal') THEN RAISE EXCEPTION 'failed recheck accepted';END IF;
+END $$;
+ROLLBACK;
 SELECT dumich_connect.manage('pause','70000000-0000-4000-8000-000000000001','{"revision":3}');
 DO $$ BEGIN
  IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','2','2','kitchen','normal') THEN RAISE EXCEPTION 'paused webhook accepted';END IF;

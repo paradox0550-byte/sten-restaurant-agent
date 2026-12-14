@@ -47,3 +47,37 @@ test("due runner does not allow cross-tenant envelope or proceed on failed claim
  const runtime=createConnectRuntime({pool:fakePool((op)=>{ops.push(op);return op==="resolve"?current:null;}),actor});
  assert.deepEqual(await runtime.runDue(id),{status:"skipped"});assert.deepEqual(ops,["resolve","claim"]);
 });
+
+test("only the selected tenant, connection and revision can request archived ReMarked days",async()=>{
+ const {createHash}=await import("node:crypto");
+ const {vaultFor}=await import("../src/integrations/connect-runtime.js");
+ const target=(tenant,k,revision)=>createHash("sha256").update(JSON.stringify([tenant,k,String(revision)])).digest("hex");
+ const env={DUMICH_CONNECT_ACTIVE_VERSION:"v1",DUMICH_CONNECT_KEYS_JSON:JSON.stringify({v1:randomBytes(32).toString("hex")}),
+  DUMICH_CONNECT_REMARKED_ENABLED:"true",DUMICH_WORKER_SCOPED_EXECUTION:"true",
+  DUMICH_REMARKED_HISTORY_ENABLED:"true",DUMICH_REMARKED_HISTORY_KEY:randomBytes(32).toString("hex"),
+  DUMICH_REMARKED_HISTORY_DAYS:"1",DUMICH_REMARKED_BACKFILL_FROM:"2024-01-01"};
+ const scope={tenantId:actor.tenantId,objectId,provider:"remarked",connectionId:id};
+ const row={tenant_id:actor.tenantId,connection_id:id,object_id:objectId,revision:"2",external_id:"42",provider:"remarked",
+  envelope:vaultFor(env).seal(scope,{purchasesToken:"fixture"})};
+ for(const [hash,expected] of [
+  [target(actor.tenantId,id,2),"2024-01-01"],[target(actor.tenantId,id,1),"2026-03-01"],
+  [target("tenant-b",id,2),"2026-03-01"],[target(actor.tenantId,randomUUID(),2),"2026-03-01"]
+ ]){
+  let loaded,claim;
+  const pool={connect:async()=>({release(){},async query(sql,p){
+   if(sql.includes("worker_manage")){
+    if(p[0]==="claim")claim=JSON.parse(p[2]).claimId;
+    return {rows:[{result:p[0]==="resolve"?row:true}]};
+   }
+   if(sql.includes("worker_history")){
+    assert.equal(p[0],"coverage");assert.equal(p[3],claim);
+    return {rows:[{result:p[4]==="2026-03-01"?[p[4]]:[]}]};
+   }
+   return {rows:[]};
+  }})};
+  const runtime=createConnectRuntime({pool,actor,env:{...env,DUMICH_REMARKED_BACKFILL_TARGET:hash},
+   adapters:{guestSales:async(_row,_credentials,period)=>{loaded=period.start;return {};}}});
+  assert.deepEqual(await runtime.runDue(id,new Date("2026-03-02T09:00:00Z")),{status:"success"});
+  assert.equal(loaded,expected);
+ }
+});

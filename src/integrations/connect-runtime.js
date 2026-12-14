@@ -1,7 +1,7 @@
 import {createRemarkedPurchasesAdapter} from "./loyalty/remarked-purchases.js";
 import {historicalAnalytics} from "./loyalty/historical-analytics.js";
-import {nextHistoryWindow} from "./loyalty/history-windows.js";
-import {randomUUID} from "node:crypto";
+import {planScheduledHistory} from "./loyalty/history-windows.js";
+import {createHash,randomUUID} from "node:crypto";
 import {createCredentialVault} from "./credential-vault.js";
 import {createIikoAdapter} from "./iiko/cloud-adapter.js";
 import {ReMarkedReadClient} from "./loyalty/remarked-client.js";
@@ -242,11 +242,13 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const raw=env.DUMICH_REMARKED_HISTORY_KEY;
  if(typeof raw!=="string"||! /^[0-9a-fA-F]{64}$/.test(raw))throw fail("VAULT_UNAVAILABLE",503);
  const historyDays=Number(env.DUMICH_REMARKED_HISTORY_DAYS??"30");
- if(!Number.isInteger(historyDays)||historyDays<1||historyDays>365)throw fail("invalid_history_window",400);
- const first=new Date(Date.parse(day)-(historyDays-1)*86400000).toISOString().slice(0,10);
- const covered=await repository.history("coverage",id,revision,{start:first,end:day},null,claimId);
- if(!Array.isArray(covered))throw fail("INVALID_RESPONSE",502);
- period=nextHistoryWindow({closedThrough:day,covered,historyDays})??period;
+ // A new connection or revision must not inherit another import's scope.
+ const backfill=env.DUMICH_WORKER_SCOPED_EXECUTION==="true"&&
+  env.DUMICH_REMARKED_BACKFILL_TARGET===createHash("sha256").update(JSON.stringify([row.tenant_id,id,String(row.revision)])).digest("hex");
+ period=await planScheduledHistory({
+  closedThrough:day,historyDays,backfillFrom:backfill?env.DUMICH_REMARKED_BACKFILL_FROM:undefined,
+  coverage:window=>repository.history("coverage",id,revision,window,null,claimId)
+ });
  history={key:Buffer.from(raw,"hex"),scope:JSON.stringify([row.tenant_id,row.object_id,id,row.external_id]),persist:async data=>repository.history("write",id,revision,data.period,data.records,claimId)};
  }
  const report=row.provider==="remarked"?await adapters.guestSales(row,credentials,period,history):await adapters.sales(row,credentials,period);

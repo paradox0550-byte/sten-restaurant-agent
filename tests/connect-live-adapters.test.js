@@ -61,3 +61,21 @@ test("ReMarked invalid token remains denied",async()=>{
  const adapters=createConnectedAdapters({fetchImpl:async()=>new Response("",{status:401})});
  await assert.rejects(adapters.check({provider:"remarked",external_id:"1"},{purchasesToken:"fixture"}),e=>e.upstreamStatus===401);
 });
+
+test("Dev webhook diagnostics distinguish group filters from rejected bindings without logging content",async()=>{
+ const secret=randomBytes(32).toString("base64url"),log=[];
+ const request={method:"POST",headers:new Headers({"x-telegram-bot-api-secret-token":secret})};
+ const message={chat:{id:-123,type:"supergroup"},message_id:4,from:{is_bot:false},text:"Тест DUMICH — не работает тестовый принтер"};
+ const run=(msg,accepted,mode="dev")=>connectedTelegramWebhook({
+  id,request,env:{...env,DUMICH_DEPLOYMENT_ENV:mode},log:item=>log.push(item),
+  json:(body,status=200)=>({body,status}),readJson:async()=>({update_id:1,message:msg}),
+  pool:{query:async()=>{if(accepted===null)throw Error(secret);return {rows:[{accepted}]};}}
+ });
+ assert.equal((await run(message,true)).status,200);
+ assert.equal((await run(message,false)).status,200);
+ assert.equal((await run({...message,text:"Привет"},false)).status,200);
+ assert.equal((await run(message,null)).status,503);
+ await run(message,true,"production");
+ await run({...message,chat:{type:"private"}},true);
+ assert.deepEqual(log,["telegram webhook accepted_or_duplicate","telegram webhook binding_rejected","telegram webhook group_filtered","telegram webhook ingest_failed"]);
+});

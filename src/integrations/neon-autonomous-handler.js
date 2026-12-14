@@ -20,10 +20,21 @@ export async function parseSchedule(request,env,now=Date.now()){
  return {status:200};
 }
 export function verifiedDevUrl(value,expectedHost,expectedRole){
- let u;try{u=new URL(value);}catch{throw Error("dev_database_configuration");}
- if(!["postgres:","postgresql:"].includes(u.protocol)||!expectedHost||u.hostname!==expectedHost||decodeURIComponent(u.username)!==expectedRole||!u.password||u.pathname!=="/neondb"||!["require","verify-full"].includes(u.searchParams.get("sslmode"))||u.hash||u.searchParams.has("options")||u.searchParams.has("host")||u.searchParams.has("user")||u.searchParams.has("password")||u.searchParams.has("database")||u.searchParams.has("dbname")||u.searchParams.has("service")||u.searchParams.has("ssl"))throw Error("dev_database_configuration");
- // Only parameters that are expected for a Neon TLS URL.
- if([...u.searchParams.keys()].some(k=>!["sslmode","channel_binding"].includes(k)))throw Error("dev_database_configuration");
+ let u;
+ try{u=new URL(value);}catch{throw Error("dev_url_invalid");}
+ if(!["postgres:","postgresql:"].includes(u.protocol)||!expectedHost||u.hash||
+    (u.port&&u.port!=="5432")||u.pathname!=="/neondb")throw Error("dev_database_configuration");
+ // Neon issues both direct and pooled URLs for this one Dev compute. Always
+ // connect to the configured endpoint, never to an arbitrary host in a URL.
+ const direct="ep-royal-mountain-bg0ntrfi.c-9.eu-central-1.aws.neon.tech";
+ const pooled="ep-royal-mountain-bg0ntrfi-pooler.c-9.eu-central-1.aws.neon.tech";
+ if(expectedHost===pooled&&u.hostname===direct)u.hostname=pooled;
+ if(u.hostname!==expectedHost)throw Error("dev_host_mismatch");
+ if(u.username!==expectedRole||!u.password)throw Error("dev_identity_mismatch");
+ if(u.searchParams.getAll("sslmode").length!==1||
+    !["require","verify-full"].includes(u.searchParams.get("sslmode")))throw Error("dev_tls_configuration");
+ if([...u.searchParams.keys()].some(k=>!["sslmode","channel_binding"].includes(k))||
+    u.searchParams.getAll("channel_binding").length>1)throw Error("dev_url_options");
  return u.href;
 }
 export async function validateRuntimeRole(pool,expectedRole,group=null){
@@ -53,4 +64,19 @@ export function createNeonAutonomousHandler({env=process.env,run,now=Date.now}){
 export async function validateSyncExecutionRole(pool){
  const result=(await pool.query("SELECT current_user='dumich_sync_exec_dev' AND has_function_privilege(current_user,'dumich_connect.worker_manage(text,uuid,jsonb)','EXECUTE') AND NOT has_function_privilege(current_user,'dumich_connect.manage(text,uuid,jsonb)','EXECUTE') AND NOT has_table_privilege(current_user,'dumich_connect.credentials','SELECT') AND NOT pg_has_role(current_user,'dumich_app_dev','USAGE') AND NOT pg_has_role(current_user,'dumich_connect_runtime','USAGE') AND NOT has_function_privilege(current_user,'dumich_connect.engine_lease(text,uuid,text,jsonb)','EXECUTE') AND NOT has_function_privilege(current_user,'dumich_connect.notify_claim()','EXECUTE') AS safe")).rows[0];
  if(result?.safe!==true)throw Error("dev_sync_execution_acl");
+}
+
+// Never log raw errors, URLs, query text or trigger payloads.
+const startupErrors = new Set([
+ "dev_url_invalid","dev_host_mismatch","dev_identity_mismatch","dev_tls_configuration","dev_url_options",
+ "dev_database_configuration","dev_role_configuration","dev_sync_execution_acl",
+ "separate_dev_identities","engine_disabled","smoke_requires_disabled_providers",
+ "28P01","28000","42501","42P01","42883","42703","42702","3D000","53300",
+ "ENOTFOUND","ETIMEDOUT","ECONNRESET","ECONNREFUSED","ERR_TLS_CERT_ALTNAME_INVALID",
+ "UNABLE_TO_VERIFY_LEAF_SIGNATURE","SELF_SIGNED_CERT_IN_CHAIN"
+]);
+export function startupReason(error){
+ if(startupErrors.has(error?.code))return error.code;
+ if(startupErrors.has(error?.message))return error.message;
+ return "unknown";
 }

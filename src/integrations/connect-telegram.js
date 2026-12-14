@@ -53,7 +53,9 @@ export async function activateTelegramWebhook({pool,actor,env,id,revision,fetchI
   }
  });
 }
-export async function connectedTelegramWebhook({request,pool,env,json,readJson,id}){
+export async function connectedTelegramWebhook({request,pool,env,json,readJson,id,log=console.info}){
+ // Only fixed outcome names. Never log the body, sender, chat, bot, URL, or credentials.
+ const outcome=value=>{if(env.DUMICH_DEPLOYMENT_ENV==="dev")log("telegram webhook "+value);};
  if(env.DUMICH_CONNECT_ENABLED!=="true"||env.DUMICH_CONNECT_TELEGRAM_ENABLED!=="true"||env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  const secret=request.headers.get("x-telegram-bot-api-secret-token")||"";
@@ -67,9 +69,13 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  }
  const chat=String(update?.message?.chat?.id??"");
  const item=normalizeTelegramUpdate(update,new Set([chat]));
- if(!item)return json({ok:true});
+ if(!item){
+  if(["group","supergroup"].includes(update?.message?.chat?.type))outcome("group_filtered");
+  return json({ok:true});
+ }
  const result=await pool.query("SELECT dumich_connect.accept_telegram($1::uuid,$2,$3,$4,$5,$6,$7) AS accepted",[id,digest(secret),item.chatId,item.messageId,item.updateId,item.department,item.priority]);
- // Acknowledge and discard paused, wrong-chat, revoked or duplicate deliveries.
+ // True also covers duplicate deliveries. Only the inbox confirms a new row.
+ outcome(result.rows[0]?.accepted===true?"accepted_or_duplicate":"binding_rejected");
  return json({ok:true});
- }catch{return json({error:"telegram_ingest_failed"},503);}
+ }catch{outcome("ingest_failed");return json({error:"telegram_ingest_failed"},503);}
 }

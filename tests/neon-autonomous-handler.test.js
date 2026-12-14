@@ -37,3 +37,26 @@ test("worker executor requires restricted function and denies direct manage",asy
  assert.match(sql,/has_function_privilege\(current_user,'dumich_connect\.worker_manage\(text,uuid,jsonb\)','EXECUTE'\)/);
  assert.match(sql,/NOT has_function_privilege\(current_user,'dumich_connect\.manage\(text,uuid,jsonb\)','EXECUTE'\)/);
 });
+
+test("startup logs allow only fixed reasons and never expose failure details to callers",async()=>{
+ const {startupReason}=await import("../src/integrations/neon-autonomous-handler.js");
+ const error=Object.assign(Error("sensitive connection details"),{code:"28P01"});
+ assert.equal(startupReason(error),"28P01");
+ assert.equal(startupReason({code:"private data",message:"private data"}),"unknown");
+ assert.equal(startupReason(Error("dev_sync_execution_acl")),"dev_sync_execution_acl");
+ const response=await createNeonAutonomousHandler({env,now:()=>now,run:async()=>{throw error;}})(req());
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{status:"unavailable"});
+});
+
+test("only the exact direct Dev compute may be normalized to the configured pooler",()=>{
+ const host="ep-royal-mountain-bg0ntrfi.c-9.eu-central-1.aws.neon.tech";
+ const pooled=host.replace(".c-9","-pooler.c-9");
+ const role="dumich_engine_dev";
+ const direct="postgresql://"+role+":fixture@"+host+"/neondb?channel_binding=require&sslmode=require";
+ assert.equal(verifiedDevUrl(direct,pooled,role),direct.replace(host,pooled));
+ for(const url of [direct.replace(host,"other."+host),direct.replace(host,host+".invalid"),direct.replace(host,host+":5433"),direct+"&sslmode=disable",direct+"&host="+host,direct.replace(role,"other")]){
+  assert.throws(()=>verifiedDevUrl(url,pooled,role));
+ }
+ assert.throws(()=>verifiedDevUrl(direct,pooled.replace("royal","foreign"),role));
+});

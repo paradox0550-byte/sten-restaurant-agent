@@ -520,6 +520,7 @@
     "migrations/033_dev_worker_execution_acl.sql",
     "migrations/034_dev_history_worker_acl.sql",
     "migrations/035_dev_action_plan_boards.sql",
+    "migrations/036_dev_telegram_recheck.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",
