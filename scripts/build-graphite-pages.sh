@@ -40,7 +40,7 @@ const {version} = JSON.parse(fs.readFileSync('package.json','utf8'));
 let html = fs.readFileSync('_site/index.html','utf8');
 const auth = html.match(/neonAuthBaseUrl:\s*"([^"]+)"/)?.[1];
 const api = html.match(/apiBaseUrl:\s*"([^"]+)"/)?.[1];
-if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+$/.test(version) || !auth || !api) throw Error('Invalid build identity');
+if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) || !auth || !api) throw Error('Invalid build identity');
 const marker = '<div id="build-identity" style="display:none">Версия '+version+' · '+sha.slice(0,12)+'</div>';
 html = html.replace(/(href="\.\/[^"\s]+\.css)"/g, (_,url)=>url+'?v='+sha+'"').replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
 fs.writeFileSync('_site/index.html',html);

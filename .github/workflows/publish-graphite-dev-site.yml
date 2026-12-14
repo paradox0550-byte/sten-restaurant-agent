@@ -39,6 +39,17 @@ jobs:
           grep -Fq '.connection-row' _site/graphite-v2.css
           grep -Fq 'data-alex-task-confirm' _site/app.js
           grep -Fq 'app.dumrauf.online' _site/CNAME
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Require browser acceptance before deploying Dev
+        run: |
+          set -euo pipefail
+          DUMICH_PREVIEW_BUILT=1 node frontend/preview-server.mjs > /tmp/graphite-fixture.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4173/index.html >/dev/null && break; sleep 1; done
+          curl -fsS -H 'X-Local-Preview: 1' -H 'Authorization: Bearer fixture-manager' http://127.0.0.1:4173/__local/unified/fact | jq -e '.mode=="synthetic" and .finding.delta==5' >/dev/null
+          npx playwright test tests/browser/graphite.spec.cjs --workers=1
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
