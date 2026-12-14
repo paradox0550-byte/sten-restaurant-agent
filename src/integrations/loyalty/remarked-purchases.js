@@ -11,7 +11,7 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
  return Object.freeze({async report({start,end}){
   if(!day(start)||!day(end)||end<start||Date.parse(end)-Date.parse(start)>30*86400000)throw fail("invalid_period",400);
   const to=new Date(Date.parse(end)+86400000).toISOString().slice(0,10);
-  const ids=new Set(),guests=new Map();let total=0,sales=0,unclassified=0,anonymous=0;
+  const ids=new Set(),guests=new Map();let total=0,identifiedAmount=0,sales=0,unclassified=0,anonymous=0;
   const limit=500;
   for(let page=0;page<20;page++){
    const id=page+1;
@@ -30,11 +30,11 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
     total+=amount;if(!Number.isSafeInteger(total))throw fail("INVALID_RESPONSE",502);
     sales++;
     const g=r.guest?.id;
-    if(typeof g==="string"&&g)guests.set(g,(guests.get(g)||0)+1);else anonymous++;
+    if(typeof g==="string"&&g){guests.set(g,(guests.get(g)||0)+1);identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
    }
    if(payload.result.data.length<limit){
     const repeat=[...guests.values()].filter(n=>n>1).length;
-    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
+    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
    }
   }
   throw fail("INVALID_RESPONSE",502);
