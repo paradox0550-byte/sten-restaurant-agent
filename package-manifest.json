@@ -514,6 +514,7 @@
     "migrations/028_dev_yandex_identity.sql",
     "migrations/029_dev_business_workspaces.sql",
     "migrations/030_dev_chatgpt_access.sql",
+    "migrations/031_dev_remarked_history.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",
