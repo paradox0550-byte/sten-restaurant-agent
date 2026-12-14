@@ -107,11 +107,12 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
      if(![401,403].includes(e?.upstreamStatus))throw e;
      // A point-specific denial does not prove that the token is invalid.
      const to=new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
-     const probe=await guarded("https://app.remarked.ru/api/v1/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"PurchasesApi.GetPurchasesData",params:{token:credentials.purchasesToken,from:start+" 00:00:00",to:to+" 00:00:00",order:"DESC",limit:1,offset:0,with_items:false}})});
+     const probe=await guarded("https://app.remarked.ru/api/v1/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"PurchasesApi.GetPurchasesData",params:{token:credentials.purchasesToken,from:start+" 00:00:00",to:to+" 00:00:00",order:"DESC",limit:100,offset:0,with_items:false}})});
      const p=await probe.json();
-     if(p?.jsonrpc!=="2.0"||p.id!==1||p.result?.status!=="ok"||!Array.isArray(p.result.data)||p.result.data.length>1)throw fail("INVALID_RESPONSE",502);
+     if(p?.jsonrpc!=="2.0"||p.id!==1||p.result?.status!=="ok"||!Array.isArray(p.result.data)||p.result.data.length>100)throw fail("INVALID_RESPONSE",502);
      // Never return or persist unscoped receipts or their guest data.
-     return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"accepted",permission:"purchases_read",mapping:"point_access_denied"}};
+     const observedPointIds=[...new Set(p.result.data.map(r=>String(r?.point??"")).filter(v=>/^\d{1,15}$/.test(v)&&Number(v)>0).map(v=>String(Number(v))))].sort((a,b)=>Number(a)-Number(b));
+     return {verified:false,errorCode:"PERMISSION_UNVERIFIED",health:{authorization:"accepted",permission:"purchases_read",mapping:"point_access_denied",observedPointIds,discoveryScope:"recent_sample_not_complete"}};
     }
     return {verified:report.mapping==="point_matched",...(report.mapping==="point_matched"?{}:{errorCode:"PERMISSION_UNVERIFIED"}),health:{authorization:"accepted",permission:"purchases_read",mapping:report.mapping}};
    }
