@@ -31,6 +31,6 @@ async function run(){
  }
  for(const [i,[,role,group]] of roles.entries())await validateRuntimeRole(pools[i],role,group);
  await validateSyncExecutionRole(pools[0]);
- return runAutonomousSync({env,pool:pools[0],enginePool:pools[1],schedulerPool:pools[2],notifyPool:pools[3]});
+ return runAutonomousSync({env:{...env,DUMICH_WORKER_SCOPED_EXECUTION:"true"},pool:pools[0],enginePool:pools[1],schedulerPool:pools[2],notifyPool:pools[3]});
 }
 export default createNeonAutonomousHandler({env,run});
