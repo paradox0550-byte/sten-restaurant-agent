@@ -56,7 +56,7 @@ jobs:
             assert.notEqual((await a.query('SELECT pg_backend_pid() AS pid')).rows[0].pid,(await b.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
             await b.query("INSERT INTO public.dumrauf_auth_memberships VALUES ('alice','tenant-a','owner','active'),('bob','tenant-b','owner','active')");
             await b.query("INSERT INTO dumich_org.organizations(tenant_id,name) VALUES ('tenant-a','A'),('tenant-b','B')");
-            await b.query("INSERT INTO dumich_org.objects(tenant_id,object_id,name,type,timezone,active) VALUES ('tenant-a',$1,'A','restaurant','Europe/Moscow',true)",[object]);
+            await b.query("INSERT INTO dumich_org.objects(tenant_id,object_id,name,kind,timezone,active) VALUES ('tenant-a',$1,'A','restaurant','Europe/Moscow',true)",[object]);
             await b.query("INSERT INTO dumich_connect.connections(tenant_id,object_id,connection_id,provider,label,enabled,state,revision) VALUES ('tenant-a',$1,$2,'remarked','fixture',true,'verified',1)",[object,connection]);
             await a.query('BEGIN');
             await a.query('SET LOCAL ROLE dumich_app_dev');
