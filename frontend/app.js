@@ -184,6 +184,7 @@ function clearPrivateState() {
  decisionDraft=null;
  periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
  alexTaskState={decision:null,busy:false,status:"",locked:false};
+ alexAnalysisSelection={source:"",focus:"diagnosis"};
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  yandexToken=null;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
@@ -481,7 +482,7 @@ function periodComparisonPanel(){
  <label>Источник<select name="source"><option value="remarked" ${s.form.source==="iiko"?"":"selected"}>ReMarked · гости и лояльность</option><option value="iiko" ${s.form.source==="iiko"?"selected":""}>iiko · продажи и себестоимость</option></select></label>
  <button type="button" class="outline-button" data-compare-objects ${disabled}>Загрузить предприятия</button>
  <label>Предприятие<select name="objectId" required><option value="">Выберите предприятие</option>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${s.form.objectId===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
- <label>Способ сравнения<select name="preset" data-compare-preset><option value="custom">Произвольные периоды</option><option value="previous">Предыдущий равный период</option><option value="year">Те же даты прошлого года</option></select></label>
+ <label>Способ сравнения<select name="preset" data-compare-preset><option value="custom" ${!s.form.preset||s.form.preset==="custom"?"selected":""}>Произвольные периоды</option><option value="previous" ${s.form.preset==="previous"?"selected":""}>Предыдущий равный период</option><option value="year" ${s.form.preset==="year"?"selected":""}>Те же даты прошлого года</option></select></label>
  <div class="period-pair"><fieldset><legend>Период A · отчётный</legend><label>С<input name="aStart" type="date" required value="${v("aStart")}"></label><label>По<input name="aEnd" type="date" required value="${v("aEnd")}"></label></fieldset><fieldset><legend>Период B · базовый</legend><label>С<input name="bStart" type="date" required value="${v("bStart")}"></label><label>По<input name="bEnd" type="date" required value="${v("bEnd")}"></label></fieldset></div>
  <button ${disabled}>Сравнить периоды</button></form><p role="status">${escapeHtml(s.error|| (s.busy?"Загрузка двух отчётов…":""))}</p>
  ${r?`<p>${escapeHtml(r.a.start)} — ${escapeHtml(r.a.end)} против ${escapeHtml(r.b.start)} — ${escapeHtml(r.b.end)} · ${r.a.days} / ${r.b.days} дней</p>${r.warning?`<p role="alert">${escapeHtml(r.warning)}</p>`:""}<div class="period-metrics">${r.rows.map(m=>`<article class="card period-metric"><h3>${escapeHtml(m.label)}</h3><div class="period-values"><div><small>Период A</small><b>${fmt(m.a)} ${escapeHtml(m.unit)}</b></div><div><small>Период B</small><b>${fmt(m.b)} ${escapeHtml(m.unit)}</b></div></div><p>Изменение: <strong>${delta(m.delta)} ${m.rate?"п.п.":escapeHtml(m.unit)}</strong>${m.relative==null?"":` · ${delta(m.relative)}%`}</p></article>`).join("")}</div><button class="outline-button" data-compare-alex ${r.comparable&&!chatBusy?"":"disabled"}>Разобрать изменения с ALEX</button>`:""}<p>Периоды включают обе даты. Отсутствие данных не означает ноль. ReMarked — маркетинговая выборка, не общая выручка.</p></section>`;
@@ -494,13 +495,13 @@ function applyComparePreset(form){
  if(mode==="previous"){form.elements.bEnd.value=iso(Date.parse(a)-day);form.elements.bStart.value=iso(Date.parse(a)-(1+(Date.parse(b)-Date.parse(a))/day)*day);}
  else if(mode==="year"){const prev=v=>{const [y,m,d]=v.split("-").map(Number);return iso(Date.UTC(y-1,m-1,Math.min(d,new Date(Date.UTC(y-1,m,0)).getUTCDate())));};form.elements.bStart.value=prev(a);form.elements.bEnd.value=prev(b);}
 }
-document.addEventListener("change",e=>{const f=e.target.form;if(f?.matches("[data-period-compare]")&&["preset","aStart","aEnd"].includes(e.target.name))applyComparePreset(f);});
+document.addEventListener("change",e=>{const f=e.target.form;if(!f?.matches("[data-period-compare]"))return;if(["preset","aStart","aEnd"].includes(e.target.name))applyComparePreset(f);if(periodCompare.epoch!==sessionEpoch)periodCompare={epoch:sessionEpoch,form:{},objects:[],busy:false,result:null,error:""};if(periodCompare.busy)return;periodCompare.form=Object.fromEntries(new FormData(f));if(periodCompare.result){periodCompare.result=null;render();}});
 document.addEventListener("click",async e=>{
  const button=e.target.closest("[data-compare-objects]");if(!button||LOCAL_FIXTURE||periodCompare.busy&&periodCompare.epoch===sessionEpoch)return;
  const epoch=sessionEpoch,form=Object.fromEntries(new FormData(button.form));periodCompare={epoch,form,objects:[],busy:true,result:null,error:""};const state=periodCompare;render();
  try{const d=await apiRequest("/v1/integrations/connections");if(epoch===sessionEpoch&&state===periodCompare)state.objects=(d.objects||[]).filter(o=>o.active!==false);}
  catch{if(epoch===sessionEpoch&&state===periodCompare)state.error="Не удалось загрузить предприятия.";}
- finally{if(epoch===sessionEpoch&&state===periodCompare){state.busy=false;if(activePath==="/analytics")render();}}
+ finally{if(epoch===sessionEpoch&&state===periodCompare){state.busy=false;if(activePath==="/analytics"||activePath==="/alex")render();}}
 });
 document.addEventListener("submit",async e=>{
  const f=e.target;if(!f.matches("[data-period-compare]"))return;e.preventDefault();
@@ -522,9 +523,9 @@ document.addEventListener("submit",async e=>{
  const num=n=>typeof n==="number"&&Number.isFinite(n)?n:null;
  state.result={source:v.source,objectId:v.objectId,a,b,comparable,warning:!complete?"История неполная: изменения не рассчитываются.":a.days!==b.days?"Разная длительность: изменения не рассчитываются. Выберите равные периоды.":"",rows:defs.map(([label,va,vb,unit,rate])=>{const aa=num(va),bb=num(vb),delta=comparable&&aa!==null&&bb!==null?aa-bb:null;return {label,a:aa,b:bb,unit,rate,delta,relative:delta!==null&&!rate&&bb>0?delta/bb*100:null};})};
  }catch{if(epoch===sessionEpoch&&state===periodCompare)state.error="Сравнение недоступно: проверьте подключение, права и сопоставимость отчётов.";}
- finally{if(epoch===sessionEpoch&&state===periodCompare){state.busy=false;if(activePath==="/analytics")render();}}
+ finally{if(epoch===sessionEpoch&&state===periodCompare){state.busy=false;if(activePath==="/analytics"||activePath==="/alex")render();}}
 });
-document.addEventListener("click",e=>{if(!e.target.closest("[data-compare-alex]")||chatBusy||periodCompare.epoch!==sessionEpoch||!periodCompare.result?.comparable)return;if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй сравнение периодов одного предприятия. Отдели факты от причин-гипотез, предложи проверяемые действия. Не создавай задач без подтверждения. "+JSON.stringify(periodCompare.result);navigate("/alex");});
+document.addEventListener("click",e=>{if(!e.target.closest("[data-compare-alex]")||chatBusy||periodCompare.epoch!==sessionEpoch||!periodCompare.result?.comparable)return;if(chatDraft&&!confirm("Заменить черновик ALEX?"))return;chatDraft="Проанализируй сравнение периодов одного предприятия. Отдели факты от причин-гипотез, предложи проверяемые действия. Не создавай задач без подтверждения. "+JSON.stringify(periodCompare.result);alexAnalysisSelection={source:"comparison",focus:"diagnosis"};if(activePath==="/alex"){render();document.querySelector("#alex-form")?.scrollIntoView({block:"center"});}else navigate("/alex");});
 
 function reportsPage(){
  const o=managementOverview(),f=o.finance;
@@ -574,6 +575,42 @@ document.addEventListener("submit",async e=>{
  catch{if(epoch===sessionEpoch&&state===alexTaskState)state.status="Создание не подтверждено. Проверьте доску; повторная отправка заблокирована для защиты от дублей.";}
  finally{if(epoch===sessionEpoch&&state===alexTaskState){state.busy=false;if(activePath==="/alex")render();}}
 });
+
+let alexAnalysisSelection={source:"",focus:"diagnosis"};
+const alexAnalysisFocus={diagnosis:"Выяви основные изменения, риски и возможные причины",actions:"Предложи приоритетные корректирующие мероприятия и способ проверить результат",questions:"Укажи, какие данные необходимо дополнительно проверить, и почему"};
+function alexAnalysisSources(){
+ const o=managementOverview(),c=periodCompare.epoch===sessionEpoch?periodCompare.result:null;
+ const sources=[];
+ const add=(id,label,scope,rows,payload)=>{const metrics=rows.filter(m=>typeof m.value==="number"&&Number.isFinite(m.value));if(metrics.length)sources.push({id,label,scope,metrics,payload});};
+ if(c?.comparable)add("comparison","Сравнение периодов",c.a.start+" — "+c.a.end+" / "+c.b.start+" — "+c.b.end,c.rows.filter(m=>m.delta!==null).map(m=>({label:m.label,value:m.delta,unit:m.rate?"п.п.":m.unit})),c);
+ if(o.finance){const f=o.finance;add("finance","Финансы · iiko",f.objectId+" · "+f.period.start+" — "+f.period.end,[{label:"Выручка",value:f.revenue,unit:f.currency},{label:"Себестоимость",value:f.cost,unit:f.currency},{label:"Доля себестоимости",value:f.foodCost,unit:"%"},{label:"Операционная прибыль",value:f.operatingProfit,unit:f.currency}],f);}
+ const h=historicalGuestState.epoch===sessionEpoch?historicalGuestState.report:null;
+ if(h?.coverage?.complete===true)add("history","Гости · ReMarked",h.period.start+" — "+h.period.end+" · сохранённая маркетинговая выборка",[{label:"Чеки",value:h.salesReceipts,unit:""},{label:"Продажи в выборке",value:h.observedSalesAmount,unit:"₽"},{label:"Идентифицированные гости",value:h.identifiedGuests,unit:""},{label:"Повторные гости",value:h.retention?.repeatRate,unit:"%"}],{objectId:historicalGuestState.objectId,period:h.period,coverage:h.coverage,sourceRole:h.sourceRole,financialAuthority:false,salesReceipts:h.salesReceipts,observedSalesAmount:h.observedSalesAmount,identifiedGuests:h.identifiedGuests,repeatRate:h.retention?.repeatRate});
+ if(o.guests){const g=o.guests;add("guests","Гости · локальная выгрузка",g.period.start+" — "+g.period.end+" · объект не подтверждён",[{label:"Гости",value:g.guests,unit:""},{label:"Посещения",value:g.visits,unit:""},{label:"Повторные гости",value:g.repeatRate,unit:"%"}],g);}
+ if(o.operations){const b=o.operations;add("operations","Исполнение · выбранная доска","Только загруженные задачи выбранной доски",[{label:"Открыто",value:b.open,unit:""},{label:"Выполнено",value:b.completed,unit:""},{label:"Просрочено",value:b.overdue,unit:""}],b);}
+ return sources;
+}
+function alexAnalysisPanel(){
+ const sources=alexAnalysisSources(),selected=sources.find(x=>x.id===alexAnalysisSelection.source)||sources[0];
+ const fmt=m=>(selected?.id==="comparison"&&m.value>0?"+":"")+m.value.toLocaleString("ru-RU",{maximumFractionDigits:2})+(m.unit?" "+ruCurrency(m.unit):"");
+ return `<section class="card memory-card alex-analysis"><div class="section-head"><div><span class="eyebrow">01 · ПОКАЗАТЕЛИ</span><h2>Анализ показателей</h2></div></div><div class="quick-actions"><a class="quick-action" data-route="/finance" href="${appUrl("/finance")}">${icon("wallet")}<span>Финансы</span></a><a class="quick-action" data-route="/guests" href="${appUrl("/guests")}">${icon("users")}<span>Гости</span></a><a class="quick-action" data-route="/tasks" href="${appUrl("/tasks")}">${icon("check")}<span>Исполнение</span></a></div>
+ <details data-persist-panel="alex-compare"><summary>Загрузить и сравнить периоды</summary>${periodComparisonPanel()}</details>
+ ${selected?`<form class="memory-form" data-alex-analysis><label>Источник анализа<select name="source">${sources.map(x=>`<option value="${escapeHtml(x.id)}" ${selected.id===x.id?"selected":""}>${escapeHtml(x.label)}</option>`).join("")}</select></label><label>Цель анализа<select name="focus">${[["diagnosis","Изменения и причины"],["actions","План действий"],["questions","Что проверить"]].map(([key,label])=>`<option value="${key}" ${alexAnalysisSelection.focus===key?"selected":""}>${label}</option>`).join("")}</select></label><p class="alex-analysis-scope">${escapeHtml(selected.scope)}</p><div class="business-metrics alex-analysis-metrics">${selected.metrics.map(m=>`<div><small>${escapeHtml(m.label)}</small><b>${escapeHtml(fmt(m))}</b></div>`).join("")}</div><button ${chatBusy||LOCAL_FIXTURE?"disabled":""}>Подготовить анализ</button></form><p>Проверьте черновик в диалоге и отправьте его сами. ALEX не получает другие источники автоматически.</p>`:`<p>Пока нет загруженных показателей для анализа. Выберите источник или сравните периоды.</p><button class="outline-button" disabled>Подготовить анализ</button>`}</section>`;
+}
+document.addEventListener("change",e=>{const f=e.target.form;if(!f?.matches("[data-alex-analysis]"))return;const v=Object.fromEntries(new FormData(f));if(Object.hasOwn(alexAnalysisFocus,v.focus))alexAnalysisSelection={source:v.source,focus:v.focus};if(e.target.name==="source")render();});
+document.addEventListener("submit",e=>{
+ const f=e.target;if(!f.matches("[data-alex-analysis]"))return;e.preventDefault();
+ if(LOCAL_FIXTURE||chatBusy)return;
+ const v=Object.fromEntries(new FormData(f)),selected=alexAnalysisSources().find(x=>x.id===v.source);
+ if(!selected||!Object.hasOwn(alexAnalysisFocus,v.focus))return;
+ if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;
+ alexAnalysisSelection={source:v.source,focus:v.focus};
+ const context={source:selected.label,scope:selected.scope,metrics:selected.metrics,data:selected.payload};
+ const draft="Проведи управленческий анализ только по приведённым агрегированным данным. "+alexAnalysisFocus[v.focus]+". Ответ по структуре: 1. Факты и период. 2. Проблема или возможность с числовым обоснованием. 3. Возможные причины (гипотезы). 4. Рекомендуемое действие. 5. Рекомендуемая роль ответственного, срок и критерий проверки. Отделяй отсутствие данных от нуля, историческую базу от утверждённой цели. Не объединяй источники и не выполняй внешних действий. Не выдумывай факты. Данные:\n"+JSON.stringify(context);
+ if(draft.length>12000){conversationError="Слишком большой объём данных для одного анализа.";render();return;}
+ chatDraft=draft;render();document.querySelector("#alex-form")?.scrollIntoView({block:"center"});
+});
+
 function alexPage() {
  const history = conversations.length
    ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
@@ -584,7 +621,8 @@ function alexPage() {
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX", "РАБОЧЕЕ ПРОСТРАНСТВО")}
   <p class="welcome-subtitle">Анализ · решения · действия</p>
-  <section class="card memory-card"><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl>${alexDecisionTask()}`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section><section class="alex-layout">
+  ${alexAnalysisPanel()}
+  <section class="card memory-card"><span class="eyebrow">02 · РЕШЕНИЯ</span><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl>${alexDecisionTask()}`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section><section class="alex-layout">
     <aside class="card conversation-sidebar"><div class="section-head"><h2>Диалоги</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
       <div class="conversation-list">${history}</div><a class="nav-link" data-route="/knowledge" href="${appUrl("/knowledge")}">${icon("book")}<span>Документы</span></a></aside>
