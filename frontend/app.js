@@ -894,15 +894,22 @@ function historicalGuestPanel(){
  const s=historicalGuestState.epoch===sessionEpoch?historicalGuestState:{busy:false,report:null,error:""},r=s.report;
  const fmt=v=>v==null?"—":escapeHtml(typeof v==="number"?v.toLocaleString("ru-RU",{maximumFractionDigits:2}):String(v));
  return `<section class="card memory-card"><h2>Историческая аналитика ReMarked</h2><p>Источник: сохранённая история Neon. Не является полной финансовой выручкой.</p>
- <form data-historical-guest><label>ID ресторана<input name="objectId" required maxlength="36" value="${escapeHtml(s.objectId||"")}"></label><label>Начало<input name="start" type="date" required value="${escapeHtml(s.start||"")}"></label><label>Конец<input name="end" type="date" required value="${escapeHtml(s.end||"")}"></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Историческая аналитика</button></form>
+ <form data-historical-guest><button type="button" data-historical-objects ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить рестораны</button><label>Ресторан<select name="objectId" required><option value="">Выберите ресторан</option>${(s.objects||[]).map(o=>`<option value="${escapeHtml(o.id)}" ${s.objectId===o.id?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label><label>Начало<input name="start" type="date" required value="${escapeHtml(s.start||"")}"></label><label>Конец<input name="end" type="date" required value="${escapeHtml(s.end||"")}"></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Историческая аналитика</button></form>
  <p role="status">${escapeHtml(s.error||"")}</p>${r?`<p>Покрытие: ${fmt(r.coverage?.coveredDays)} / ${fmt(r.coverage?.expectedDays)} дней. ${r.coverage?.complete?"Период загружен":"История неполная"}</p><dl>${[["Идентифицированные гости",r.identifiedGuests],["Идентификация, %",r.identificationRate],["Средняя давность, дней",r.rfm?.averageRecencyDays],["Средняя частота, дней визитов",r.rfm?.averageVisitDays],["Наблюдаемый LTV, ₽",r.ltv?.averageRevenue],["Повторные гости, %",r.retention?.repeatRate]].map(([k,v])=>`<dt>${escapeHtml(k)}</dt><dd>${fmt(v)}</dd>`).join("")}</dl><h3>RFM</h3><dl>${Object.entries(r.rfm?.segments||{}).map(([k,v])=>`<dt>${escapeHtml(({recentFrequentHigh:"Недавние частые, высокие расходы",recentFrequentOther:"Недавние частые",recentSingle:"Недавние однократные",older:"Давние"})[k]||k)}</dt><dd>${fmt(v)}</dd>`).join("")}</dl><h3>Когорты: возврат за 30 дней</h3><ul>${(r.retention?.cohorts||[]).map(c=>`<li>${fmt(c.cohort)}: ${fmt(c.retention30)}% (доступно для оценки: ${fmt(c.eligible30)})</li>`).join("")}</ul><h3>Рекомендации</h3><ul>${(r.recommendations||[]).map(x=>`<li>${escapeHtml(({HISTORY_GAPS:"Восстановить пропуски истории",SMALL_SAMPLE:"Увеличить выборку идентифицированных гостей",SECOND_VISIT:"Протестировать предложение повторного визита"})[x.code]||x.action)}</li>`).join("")}</ul>`:""}</section>`;
 }
 document.addEventListener("submit",async e=>{
  if(!e.target.matches("[data-historical-guest]"))return;
  e.preventDefault();if(LOCAL_FIXTURE||historicalGuestState.busy&&historicalGuestState.epoch===sessionEpoch)return;
- const epoch=sessionEpoch,d=Object.fromEntries(new FormData(e.target));historicalGuestState={epoch,...d,busy:true,report:null,error:""};render();
+ const epoch=sessionEpoch,d=Object.fromEntries(new FormData(e.target));historicalGuestState={epoch,...d,objects:historicalGuestState.objects||[],busy:true,report:null,error:""};render();
  try{const data=await apiRequest("/v1/integrations/connections/remarked/analytics",{method:"POST",body:JSON.stringify(d)});if(epoch===sessionEpoch)historicalGuestState.report=data.report;}
  catch{if(epoch===sessionEpoch)historicalGuestState.error="История недоступна или доступ не подтверждён.";}
+ finally{if(epoch===sessionEpoch){historicalGuestState.busy=false;if(activePath==="/guests")render();}}
+});
+document.addEventListener("click",async e=>{
+ if(!e.target.closest("[data-historical-objects]")||LOCAL_FIXTURE)return;
+ const epoch=sessionEpoch;historicalGuestState={epoch,busy:true,objects:[],report:null,error:""};render();
+ try{const d=await apiRequest("/v1/integrations/connections");if(epoch===sessionEpoch)historicalGuestState.objects=(d.objects||[]).filter(o=>o.active!==false&&(d.connections||[]).some(c=>c.object_id===o.id&&c.provider==="remarked"&&c.enabled&&c.state==="verified"));}
+ catch{if(epoch===sessionEpoch)historicalGuestState.error="Не удалось загрузить рестораны.";}
  finally{if(epoch===sessionEpoch){historicalGuestState.busy=false;if(activePath==="/guests")render();}}
 });
 function remarkedLivePanel(){
