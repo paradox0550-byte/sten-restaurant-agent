@@ -117,13 +117,16 @@ const NAV = [
     "icon": "settings"
   }
 ];
-const MOBILE = ["home", "alex", "objects", "tasks", "more"];
+const MOBILE = ["home", "analytics", "alex", "tasks", "more"];
 const NAV_GROUPS=[
- ["Рабочий центр",["home","alex","tasks","analytics"]],
- ["Управление",["finance","operations","people","guests","marketing","audits","knowledge","communications"]],
- ["Администрирование",["objects","integrations","settings"]]
+ ["Главная",["home"]],
+ ["Бизнес",["analytics","finance","guests","marketing"]],
+ ["Операции",["operations","people","audits","communications"]],
+ ["ALEX",["alex"]],
+ ["Задачи",["tasks"]],
+ ["Управление",["objects","knowledge","integrations","settings"]]
 ];
-const MOBILE_LABELS={home:"Главная",alex:"АЛЕКС",objects:"Объекты",tasks:"Задачи",analytics:"Отчёты"};
+const MOBILE_LABELS={home:"Главная",alex:"ALEX",tasks:"Задачи",analytics:"Бизнес"};
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
 const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}${LOCAL_FIXTURE?"?fixture=1":""}`;
@@ -215,7 +218,7 @@ const ruCurrency=s=>({RUB:"₽",USD:"долл. США",EUR:"евро",GBP:"фу�
 function authScreen() {
   const signup = authMode === "signup";
   return `<main class="auth-screen"><section class="auth-card">
-    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>DUMICH AI</b><small>ПОМОЩНИК В УПРАВЛЕНИИ</small></div></div>
+    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>DUMICH AI</b><small>УПРАВЛЕНИЕ БИЗНЕСОМ</small></div></div>
     <div class="eyebrow">ЗАЩИЩЁННЫЙ ДОСТУП</div>
     <h1>${signup ? "Создать аккаунт" : "Войти в DUMICH"}</h1>
     <p>Единое рабочее пространство для управления бизнесом. Войдите по электронной почте или через Яндекс ID.</p>
@@ -408,7 +411,7 @@ const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") =
 function sidebar() {
   return `<aside class="sidebar">
     <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная">
-      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>ПОМОЩНИК В УПРАВЛЕНИИ</small></span>
+      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>УПРАВЛЕНИЕ БИЗНЕСОМ</small></span>
     </a>
     <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>`<div class="nav-group-label">${label}</div>${ids.map(id=>navItem(NAV.find(n=>n.id===id))).join("")}`).join("")}</nav>
     <button class="profile-button" data-action="profile"><span class="avatar">D</span><span class="profile-copy"><b>Профиль</b><small>Настройки аккаунта</small></span>${icon("chevron")}</button>
