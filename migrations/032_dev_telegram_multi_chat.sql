@@ -1,0 +1,35 @@
+-- Dev only: additional authorized chats for an existing restaurant connection.
+BEGIN;
+SET LOCAL search_path=pg_catalog;
+CREATE TABLE dumich_connect.telegram_chat_bindings(
+ tenant_id text NOT NULL, connection_id uuid NOT NULL, chat_id text NOT NULL UNIQUE CHECK(chat_id ~ '^-[0-9]{1,20}$'),
+ revision bigint NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(tenant_id,connection_id,chat_id),
+ FOREIGN KEY(tenant_id,connection_id) REFERENCES dumich_connect.connections(tenant_id,connection_id),
+ FOREIGN KEY(tenant_id,chat_id) REFERENCES dumich_telegram.chats(tenant_id,chat_id)
+);
+ALTER TABLE dumich_connect.telegram_chat_bindings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_connect.telegram_chat_bindings FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON dumich_connect.telegram_chat_bindings FROM PUBLIC,dumich_app_dev;
+GRANT SELECT,INSERT,UPDATE ON dumich_connect.telegram_chat_bindings TO dumich_connect_runtime;
+GRANT SELECT ON dumich_connect.telegram_chat_bindings TO dumich_connect_webhook;
+CREATE POLICY tg_extra_runtime ON dumich_connect.telegram_chat_bindings TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true)) WITH CHECK(tenant_id=current_setting('app.tenant_id',true));
+CREATE POLICY tg_extra_webhook ON dumich_connect.telegram_chat_bindings FOR SELECT TO dumich_connect_webhook USING(true);
+CREATE OR REPLACE FUNCTION dumich_connect.accept_telegram(k uuid,digest text,c text,m text,u text,d text,p text) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE t text;
+BEGIN
+ SELECT w.tenant_id INTO t FROM dumich_connect.telegram_webhooks w
+ JOIN dumich_connect.connections x ON x.tenant_id=w.tenant_id AND x.connection_id=w.connection_id
+ JOIN dumich_org.objects o ON o.tenant_id=x.tenant_id AND o.object_id=x.object_id
+ JOIN dumich_telegram.chats ch ON ch.tenant_id=x.tenant_id AND ch.chat_id=c
+ WHERE w.connection_id=k AND w.secret_digest=digest AND w.state='active' AND w.revision=x.revision
+ AND x.provider='telegram' AND x.enabled AND x.state='verified' AND o.active AND ch.enabled AND ch.notice_confirmed
+ AND (x.external_id=c OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings b WHERE b.tenant_id=x.tenant_id AND b.connection_id=k AND b.chat_id=c AND b.revision=x.revision AND b.enabled));
+ IF t IS NULL THEN RETURN false; END IF;
+ IF d NOT IN ('safety','engineering','kitchen','service','warehouse','people','bar') OR p NOT IN ('urgent','normal') OR m !~ '^[0-9]{1,20}$' OR u !~ '^[0-9]{1,20}$' THEN RAISE EXCEPTION 'Invalid message' USING ERRCODE='22023'; END IF;
+ PERFORM set_config('app.tenant_id',t,true);
+ INSERT INTO dumich_telegram.inbox(tenant_id,chat_id,message_id,update_id,department,priority) VALUES(t,c,m,u,d,p) ON CONFLICT DO NOTHING;
+ RETURN true;
+END $$;
+COMMIT;
