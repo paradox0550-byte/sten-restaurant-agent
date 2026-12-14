@@ -432,9 +432,6 @@ function topbar() {
     <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><a href="${appUrl("/integrations")}" data-route="/integrations">Подключения</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
-function emptyKpi(label, description, glyph = "database", state = "") {
-  return `<article class="card kpi-card ${state}"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">—</div><p>${description}</p><span class="source-note">Нет данных</span></article>`;
-}
 function alexFeature() {
   return `<section class="card alex-feature">
     <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
