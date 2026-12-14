@@ -34,6 +34,14 @@ BEGIN
  INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(t,'task.audit_review',now(),a,'success',jsonb_build_object('boardId',b,'taskId',k,'decision',decision,'revision',v));
  RETURN v;
 END $$;
+-- Neon migration owner may have ADMIN but not SET on the function owner.
+DO $$ BEGIN
+ IF has_schema_privilege('dumich_board_acl','dumich_tasks','CREATE') THEN RAISE EXCEPTION 'Unexpected board ACL CREATE'; END IF;
+ PERFORM set_config('dumich.migration_restore_set',CASE WHEN pg_has_role(current_user,'dumich_board_acl','SET') THEN 'false' ELSE 'true' END,true);
+ IF current_setting('dumich.migration_restore_set')='true' THEN EXECUTE format('GRANT dumich_board_acl TO %I WITH SET TRUE',current_user); END IF;
+END $$;
+GRANT CREATE ON SCHEMA dumich_tasks TO dumich_board_acl;
+SET LOCAL ROLE dumich_board_acl;
 CREATE OR REPLACE FUNCTION dumich_tasks.move_task(b uuid,k uuid,s text,r bigint) RETURNS bigint
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE t text:=current_setting('app.tenant_id',true); a text:=current_setting('app.actor_id',true); v bigint;
@@ -44,12 +52,13 @@ BEGIN
  INSERT INTO public.dumrauf_runtime_audit(tenant_id,event_type,occurred_at,actor_id,outcome,metadata) VALUES(t,'task.move',now(),a,'success',jsonb_build_object('boardId',b,'taskId',k,'revision',v));
  RETURN v;
 END $$;
--- Ownership transfer on Neon requires temporary CREATE; do not retain it.
-DO $ BEGIN IF has_schema_privilege('dumich_board_acl','dumich_tasks','CREATE') THEN RAISE EXCEPTION 'Unexpected board ACL CREATE'; END IF; END $;
-GRANT CREATE ON SCHEMA dumich_tasks TO dumich_board_acl;
+RESET ROLE;
+REVOKE ALL ON FUNCTION dumich_tasks.import_action_plan(uuid,jsonb),dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_tasks.import_action_plan(uuid,jsonb),dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) TO dumich_app_dev;
 ALTER FUNCTION dumich_tasks.import_action_plan(uuid,jsonb) OWNER TO dumich_board_acl;
 ALTER FUNCTION dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) OWNER TO dumich_board_acl;
 REVOKE CREATE ON SCHEMA dumich_tasks FROM dumich_board_acl;
-REVOKE ALL ON FUNCTION dumich_tasks.import_action_plan(uuid,jsonb),dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION dumich_tasks.import_action_plan(uuid,jsonb),dumich_tasks.accept_audit_task(uuid,uuid,bigint,text,text) TO dumich_app_dev;
+DO $$ BEGIN
+ IF current_setting('dumich.migration_restore_set')='true' THEN EXECUTE format('REVOKE SET OPTION FOR dumich_board_acl FROM %I',current_user); END IF;
+END $$;
 COMMIT;
