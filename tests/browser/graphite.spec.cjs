@@ -98,3 +98,26 @@ test("Period comparison presets and safe empty state",async({page,context})=>{
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
  expect(errors).toEqual([]);expect(external).toEqual([]);
 });
+
+test("ALEX analysis workspace reuses period comparison and requires data before analysis",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ const external=[],errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",r=>{if(new URL(r.request().url()).origin==="http://127.0.0.1:4173")return r.continue();if(!["fonts.googleapis.com","fonts.gstatic.com"].includes(new URL(r.request().url()).hostname))external.push(r.request().url());return r.abort();});
+ await page.goto("http://127.0.0.1:4173/alex?fixture=1");
+ const panel=page.locator(".alex-analysis");
+ await expect(panel.getByRole("heading",{name:"Анализ показателей"})).toBeVisible();
+ await expect(panel.getByRole("button",{name:"Подготовить анализ"})).toBeDisabled();
+ await expect(panel.locator(".alex-analysis-metrics")).toHaveCount(0);
+ await panel.locator('[data-persist-panel="alex-compare"] summary').click();
+ const f=panel.locator("[data-period-compare]");
+ await expect(f).toBeVisible();
+ await f.locator('[name="aStart"]').fill("2026-12-01");
+ await f.locator('[name="aEnd"]').fill("2026-12-07");
+ await f.locator('[name="preset"]').selectOption("previous");
+ await expect(f.locator('[name="bStart"]')).toHaveValue("2026-11-24");
+ await expect(f.locator('[name="bEnd"]')).toHaveValue("2026-11-30");
+ await expect(f.getByRole("button",{name:"Сравнить периоды"})).toBeDisabled();
+ await expect(page.getByRole("heading",{name:"Центр решений"})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ expect(errors).toEqual([]);expect(external).toEqual([]);
+});
