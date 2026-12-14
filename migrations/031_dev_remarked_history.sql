@@ -63,4 +63,16 @@ ALTER FUNCTION dumich_connect.history_write(uuid,bigint,date,date,jsonb) OWNER T
 ALTER FUNCTION dumich_connect.history_coverage(uuid,bigint,date,date) OWNER TO dumich_connect_runtime;
 REVOKE ALL ON FUNCTION dumich_connect.history_guard(uuid,bigint),dumich_connect.history_write(uuid,bigint,date,date,jsonb),dumich_connect.history_coverage(uuid,bigint,date,date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_connect.history_write(uuid,bigint,date,date,jsonb),dumich_connect.history_coverage(uuid,bigint,date,date) TO dumich_app_dev;
+CREATE FUNCTION dumich_connect.history_read(k uuid,r bigint,s date,e date) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+DECLARE t text; result jsonb;
+BEGIN
+ t:=dumich_connect.history_guard(k,r);
+ IF s IS NULL OR e IS NULL OR e<s OR e-s>364 THEN RAISE EXCEPTION 'Invalid period' USING ERRCODE='22023'; END IF;
+ IF (SELECT count(*) FROM dumich_connect.marketing_purchases WHERE tenant_id=t AND connection_id=k AND revision=r AND visit_date BETWEEN s AND e)>100000 THEN RAISE EXCEPTION 'Period too large' USING ERRCODE='22023'; END IF;
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('purchaseId',purchase_id,'guestId',guest_id,'date',visit_date,'amountCents',amount_cents)),'[]'::jsonb) INTO result FROM dumich_connect.marketing_purchases WHERE tenant_id=t AND connection_id=k AND revision=r AND visit_date BETWEEN s AND e;
+ RETURN jsonb_build_object('records',result,'covered',dumich_connect.history_coverage(k,r,s,e));
+END $;
+ALTER FUNCTION dumich_connect.history_read(uuid,bigint,date,date) OWNER TO dumich_connect_runtime;
+REVOKE ALL ON FUNCTION dumich_connect.history_read(uuid,bigint,date,date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_connect.history_read(uuid,bigint,date,date) TO dumich_app_dev;
 COMMIT;
