@@ -1,3 +1,4 @@
+import {readChatgptAccess} from "./chatgpt-access.js";
 import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
 import {createPostgresTaskBoardRepository} from "../core/postgres-task-board-repository.js";
 import {createPostgresDocumentRepository} from "../core/security/postgres-document-repository.js";
@@ -71,9 +72,14 @@ async function readJournal(pool,actor,module,args){
 export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit,clock=()=>new Date().toISOString()}){
  if(env.DUMICH_DEPLOYMENT_ENV!=="dev"||env.DUMICH_MCP_BUSINESS_READ_ENABLED!=="true"||!actor?.id||!actor.tenantId||!["owner","admin"].includes(actor.role))throw fail("forbidden","Доступ к рабочим данным не предоставлен.");
  args=validateBusinessToolArgs(name,args);
+ if(env.DUMICH_MCP_ACCESS_ENABLED!=="true")throw fail("forbidden","Доступ не настроен.");
+ const grants=await readChatgptAccess(pool,actor);
+ const allowed=new Map(grants.map(g=>[g.objectId,new Set(g.sections)]));
+ const allowedSection=name.slice("dumich_".length);
+ if(args.objectId&&(!allowed.has(args.objectId)||(!["business_profile","business_audit"].includes(allowedSection)&&!allowed.get(args.objectId).has(allowedSection))))throw fail("forbidden","Разрешение на объект или раздел отсутствует.");
  const registry=await createOrganizationRepository({pool,actor}).list();
  if(!registry.organization||registry.organization.id!==actor.tenantId)throw fail("forbidden","Организация недоступна.");
- const objects=registry.objects.filter(o=>o.active===true);
+ const objects=registry.objects.filter(o=>o.active===true&&allowed.has(o.id));
  const company=o=>registry.companies.find(c=>c.id===o.companyId)?.name??null;
  const profile=o=>({id:o.id,name:o.name,kind:o.kind,timezone:o.timezone,company:company(o),active:o.active});
  let value;
@@ -87,6 +93,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
   else if(name==="dumich_business_audit"){
    const sections={};
    for(const [m] of journalSpecs){
+    if(!allowed.get(object.id).has(m))continue;
     if(env.DUMICH_BUSINESS_ENABLED!=="true"){sections[m]=unavailable();continue;}
     try{
      const j=await readJournal(pool,actor,m,args);
@@ -123,6 +130,10 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
   }else throw fail("unknown_tool","Инструмент недоступен.");
   value={object:profile(object),...value};
  }
+ // Recheck grants after reading, before emitting any data (revocation/expiry during query).
+ const fresh=new Map((await readChatgptAccess(pool,actor)).map(g=>[g.objectId,new Set(g.sections)]));
+ const checked=args.objectId?[args.objectId]:objects.map(o=>o.id);
+ if(checked.some(o=>!fresh.has(o)||[...allowed.get(o)].some(s=>!fresh.get(o).has(s))))throw fail("forbidden","Разрешение изменилось.");
  // Record only the identity, tool and selected scope, never input content or returned data.
  await audit.write({tenantId:actor.tenantId,actor:actor.id,type:"mcp.business.read",at:clock(),outcome:"success",metadata:{tool:name,...(args.objectId?{objectId:args.objectId}:{}),...(args.start?{start:args.start,end:args.end}:{})}});
  return value;
