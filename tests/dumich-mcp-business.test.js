@@ -4,14 +4,15 @@ import {handleDumichMcp} from "../src/api/dumich-mcp-handler.js";
 import {createDumraufApiHandler} from "../src/api/handler.js";
 import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs} from "../src/api/dumich-mcp-business.js";
 const a="10000000-0000-4000-8000-000000000001",b="20000000-0000-4000-8000-000000000001";
-const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
+const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
 const actor={tenantId:"tenant-a",actorId:"alice",role:"owner",businessAuthorized:true};
 const args={objectId:a,start:"2026-12-01",end:"2026-12-14"};
-const fixture=({foreign=false,auditFail=false}={})=>{
- const calls=[],events=[];
+const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false}={})=>{
+ const calls=[],events=[];let reads=0;
  const pool={query:async()=>({rows:[{connectivity_check:1}]}),connect:async()=>({release(){},async query(sql,values=[]){
  calls.push({sql,values});
  if(/^(BEGIN|COMMIT|ROLLBACK|SELECT set_config)/.test(sql))return {rows:[]};
+ if(sql.includes("chatgpt_permissions"))return {rows:[{result:revoked&&++reads>1?[]:[{objectId:a,sections,expiresAt:"2099-01-01"}]}]};
  if(sql.includes("FROM dumich_org.organizations"))return {rows:[{id:"tenant-a",name:"Fixture organization"}]};
  if(sql.includes("FROM dumich_org.companies"))return {rows:[{id:"company-a",name:"Fixture company"}]};
  if(sql.includes("FROM dumich_org.objects"))return {rows:[{id:a,name:"Fixture restaurant",kind:"restaurant",active:true,companyId:"company-a",timezone:"Europe/Moscow"}]};
@@ -94,4 +95,17 @@ test("actual HTTP handler accepts only a correctly signed resource token carryin
   assert.ok((await allowed.json()).result.tools.some(x=>x.name==="dumich_business_list"));
   assert.equal((await handler(req(await token({aud:"dumich-core",scope:BUSINESS_READ_SCOPE})))).status,401);
  }finally{globalThis.fetch=old;}
+});
+
+test("application consent restricts sections, object lists and audit; revocation during read blocks response",async()=>{
+ const f=fixture({sections:["operations"]});
+ assert.equal((await call(f,"dumich_finance",args)).result.isError,true);
+ assert.ok(!f.calls.some(c=>c.sql.includes("list_records")));
+ const audit=unwrap(await call(f,"dumich_business_audit",args));
+ assert.deepEqual(Object.keys(audit.sections),["operations"]);
+ const rev=fixture({revoked:true});
+ assert.equal((await call(rev,"dumich_finance",args)).result.isError,true);
+ assert.equal(rev.events.length,0);
+ const off=fixture();
+ assert.equal((await call(off,"dumich_finance",args,{env:{...env,DUMICH_MCP_ACCESS_ENABLED:"false"}})).error.code,-32602);
 });
