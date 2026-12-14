@@ -1,3 +1,4 @@
+import {createConnectedAdapters} from "../src/integrations/connect-runtime.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,randomBytes} from "node:crypto";
@@ -45,4 +46,18 @@ test("ReMarked aggregates exact point only, omits personal identifiers, rejects 
 test("ReMarked historical windows preserve guest identity and normalize point",async()=>{
  const calls=[];const a=createRemarkedPurchasesAdapter({token:"fixture",point:"001",fetchImpl:async(url,options)=>{const b=JSON.parse(options.body);calls.push(b.params);assert.equal(b.params.point,1);return response({jsonrpc:"2.0",id:b.id,result:{status:"ok",data:[{id:String(b.id),point:1,date:b.params.from,order_type:"sales",order_sum:"100",discount_sum:"0",increase_sum:"0",guest:{id:"same"}}]}});}});
  const r=await a.report({start:"2026-01-01",end:"2026-03-01"});assert.equal(calls.length,2);assert.equal(calls[0].to,calls[1].from);assert.equal(r.identifiedGuests,1);assert.equal(r.repeatGuests,1);assert.equal(r.salesAmount,200);
+});
+
+test("ReMarked point denial probes token without point and never verifies unscoped data",async()=>{
+ const calls=[];const adapters=createConnectedAdapters({fetchImpl:async(url,options)=>{
+ const b=JSON.parse(options.body);calls.push(b.params);
+ if(Object.hasOwn(b.params,"point"))return new Response("",{status:401});
+ return response({jsonrpc:"2.0",id:b.id,result:{status:"ok",data:[{point:99,guest:{phone:"private"}}]}});
+ }});
+ const result=await adapters.check({provider:"remarked",external_id:"1"},{purchasesToken:"fixture"});
+ assert.equal(calls.length,2);assert.equal(calls[1].limit,1);assert.equal(result.verified,false);assert.equal(result.health.authorization,"accepted");assert.equal(result.health.mapping,"point_access_denied");assert.ok(!JSON.stringify(result).includes("private"));
+});
+test("ReMarked invalid token remains denied",async()=>{
+ const adapters=createConnectedAdapters({fetchImpl:async()=>new Response("",{status:401})});
+ await assert.rejects(adapters.check({provider:"remarked",external_id:"1"},{purchasesToken:"fixture"}),e=>e.upstreamStatus===401);
 });
