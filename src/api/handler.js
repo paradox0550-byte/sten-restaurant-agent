@@ -1,3 +1,4 @@
+import {hasBusinessReadScope} from "./dumich-mcp-business.js";
 import {handleBusinessRequest} from "./business-handler.js";
 import {handleYandexRuntime,resolveYandexSession} from "./yandex-runtime.js";
 import {secureDevHealth} from "../integrations/secure-dev-health.js";
@@ -119,6 +120,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     const boardPath = /^\/v1\/task-boards(?:\/|$)/.test(new URL(request.url).pathname);
     const documentPath = /^\/v1\/documents(?:\/|$)/.test(new URL(request.url).pathname);
     let authContext = null;
+    let mcpBusinessAuthorized=false;
     if (env.DUMRAUF_API_TOKEN && env.DUMRAUF_TENANT_ID && safeEqual(bearer, env.DUMRAUF_API_TOKEN)) {
       if (documentPath || boardPath || orgPath || hubPath || telegramPath || iikoPath || businessPath) return json({error:"INVALID_TOKEN_AUDIENCE"},401);
       authContext = { tenantId: env.DUMRAUF_TENANT_ID, actor: "api-token", role: "service" };
@@ -167,6 +169,8 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       }
       console.info("[DUMICH_AUTH]", JSON.stringify({ event: "auth_accepted", stage: "membership", role: membership.role, membershipActive: true }));
       authContext = { tenantId: membership.tenant_id, actor: claims.sub, role: membership.role, organizationName: membership.organization_name };
+      // Only a verified OAuth resource JWT carrying an explicit business read scope can enable new tools.
+      mcpBusinessAuthorized= incomingPath.replace(/\/+$/, "") === "/mcp" && !!env.DUMICH_MCP_RESOURCE_URL && !!env.DUMICH_MCP_AUTHORIZATION_SERVER && hasBusinessReadScope(claims);
     }
 
     if (typeof authContext.tenantId !== "string" || !authContext.tenantId.trim() || typeof authContext.actor !== "string" || !authContext.actor.trim() || !roleAtLeast(authContext.role, "viewer")) return json({ error: "invalid_auth_context" }, 403);
@@ -220,7 +224,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         return await handleTaskBoardRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool,json});
       }
       if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
-      if (path === "/mcp") return await handleDumichMcp({ request, tenantId, actorId: actor, env, pool: tenantPool, clock });
+      if (path === "/mcp") return await handleDumichMcp({ request, tenantId, actorId: actor, role:authContext.role,businessAuthorized:mcpBusinessAuthorized, env, pool: tenantPool, rawPool:pool,audit,clock });
 
       if (request.method === "GET" && path === "/v1/conversations") {
         const result = await tenantPool.query(
