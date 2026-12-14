@@ -17,7 +17,8 @@ test("Graphite unified lifecycle without external services",async({page,context}
  await expect(page.locator("pre").filter({hasText:'"executionStatus": "done"'})).toBeVisible();
  await page.reload();
  await expect(page.locator('[data-unified="fact"]')).toBeVisible();
- await page.locator('[data-route="/integrations"]').first().click();
+ await page.locator(".nav-workspace").filter({has:page.locator('[data-route="/integrations"]')}).locator("summary").click();
+ await page.locator('[data-route="/integrations"]').filter({visible:true}).first().click();
  await expect(page.locator("[data-core-check]")).toBeDisabled();
  await page.reload();
  await expect(page.locator("[data-core-check]")).toBeDisabled();
@@ -76,3 +77,24 @@ test("Russian management interface contains no developer terminology",async({pag
 });
 
 test("ChatGPT access settings are visible and safe in fixture mode",async({page,context})=>{await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());await page.goto("http://127.0.0.1:4173/settings?fixture=1");await expect(page.getByRole("heading",{name:"Доступ ChatGPT"})).toBeVisible();await expect(page.locator("[data-chatgpt-access-form]")).toHaveCount(0);});
+
+test("Period comparison presets and safe empty state",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ const external=[],errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",r=>{if(new URL(r.request().url()).origin==="http://127.0.0.1:4173")return r.continue();if(!["fonts.googleapis.com","fonts.gstatic.com"].includes(new URL(r.request().url()).hostname))external.push(r.request().url());return r.abort();});
+ await page.goto("http://127.0.0.1:4173/analytics?fixture=1");
+ const f=page.locator("[data-period-compare]");
+ await expect(f).toBeVisible();
+ await f.locator('[name="aStart"]').fill("2026-12-01");
+ await f.locator('[name="aEnd"]').fill("2026-12-07");
+ await f.locator('[name="preset"]').selectOption("previous");
+ await expect(f.locator('[name="bStart"]')).toHaveValue("2026-11-24");
+ await expect(f.locator('[name="bEnd"]')).toHaveValue("2026-11-30");
+ await f.locator('[name="preset"]').selectOption("year");
+ await expect(f.locator('[name="bStart"]')).toHaveValue("2025-12-01");
+ await expect(f.locator('[name="bEnd"]')).toHaveValue("2025-12-07");
+ await expect(f.getByRole("button",{name:"Сравнить периоды"})).toBeDisabled();
+ await expect(page.locator(".period-metric")).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ expect(errors).toEqual([]);expect(external).toEqual([]);
+});
