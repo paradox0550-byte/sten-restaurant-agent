@@ -183,7 +183,7 @@ function clearPrivateState() {
  unifiedResult=null;
  decisionDraft=null;
  periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
- alexTaskState={decision:null,busy:false,status:"",locked:false};
+ alexTaskStates.clear(); alexSelectedMessage=null;
  alexAnalysisSelection={source:"",focus:"diagnosis"};
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  yandexToken=null;
@@ -552,28 +552,76 @@ function memoryPage() {
   <p class="memory-note">Сохранённые сведения можно прочитать в этом разделе. Автоматическое использование сведений помощником пока не подтверждено.</p>
  </main>`;
 }
-function alexDecisionTask(){
- const d=decisionDraft;if(!d?.deviation)return "";
- const s=nativeBoards.epoch===sessionEpoch?nativeBoards:{boards:[],detail:null,busy:false,error:""};
- const t=alexTaskState.decision===d?alexTaskState:{busy:false,status:"",locked:false};
- const b=s.detail,canEdit=b&&["owner","editor"].includes(b.role)&&b.members?.length>0;
- const disabled=LOCAL_FIXTURE||s.busy||t.busy||t.locked;
- return `<section class="alex-decision-actions"><h3>Корректирующее мероприятие</h3><p>Проверьте причины отклонения, согласуйте действие и критерий результата с ALEX.</p><button type="button" class="outline-button" data-decision-alex>Подготовить решение с ALEX</button><button type="button" class="outline-button" data-native-board="list" ${disabled?"disabled":""}>Загрузить рабочие доски</button><p role="status">${escapeHtml(s.error||"")}</p>${s.boards.map(x=>`<button type="button" class="outline-button" data-native-board="detail" data-board-id="${escapeHtml(x.id)}" ${disabled?"disabled":""}>${escapeHtml(x.title)}</button>`).join("")}${canEdit?`<form class="memory-form" data-alex-task><p>Доска: ${escapeHtml(b.title)} · объект: ${escapeHtml(b.objectId||"не привязан")}</p><label>Рекомендуемое действие<input name="action" required maxlength="177" placeholder="Конкретное поручение по отклонению"></label><label>Ответственный<select name="assigneeId" required><option value="">Выберите участника</option>${b.members.map(m=>`<option value="${escapeHtml(m.actorId)}">${escapeHtml(m.actorId)}</option>`).join("")}</select></label><label>Срок исполнения<input type="date" name="due" required></label><p>Срок записывается в название поручения; автоматический контроль срока пока не поддерживается.</p><label><input type="checkbox" name="confirm" required> Подтверждаю действие, объект, ответственного и срок</label><button ${disabled?"disabled":""}>Подтвердить и создать задачу</button></form>`:"<p>Выберите доску с правом редактирования.</p>"}<p role="status">${escapeHtml(t.status)}</p><a class="outline-button" data-route="/tasks" href="${appUrl("/tasks")}">Открыть задачи</a></section>`;
+
+function alexTaskSource(){
+ const p=alexSelectedMessage;
+ if(p&&p.conversationId===activeConversationId){
+  const m=conversationMessages.find(m=>m.role==="assistant"&&String(m.id)===p.messageId);
+  if(m&&typeof m.content==="string"&&m.content.trim())return {key:"message:"+p.conversationId+":"+p.messageId,kind:"message",text:m.content,caption:"Ответ ALEX от "+new Date(m.created_at).toLocaleString("ru-RU")};
+ }
+ if(decisionDraft?.deviation)return {key:decisionDraft,kind:"deviation",text:decisionDraft.metric+" · "+decisionDraft.scope+" · "+decisionDraft.period,caption:"Отклонение от утверждённой цели"};
+ return null;
 }
+function alexTaskStateFor(source){
+ if(!alexTaskStates.has(source.key)){
+  const suggested=source.kind==="message"?source.text.match(/^\s*(?:[-*]\s*)?(?:\*\*)?Поручение(?:\*\*)?\s*:\s*(?:\*\*)?([^\n]+)$/mi)?.[1]?.replace(/\*\*/g,"").trim()||"":"";
+  alexTaskStates.set(source.key,{phase:"draft",draft:{action:suggested.length<=177?suggested:"",assigneeId:"",due:""},review:null,status:"",taskId:null});
+ }
+ return alexTaskStates.get(source.key);
+}
+function alexDecisionTask(){
+ const source=alexTaskSource();if(!source)return "";
+ const state=alexTaskStateFor(source),s=nativeBoards.epoch===sessionEpoch?nativeBoards:{boards:[],detail:null,busy:false,error:""};
+ const b=s.detail,canEdit=b&&["owner","editor"].includes(b.role)&&b.members?.length>0;
+ const r=state.review,locked=["sending","created","uncertain"].includes(state.phase),disabled=LOCAL_FIXTURE||s.busy||locked;
+ const fmt=v=>escapeHtml(v||"");
+ const sourceBlock=source.kind==="message"?`<details data-persist-panel="alex-task-source"><summary>Исходная рекомендация ALEX</summary><p class="alex-source-text">${fmt(source.text)}</p></details><button type="button" class="outline-button" data-alex-clear-source ${state.phase==="sending"?"disabled":""}>Выбрать другую рекомендацию</button>`:`<p>${fmt(source.text)}</p><button type="button" class="outline-button" data-decision-alex>Подготовить решение с ALEX</button>`;
+ const review=r?`<div class="alex-task-review"><h4>Проверьте поручение перед созданием</h4><dl><dt>Поручение</dt><dd>${fmt(r.title)}</dd><dt>Доска</dt><dd>${fmt(r.boardTitle)}</dd><dt>Объект</dt><dd>${fmt(r.objectId||"Не привязан")}</dd><dt>Ответственный</dt><dd>${fmt(r.assigneeId)}</dd><dt>Срок</dt><dd>${fmt(r.due)}</dd></dl>${state.phase==="review"?`<form class="memory-form" data-alex-task-confirm><label><input type="checkbox" name="confirm" required> Подтверждаю точное поручение, доску, объект, ответственного и срок</label><button ${LOCAL_FIXTURE?"disabled":""}>Подтвердить и создать задачу</button><button type="button" class="outline-button" data-alex-task-edit>Редактировать</button></form>`:""}</div>`:"";
+ const draft=state.phase==="draft"?`<button type="button" class="outline-button" data-native-board="list" ${disabled?"disabled":""}>Загрузить рабочие доски</button><p role="status">${fmt(s.error)}</p><div class="alex-board-choices">${s.boards.map(x=>`<button type="button" class="outline-button" data-native-board="detail" data-board-id="${fmt(x.id)}" ${disabled?"disabled":""}>${fmt(x.title)}</button>`).join("")}</div>${canEdit?`<form class="memory-form" data-alex-task><p>Доска: ${fmt(b.title)} · объект: ${fmt(b.objectId||"не привязан")}</p><label>Поручение<input name="action" required maxlength="177" value="${fmt(state.draft.action)}" placeholder="Укажите конкретное действие"></label><label>Ответственный<select name="assigneeId" required><option value="">Выберите участника</option>${b.members.map(m=>`<option value="${fmt(m.actorId)}" ${state.draft.assigneeId===m.actorId?"selected":""}>${fmt(m.actorId)}</option>`).join("")}</select></label><label>Срок исполнения<input type="date" name="due" required value="${fmt(state.draft.due)}"></label><p>Срок записывается в название поручения; автоматический контроль срока пока не поддерживается.</p><button ${disabled?"disabled":""}>Проверить поручение</button></form>`:"<p>Выберите доску с правом редактирования.</p>"}`:"";
+ return `<section class="alex-decision-actions" data-alex-task-workflow><div class="section-head"><div><span class="eyebrow">03 · ИСПОЛНЕНИЕ</span><h3>Поручение из рекомендации</h3></div><span class="status-tag">${({draft:"Черновик",review:"На подтверждении",sending:"Создание",created:"Создано",uncertain:"Проверьте доску"})[state.phase]}</span></div><p>${fmt(source.caption)}</p>${sourceBlock}${draft}${review}<p role="status">${fmt(state.status)}</p>${state.taskId?`<p>Номер задачи: ${fmt(state.taskId)}</p>`:""}<a class="outline-button" data-route="/tasks" href="${appUrl("/tasks")}">Открыть задачи</a></section>`;
+}
+document.addEventListener("click",e=>{
+ const pick=e.target.closest("[data-alex-pick]");
+ if(pick){
+  if(LOCAL_FIXTURE||chatBusy||conversationsLoading||!activeConversationId)return;
+  const m=conversationMessages.find(m=>m.role==="assistant"&&String(m.id)===pick.dataset.alexPick);
+  if(!m||typeof m.content!=="string"||!m.content.trim())return;
+  alexSelectedMessage={conversationId:activeConversationId,messageId:String(m.id)};
+  render();document.querySelector("[data-alex-task-workflow]")?.scrollIntoView({block:"start"});return;
+ }
+ if(e.target.closest("[data-alex-clear-source]")){alexSelectedMessage=null;render();return;}
+ if(e.target.closest("[data-alex-task-edit]")){const source=alexTaskSource();if(!source)return;const state=alexTaskStateFor(source);if(state.phase!=="review")return;state.phase="draft";state.review=null;state.status="";render();}
+});
+function saveAlexTaskDraft(e){const form=e.target.form;if(!form?.matches("[data-alex-task]"))return;const source=alexTaskSource();if(!source)return;const state=alexTaskStateFor(source);if(state.phase==="draft")state.draft=Object.fromEntries(new FormData(form));}
+document.addEventListener("input",saveAlexTaskDraft);
+document.addEventListener("change",saveAlexTaskDraft);
 document.addEventListener("submit",async e=>{
- const form=e.target;if(!form.matches("[data-alex-task]"))return;e.preventDefault();
- const epoch=sessionEpoch,d=decisionDraft,b=nativeBoards.epoch===epoch?nativeBoards.detail:null;
- if(LOCAL_FIXTURE||!d?.deviation||!b||nativeBoards.busy||!["owner","editor"].includes(b.role))return;
- if(alexTaskState.decision!==d)alexTaskState={decision:d,busy:false,status:"",locked:false};
- const state=alexTaskState;if(state.busy||state.locked)return;
- const v=Object.fromEntries(new FormData(form)),action=String(v.action||"").trim(),due=String(v.due||"");
- if(!v.confirm||!action||action.length>177||!/^\d{4}-\d{2}-\d{2}$/.test(due)||!b.members.some(m=>m.actorId===v.assigneeId))return;
- const title=action+" · срок "+due;
- if(!confirm("Создать задачу на доске «"+b.title+"»?\n"+title+"\nОтветственный: "+v.assigneeId))return;
- state.busy=true;state.locked=true;state.status="Создание задачи…";render();
- try{const result=await apiRequest("/v1/task-boards/"+encodeURIComponent(b.id)+"/tasks",{method:"POST",body:JSON.stringify({title,assigneeId:v.assigneeId})});if(epoch===sessionEpoch&&state===alexTaskState)state.status=result?.task?.id?"Задача создана. Проверьте её на доске.":"Ответ сервера не подтверждает создание. Проверьте доску перед повтором.";}
- catch{if(epoch===sessionEpoch&&state===alexTaskState)state.status="Создание не подтверждено. Проверьте доску; повторная отправка заблокирована для защиты от дублей.";}
- finally{if(epoch===sessionEpoch&&state===alexTaskState){state.busy=false;if(activePath==="/alex")render();}}
+ const form=e.target,prepare=form.matches("[data-alex-task]"),approve=form.matches("[data-alex-task-confirm]");if(!prepare&&!approve)return;e.preventDefault();
+ const epoch=sessionEpoch,source=alexTaskSource();if(LOCAL_FIXTURE||!source||nativeBoards.busy)return;
+ const state=alexTaskStateFor(source);
+ if(prepare){
+  const b=nativeBoards.epoch===epoch?nativeBoards.detail:null,v=Object.fromEntries(new FormData(form)),action=String(v.action||"").trim(),due=String(v.due||"");
+  if(state.phase!=="draft"||!b||!["owner","editor"].includes(b.role)||!action||action.length>177||!compareDate(due)||!b.members.some(m=>m.actorId===v.assigneeId))return;
+  state.draft={action,assigneeId:v.assigneeId,due};state.review=Object.freeze({boardId:b.id,boardTitle:b.title,objectId:b.objectId||null,assigneeId:v.assigneeId,due,title:action+" · срок "+due});state.phase="review";state.status="";render();return;
+ }
+ if(state.phase!=="review"||!state.review||!new FormData(form).has("confirm"))return;
+ const r=state.review;
+ state.phase="sending";state.status="Проверка прав и создание задачи…";render();
+ let sent=false;
+ try{
+  const path="/v1/task-boards/"+encodeURIComponent(r.boardId);
+  const current=(await apiRequest(path)).board;
+  if(epoch!==sessionEpoch)return;
+  if(!current||current.id!==r.boardId||current.title!==r.boardTitle||(current.objectId||null)!==r.objectId||!["owner","editor"].includes(current.role)||!current.members?.some(m=>m.actorId===r.assigneeId)){
+   state.phase="draft";state.review=null;state.status="Доска или участники изменились. Обновите список и подтвердите поручение заново.";return;
+  }
+  sent=true;
+  const result=await apiRequest(path+"/tasks",{method:"POST",body:JSON.stringify({title:r.title,assigneeId:r.assigneeId})});
+  if(epoch!==sessionEpoch)return;
+  if(result?.task?.id){state.phase="created";state.taskId=String(result.task.id);state.status="Задача создана на выбранной доске.";}
+  else{state.phase="uncertain";state.status="Создание не подтверждено. Проверьте доску перед повтором.";}
+ }catch{if(epoch===sessionEpoch){state.phase=sent?"uncertain":"review";state.status=sent?"Создание не подтверждено. Повтор заблокирован в текущем сеансе; проверьте доску.":"Не удалось проверить доску. Задача не отправлена.";}
+ }finally{if(epoch===sessionEpoch&&activePath==="/alex")render();}
 });
 
 let alexAnalysisSelection={source:"",focus:"diagnosis"};
@@ -606,7 +654,7 @@ document.addEventListener("submit",e=>{
  if(chatDraft&&!confirm("Заменить текущий черновик ALEX?"))return;
  alexAnalysisSelection={source:v.source,focus:v.focus};
  const context={source:selected.label,scope:selected.scope,metrics:selected.metrics,data:selected.payload};
- const draft="Проведи управленческий анализ только по приведённым агрегированным данным. "+alexAnalysisFocus[v.focus]+". Ответ по структуре: 1. Факты и период. 2. Проблема или возможность с числовым обоснованием. 3. Возможные причины (гипотезы). 4. Рекомендуемое действие. 5. Рекомендуемая роль ответственного, срок и критерий проверки. Отделяй отсутствие данных от нуля, историческую базу от утверждённой цели. Не объединяй источники и не выполняй внешних действий. Не выдумывай факты. Данные:\n"+JSON.stringify(context);
+ const draft="Проведи управленческий анализ только по приведённым агрегированным данным. "+alexAnalysisFocus[v.focus]+". Ответ по структуре: 1. Факты и период. 2. Проблема или возможность с числовым обоснованием. 3. Возможные причины (гипотезы). 4. Рекомендуемое действие. 5. Рекомендуемая роль ответственного, срок и критерий проверки. Отделяй отсутствие данных от нуля, историческую базу от утверждённой цели. Не объединяй источники и не выполняй внешних действий. Не выдумывай факты. Если рекомендуешь конкретное действие, добавь отдельную строку «Поручение:» с кратким названием до 177 символов. Данные:\n"+JSON.stringify(context);
  if(draft.length>12000){conversationError="Слишком большой объём данных для одного анализа.";render();return;}
  chatDraft=draft;render();document.querySelector("#alex-form")?.scrollIntoView({block:"center"});
 });
@@ -616,13 +664,13 @@ function alexPage() {
    ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
    : `<div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>${conversationsLoading ? "Загрузка истории…" : "История пока пуста"}</b><p>Начните новый диалог.</p></div>`;
  const transcript = conversationMessages.length
-   ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? "DUMICH" : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p></article>`).join("")
+   ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? "DUMICH" : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p>${message.role==="assistant"&&message.id!=null?`<button type="button" class="outline-button" data-alex-pick="${escapeHtml(String(message.id))}" ${LOCAL_FIXTURE||chatBusy||conversationsLoading?"disabled":""}>Подготовить задачу из ответа</button>`:""}</article>`).join("")
    : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Ваш помощник по бизнесу"}</h2><p>Начните с вопроса о бизнесе.</p><div class="capability-chips"><a data-route="/finance" href="${appUrl('/finance')}">Финансы</a><a data-route="/tasks" href="${appUrl('/tasks')}">Задачи</a><a data-route="/guests" href="${appUrl('/guests')}">Гости</a></div></div>`;
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX", "РАБОЧЕЕ ПРОСТРАНСТВО")}
   <p class="welcome-subtitle">Анализ · решения · действия</p>
   ${alexAnalysisPanel()}
-  <section class="card memory-card"><span class="eyebrow">02 · РЕШЕНИЯ</span><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl>${alexDecisionTask()}`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section><section class="alex-layout">
+  <section class="card memory-card"><span class="eyebrow">02 · РЕШЕНИЯ</span><h2>Центр решений</h2>${decisionDraft?.deviation?`<h3>${escapeHtml(decisionDraft.metric)} · отклонение</h3><p>${escapeHtml(decisionDraft.scope)} · ${escapeHtml(decisionDraft.period)}</p><dl><dt>Факт</dt><dd>${escapeHtml(decisionDraft.actual)} ${escapeHtml(decisionDraft.unit)}</dd><dt>Цель</dt><dd>${escapeHtml(decisionDraft.target)}</dd><dt>Разница</dt><dd>${escapeHtml(decisionDraft.delta)}</dd></dl>`:`<p>Нет выявленного отклонения в текущем сеансе.</p>`}${alexTaskSource()?alexDecisionTask():"<p>Выберите ответ ALEX в диалоге, чтобы подготовить поручение.</p>"}<details data-persist-panel="alex-plan-fact"><summary>Проверить план и факт</summary>${decisionPanel()}</details></section><section class="alex-layout">
     <aside class="card conversation-sidebar"><div class="section-head"><h2>Диалоги</h2><button class="small-icon-button" data-action="new-conversation" aria-label="Новый диалог" title="Создать диалог">${icon("plus")}</button></div>
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
       <div class="conversation-list">${history}</div><a class="nav-link" data-route="/knowledge" href="${appUrl("/knowledge")}">${icon("book")}<span>Документы</span></a></aside>
@@ -723,7 +771,7 @@ async function previewDocument(form){
 }
 
 let decisionDraft=null;
-let alexTaskState={decision:null,busy:false,status:"",locked:false};
+let alexTaskStates=new Map(),alexSelectedMessage=null;
 let unifiedResult=null,unifiedBusy=false;
 function unifiedPanel(){if(!LOCAL_FIXTURE)return "";return `<section class="card memory-card"><h2>Учебный сценарий</h2><p>Только учебные данные, без внешних действий.</p><button class="outline-button" data-unified="fact" ${unifiedBusy?"disabled":""}>Получить факт</button><button class="outline-button" data-unified="prepare" ${unifiedBusy?"disabled":""}>Подготовить решение с тестовым документом</button>${unifiedResult?.decision?.state==="pending"?`<button class="outline-button" data-unified="execute" ${unifiedBusy?"disabled":""}>Подтвердить точную тестовую задачу</button>`:""}${unifiedResult?.decision?.state==="submitted"?`<button class="outline-button" data-unified="refresh" ${unifiedBusy?"disabled":""}>Проверить исполнение</button><button class="outline-button" data-unified="advance" ${unifiedBusy?"disabled":""}>Следующий тестовый статус</button>`:""}<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(JSON.stringify(unifiedResult,null,2))}</pre></section>`;}
 async function runUnified(action){if(!LOCAL_FIXTURE||unifiedBusy)return;const epoch=sessionEpoch;const d=unifiedResult?.decision;if(action==="prepare"&&!confirm("Разрешить передачу синтетического документа mock ALEX?"))return;if(["execute","advance"].includes(action)&&!confirm("Подтвердить показанную тестовую задачу?"))return;unifiedBusy=true;render();try{const r=await fetch("/__local/unified/"+action,{method:action==="fact"?"GET":"POST",headers:{Authorization:"Bearer fixture-manager","X-Local-Preview":"1","Content-Type":"application/json"},...(action==="fact"?{}:{body:JSON.stringify({documentConfirmed:action==="prepare",id:d?.id,confirmed:["execute","advance"].includes(action),fingerprint:d?.approval?.prepared?.approvalFingerprint,status:d?.executionStatus==="in_progress"?"done":"in_progress"})})});const result=await r.json();if(epoch===sessionEpoch)unifiedResult=result;}catch{if(epoch===sessionEpoch)unifiedResult={error:"Local test API unavailable"};}finally{unifiedBusy=false;if(epoch===sessionEpoch&&activePath==="/tasks")render();}}
