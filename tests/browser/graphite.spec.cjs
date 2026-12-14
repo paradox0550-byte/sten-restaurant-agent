@@ -121,3 +121,29 @@ test("ALEX analysis workspace reuses period comparison and requires data before 
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
  expect(errors).toEqual([]);expect(external).toEqual([]);
 });
+
+test("ALEX recommendation review is explicit, editable and does not create fixture tasks",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ const external=[],errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",r=>{if(new URL(r.request().url()).origin==="http://127.0.0.1:4173")return r.continue();if(!["fonts.googleapis.com","fonts.gstatic.com"].includes(new URL(r.request().url()).hostname))external.push(r.request().url());return r.abort();});
+ // Inject synthetic records only into this intercepted local test module; no live credentials or records.
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  const script=await response.text();
+  await route.fulfill({response,body:script+'\nif(LOCAL_FIXTURE){activeConversationId="fixture-dialog";conversationMessages=[{id:1,role:"assistant",created_at:"2026-12-01T10:00:00Z",content:"Поручение: Проверить списания"}];nativeBoards={epoch:sessionEpoch,boards:[{id:"fixture-board",title:"Кухня"}],detail:{id:"fixture-board",title:"Кухня",objectId:"fixture-object",role:"owner",members:[{actorId:"fixture-chef"}]},busy:false,error:""};render();}\n'});
+ });
+ await page.goto("http://127.0.0.1:4173/alex?fixture=1");
+ await page.getByRole("button",{name:"Подготовить задачу из ответа"}).click();
+ const panel=page.locator("[data-alex-task-workflow]"),draft=panel.locator("[data-alex-task]");
+ await expect(draft.locator('[name="action"]')).toHaveValue("Проверить списания");
+ await draft.locator('[name="assigneeId"]').selectOption("fixture-chef");
+ await draft.locator('[name="due"]').fill("2026-12-20");
+ await draft.getByRole("button",{name:"Проверить поручение"}).click();
+ await expect(panel).toContainText("Проверить списания · срок 2026-12-20");
+ await expect(panel).toContainText("fixture-chef");
+ await expect(panel.getByRole("button",{name:"Подтвердить и создать задачу"})).toBeDisabled();
+ await panel.getByRole("button",{name:"Редактировать"}).click();
+ await expect(draft.locator('[name="action"]')).toHaveValue("Проверить списания");
+ await expect(draft.locator('[name="due"]')).toHaveValue("2026-12-20");
+ expect(errors).toEqual([]);expect(external).toEqual([]);
+});
