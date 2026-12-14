@@ -26,6 +26,7 @@ jobs:
       - run: npm run validate:package
       - run: npm run scan:secrets
       - run: bash scripts/build-graphite-pages.sh
+      # API-only release: never redeploy dumichautonomous or change its execution gates.
       - name: Deploy only the Dev API source
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
