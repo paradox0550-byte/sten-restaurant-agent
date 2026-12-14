@@ -11,7 +11,7 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
  return Object.freeze({async report({start,end}){
   if(!day(start)||!day(end)||end<start||Date.parse(end)-Date.parse(start)>30*86400000)throw fail("invalid_period",400);
   const to=new Date(Date.parse(end)+86400000).toISOString().slice(0,10);
-  const ids=new Set(),guests=new Map();let total=0,identifiedAmount=0,sales=0,unclassified=0,anonymous=0;
+  const ids=new Set(),guests=new Map(),profiles=new Map();let total=0,identifiedAmount=0,sales=0,unclassified=0,anonymous=0;
   const limit=500;
   for(let page=0;page<20;page++){
    const id=page+1;
@@ -30,11 +30,14 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
     total+=amount;if(!Number.isSafeInteger(total))throw fail("INVALID_RESPONSE",502);
     sales++;
     const g=r.guest?.id;
-    if(typeof g==="string"&&g){guests.set(g,(guests.get(g)||0)+1);identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
+    if(typeof g==="string"&&g){guests.set(g,(guests.get(g)||0)+1);const p=profiles.get(g)||{visits:0,amount:0,last:r.date.slice(0,10)};p.visits++;p.amount+=amount;if(!Number.isSafeInteger(p.amount))throw fail("INVALID_RESPONSE",502);if(r.date.slice(0,10)>p.last)p.last=r.date.slice(0,10);profiles.set(g,p);identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
    }
    if(payload.result.data.length<limit){
     const repeat=[...guests.values()].filter(n=>n>1).length;
-    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
+    const segments={oneReceipt:0,repeatRecent:0,repeatOlder:0};let recency=0;
+    for(const p of profiles.values()){const days=(Date.parse(end)-Date.parse(p.last))/86400000;recency+=days;if(p.visits===1)segments.oneReceipt++;else if(days<=14)segments.repeatRecent++;else segments.repeatOlder++;}
+    const marketing={scope:"selected_period_identified_sales_only",observedRevenuePerGuest:profiles.size?identifiedAmount/100/profiles.size:null,averageReceiptsPerGuest:profiles.size?(sales-anonymous)/profiles.size:null,averageRecencyDays:profiles.size?recency/profiles.size:null,segments,historyComplete:false,lifetimeValue:null,churnProbability:null,campaignROI:null,recommendations:[...(segments.oneReceipt?["Test a second-visit offer with a control group"]:[]),...(segments.repeatOlder?["Test a return-visit campaign; older receipts are not proof of churn"]:[])]};
+    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",marketing,identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
    }
   }
   throw fail("INVALID_RESPONSE",502);
