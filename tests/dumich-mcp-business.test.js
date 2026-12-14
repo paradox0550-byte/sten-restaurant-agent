@@ -7,7 +7,7 @@ const a="10000000-0000-4000-8000-000000000001",b="20000000-0000-4000-8000-000000
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
 const actor={tenantId:"tenant-a",actorId:"alice",role:"owner",businessAuthorized:true};
 const args={objectId:a,start:"2026-12-01",end:"2026-12-14"};
-const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false}={})=>{
+const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false,taskRows=[],connections=[],facts=null}={})=>{
  const calls=[],events=[];let reads=0;
  const pool={query:async()=>({rows:[{connectivity_check:1}]}),connect:async()=>({release(){},async query(sql,values=[]){
  calls.push({sql,values});
@@ -16,6 +16,15 @@ const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],
  if(sql.includes("FROM dumich_org.organizations"))return {rows:[{id:"tenant-a",name:"Fixture organization"}]};
  if(sql.includes("FROM dumich_org.companies"))return {rows:[{id:"company-a",name:"Fixture company"}]};
  if(sql.includes("FROM dumich_org.objects"))return {rows:[{id:a,name:"Fixture restaurant",kind:"restaurant",active:true,companyId:"company-a",timezone:"Europe/Moscow"}]};
+ if(sql.includes("SELECT 1 FROM public.dumrauf_auth_memberships"))return {rowCount:1,rows:[{}]};
+ if(sql.includes("FROM dumich_tasks.boards")){
+  const rows=[{id:"board-a",title:"Fixture board",objectId:a,role:"owner"},{id:"board-b",title:"Private other board",objectId:b,role:"owner"}];
+  return {rowCount:values.length===3?1:rows.length,rows:values.length===3?rows.filter(x=>x.id===values[1]):rows};
+ }
+ if(sql.includes("FROM dumich_tasks.tasks"))return {rows:taskRows};
+ if(sql.includes("FROM dumich_tasks.members"))return {rows:[]};
+ if(sql.includes("dumich_connect.manage")){assert.equal(values[0],"list");return {rows:[{result:{objects:[{id:a},{id:b}],connections,events:[]}}]};}
+ if(sql.includes("dumich_connect.connection_facts"))return {rows:[{result:facts}]};
  if(sql.includes("dumich_business.list_records"))return {rows:[{result:{total:1,records:[{id:"record-1",objectId:foreign?b:a,workDate:"2026-12-14",status:"done",title:"PRIVATE_TITLE",payload:{revenue:6500000,cost:2100000,labor:2000000,rent:650000,other:850000,currency:"RUB",taxBasis:"Без НДС",source:"PRIVATE_NOTE",password:"PRIVATE_SECRET"}}]}}]};
  throw Error("Unexpected SQL");
  }})};
@@ -108,4 +117,21 @@ test("application consent restricts sections, object lists and audit; revocation
  assert.equal(rev.events.length,0);
  const off=fixture();
  assert.equal((await call(off,"dumich_finance",args,{env:{...env,DUMICH_MCP_ACCESS_ENABLED:"false"}})).error.code,-32602);
+});
+
+test("task MCP exposes scoped deadlines and review counts without task text or employee identifiers",async()=>{
+ const f=fixture({sections:["tasks"],taskRows:[
+ {id:"task-a",title:"PRIVATE_TITLE",status:"review",assigneeId:"PRIVATE_EMPLOYEE",dueAt:"2026-12-01T20:59:59Z",auditData:{sourceStatus:"✅ Выполнена",priority:"high",criterion:"PRIVATE_CRITERION"}},
+ {id:"task-b",status:"new",dueAt:null},{id:"task-c",status:"done",dueAt:"2026-12-01T20:59:59Z"}]});
+ const r=unwrap(await call(f,"dumich_tasks",{objectId:a},{env:{...env,DUMICH_TASK_BOARDS_ENABLED:"true"},clock:()=>"2026-12-15T00:00:00Z"}));
+ assert.equal(r.boards.length,1);assert.equal(r.boards[0].tasks[0].overdue,true);assert.equal(r.boards[0].tasks[0].reportedComplete,true);assert.equal(r.boards[0].tasks[1].overdue,null);assert.equal(r.boards[0].tasks[2].overdue,false);
+ assert.equal(r.boards[0].summary.overdueAmongReturned,1);assert.equal(r.boards[0].summary.reviewAmongReturned,1);assert.ok(!JSON.stringify(r).includes("PRIVATE_"));
+ assert.ok(f.events.length===1);
+});
+test("integration MCP returns current-revision sanitized facts; missing facts stay unknown",async()=>{
+ const c={connection_id:"connection-a",object_id:a,provider:"remarked",revision:35,configured:true,enabled:true,state:"verified",external_id:"PRIVATE_POINT",schedule:{enabled:true,interval_minutes:300,failures:0}};
+ const f=fixture({sections:["integrations"],connections:[c,{...c,connection_id:"connection-b",object_id:b},{...c,provider:"telegram",connection_id:"connection-c",revision:6}],facts:{"connection-a":{revision:35,syncAt:"2026-12-14T20:00:00Z",through:"2026-12-14",coverage:{recent:30,archive:60,expected:1000},lastEvent:{outcome:"success",raw:"PRIVATE_TOKEN"}},"connection-c":{revision:5,telegram:{registered:true}}}});
+ const r=unwrap(await call(f,"dumich_integrations",{objectId:a},{env:{...env,DUMICH_CONNECT_ENABLED:"true"}}));
+ assert.equal(r.connections.length,2);assert.equal(r.connections[0].history.recentDays,30);assert.equal(r.connections[0].lastSyncAt,"2026-12-14T20:00:00.000Z");assert.equal(r.connections[1].factsAvailable,false);assert.equal(r.connections[1].telegram,null);assert.ok(!JSON.stringify(r).includes("PRIVATE_"));
+ assert.equal((await call(f,"dumich_integrations",{objectId:b},{env:{...env,DUMICH_CONNECT_ENABLED:"true"}})).result.isError,true);
 });

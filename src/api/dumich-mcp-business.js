@@ -29,9 +29,9 @@ export const businessSpecs=[
  ["dumich_business_list","Список доступных предприятий организации.",{},[]],
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
- ["dumich_tasks","Доски и задачи выбранного объекта, только с действующим членством на доске.",{objectId:id},["objectId"]],
+ ["dumich_tasks","Доски, статусы, сроки и просрочки выбранного объекта, только с действующим членством на доске.",{objectId:id},["objectId"]],
  ["dumich_documents","Метаданные доступных документов выбранного объекта. Без содержимого и персональных данных.",{objectId:id},["objectId"]],
- ["dumich_integrations","Сохранённое состояние подключений выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
+ ["dumich_integrations","Сохранённое состояние, свежесть, покрытие истории и факты обмена выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
  ["dumich_business_audit","Сводка доступных журналов по объекту и периоду, без выдуманных данных и без заключения о соответствии законодательству.",period,periodKeys]
 ];
 const specByName=new Map(businessSpecs.map(x=>[x[0],x]));
@@ -45,6 +45,35 @@ export function validateBusinessToolArgs(name,args){
  return {...args,...(args.objectId?{objectId:args.objectId.toLowerCase()}:{})};
 }
 const num=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
+const count=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+const bool=v=>typeof v==="boolean"?v:null;
+const stamp=v=>{
+ if(!(typeof v==="string"||v instanceof Date)||!Number.isFinite(Date.parse(v)))return null;
+ return new Date(v).toISOString();
+};
+const choice=(v,allowed)=>allowed.includes(v)?v:null;
+// Expose only structured facts already available to the permitted object.
+// Never return labels, raw reports, credentials, Telegram IDs or free-form notes.
+function safeConnection(c){
+ const f=c.facts;
+ const t=f?.telegram,h=f?.coverage;
+ return {provider:c.provider,configured:bool(c.configured),enabled:bool(c.enabled),
+  state:choice(c.state,["draft","configured","verified","error","disconnected","paused","unverified","pending"]),
+  checkedAt:stamp(c.checked_at),factsAvailable:!!f,lastSyncAt:stamp(f?.syncAt),
+  dataThrough:validBusinessDate(f?.through)?f.through:null,syncing:bool(f?.syncing),
+  schedule:c.schedule?{enabled:bool(c.schedule.enabled),intervalMinutes:count(c.schedule.interval_minutes),nextAt:stamp(c.schedule.next_at),failures:count(c.schedule.failures)}:null,
+  history:h?{recentDays:count(h.recent),coveredDays:count(h.archive),expectedDays:count(h.expected)}:null,
+  telegram:t?{webhookRegistered:bool(t.registered),boundGroupCount:Array.isArray(t.groups)?t.groups.length:null,
+    receivedAt:stamp(t.receivedAt),sentAt:stamp(t.sentAt),delivery:choice(t.delivery,["queued","claimed","sent","failed","cancelled","uncertain","pending"])}:null,
+  lastEvent:f?.lastEvent?{at:stamp(f.lastEvent.at),outcome:choice(f.lastEvent.outcome,["success","error","cancelled"])}:null};
+}
+function safeTask(t,asOf){
+ const dueAt=stamp(t.dueAt),status=choice(t.status,["new","in_progress","review","done"]);
+ return {id:t.id,status,assigned:!!t.assigneeId,dueAt,
+  overdue:status==="done"?false:status&&dueAt&&asOf?Date.parse(dueAt)<Date.parse(asOf):null,
+  priority:choice(t.auditData?.priority,["normal","high","critical"]),
+  reportedComplete:t.auditData?.sourceStatus==="✅ Выполнена"};
+}
 const cleanRecord=(module,r)=>{
  // Only structured aggregate values and validated fixed choices cross the MCP boundary.
  // No free-form notes, employee IDs, guest IDs, document bodies or secret material.
@@ -111,14 +140,16 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     const boards=await repo.list();
     const matched=boards.filter(b=>b.objectId===object.id);
     const selected=matched.slice(0,10);
-    const out=[];
+    const out=[],asOf=stamp(clock());
     for(const b of selected){
      const d=await repo.detail({boardId:b.id});
      if(d.objectId!==object.id)continue;
      // Task titles are deliberately omitted: they may contain private staff information.
-     out.push({id:d.id,title:d.title,role:d.role,returned:d.tasks.length,possiblyTruncated:d.tasks.length===500,tasks:d.tasks.map(t=>({id:t.id,status:t.status,assigned:!!t.assigneeId}))});
+     const tasks=d.tasks.map(t=>safeTask(t,asOf));
+     out.push({id:d.id,title:d.title,role:d.role,returned:tasks.length,possiblyTruncated:tasks.length===500,
+      summary:{overdueAmongReturned:tasks.filter(t=>t.overdue===true).length,withoutDeadlineAmongReturned:tasks.filter(t=>t.dueAt===null).length,reviewAmongReturned:tasks.filter(t=>t.status==="review").length,doneAmongReturned:tasks.filter(t=>t.status==="done").length},tasks});
     }
-    value={status:out.length?"available":"no_data",boards:out,possiblyTruncated:boards.length===100||matched.length>selected.length,limitations:"Только доски с членством пользователя. Нет сроков в текущем источнике; просрочку не рассчитываем."};
+    value={status:out.length?"available":"no_data",asOf,boards:out,possiblyTruncated:boards.length===100||matched.length>selected.length||out.some(b=>b.possiblyTruncated),limitations:"Только доски с членством пользователя и точной привязкой к выбранному объекту. Сводка только по возвращённым задачам; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."};
    }
   }else if(name==="dumich_documents"){
    const documents=(await createPostgresDocumentRepository({pool:tenantPool,actor}).list()).filter(d=>d.objectId===object.id);
@@ -126,8 +157,8 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
   }else if(name==="dumich_integrations"){
    if(env.DUMICH_CONNECT_ENABLED!=="true")value=unavailable();
    else{
-    const data=await createConnectRuntime({pool,actor,env}).list();
-    value={status:"available",connections:data.connections.filter(c=>c.object_id===object.id).map(c=>({provider:c.provider,configured:c.configured===true,enabled:c.enabled===true,state:c.state,checkedAt:c.checked_at??null})),limitations:"Сохранённое состояние. Внешние сервисы не проверялись."};
+    const data=await createConnectRuntime({pool,actor,env}).overview();
+    value={status:"available",connections:data.connections.filter(c=>c.object_id===object.id).map(safeConnection),limitations:"Сохранённое состояние и факты текущей ревизии. Внешние сервисы не проверялись; отсутствие факта не означает сбой или нулевой показатель."};
    }
   }else throw fail("unknown_tool","Инструмент недоступен.");
   value={object:profile(object),...value};
