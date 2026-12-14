@@ -55,7 +55,7 @@ test("ReMarked point denial probes token without point and never verifies unscop
  return response({jsonrpc:"2.0",id:b.id,result:{status:"ok",data:[{point:99,guest:{phone:"private"}}]}});
  }});
  const result=await adapters.check({provider:"remarked",external_id:"1"},{purchasesToken:"fixture"});
- assert.equal(calls.length,2);assert.equal(calls[1].limit,1);assert.equal(result.verified,false);assert.equal(result.health.authorization,"accepted");assert.equal(result.health.mapping,"point_access_denied");assert.ok(!JSON.stringify(result).includes("private"));
+ assert.equal(calls.length,2);assert.equal(calls[1].limit,100);assert.deepEqual(result.health.observedPointIds,["99"]);assert.equal(result.verified,false);assert.equal(result.health.authorization,"accepted");assert.equal(result.health.mapping,"point_access_denied");assert.ok(!JSON.stringify(result).includes("private"));
 });
 test("ReMarked invalid token remains denied",async()=>{
  const adapters=createConnectedAdapters({fetchImpl:async()=>new Response("",{status:401})});
