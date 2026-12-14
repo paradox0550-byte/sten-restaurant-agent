@@ -14,6 +14,7 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
   if(!day(start)||!day(end)||end<start||Date.parse(end)-Date.parse(start)>364*86400000)throw fail("invalid_period",400);
   const endExclusive=shift(end,1);
   const ids=new Set(),guests=new Map(),profiles=new Map();let total=0,identifiedAmount=0,sales=0,unclassified=0,anonymous=0;
+  const daily=new Map();
   const limit=500;
   let requests=0;
   for(let from=start;from<endExclusive;){
@@ -36,8 +37,9 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
     const amount=cents(r.order_sum)-cents(r.discount_sum)+cents(r.increase_sum);
     total+=amount;if(!Number.isSafeInteger(total))throw fail("INVALID_RESPONSE",502);
     sales++;
+    const date=r.date.slice(0,10),d=daily.get(date)||{date,receipts:0,amount:0,identifiedReceipts:0};d.receipts++;d.amount+=amount;if(!Number.isSafeInteger(d.amount))throw fail("INVALID_RESPONSE",502);daily.set(date,d);
     const g=r.guest?.id;
-    if(typeof g==="string"&&g){guests.set(g,(guests.get(g)||0)+1);const p=profiles.get(g)||{visits:0,amount:0,last:r.date.slice(0,10)};p.visits++;p.amount+=amount;if(!Number.isSafeInteger(p.amount))throw fail("INVALID_RESPONSE",502);if(r.date.slice(0,10)>p.last)p.last=r.date.slice(0,10);profiles.set(g,p);identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
+    if(typeof g==="string"&&g){d.identifiedReceipts++;guests.set(g,(guests.get(g)||0)+1);const p=profiles.get(g)||{visits:0,amount:0,last:r.date.slice(0,10)};p.visits++;p.amount+=amount;if(!Number.isSafeInteger(p.amount))throw fail("INVALID_RESPONSE",502);if(r.date.slice(0,10)>p.last)p.last=r.date.slice(0,10);profiles.set(g,p);identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
    }
    if(payload.result.data.length<limit){complete=true;break;}
    }
@@ -47,7 +49,10 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
     const repeat=[...guests.values()].filter(n=>n>1).length;
     const segments={oneReceipt:0,repeatRecent:0,repeatOlder:0};let recency=0;
     for(const p of profiles.values()){const days=(Date.parse(end)-Date.parse(p.last))/86400000;recency+=days;if(p.visits===1)segments.oneReceipt++;else if(days<=14)segments.repeatRecent++;else segments.repeatOlder++;}
-    const marketing={scope:"selected_period_identified_sales_only",observedRevenuePerGuest:profiles.size?identifiedAmount/100/profiles.size:null,averageReceiptsPerGuest:profiles.size?(sales-anonymous)/profiles.size:null,averageRecencyDays:profiles.size?recency/profiles.size:null,segments,historyComplete:false,lifetimeValue:null,churnProbability:null,campaignROI:null,recommendations:[...(segments.oneReceipt?["Test a second-visit offer with a control group"]:[]),...(segments.repeatOlder?["Test a return-visit campaign; older receipts are not proof of churn"]:[])]};
+    const rfm={recentRepeat:0,olderRepeat:0,recentSingle:0,olderSingle:0};
+    for(const p of profiles.values()){const recent=(Date.parse(end)-Date.parse(p.last))/86400000<=14;rfm[p.visits>1?(recent?"recentRepeat":"olderRepeat"):(recent?"recentSingle":"olderSingle")]++;}
+    const intelligence={averageCheck:sales?total/100/sales:null,identificationRate:sales?(sales-anonymous)/sales*100:null,identifiedRevenueShare:total>0&&identifiedAmount>=0&&identifiedAmount<=total?identifiedAmount/total*100:null,daily:[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({date:d.date,receipts:d.receipts,salesAmount:d.amount/100,identifiedReceipts:d.identifiedReceipts})),recencyFrequency:{thresholdDays:14,segments:rfm},sampleWarning:profiles.size<30,scope:"observed_period_only"};
+    const marketing={intelligence,scope:"selected_period_identified_sales_only",observedRevenuePerGuest:profiles.size?identifiedAmount/100/profiles.size:null,averageReceiptsPerGuest:profiles.size?(sales-anonymous)/profiles.size:null,averageRecencyDays:profiles.size?recency/profiles.size:null,segments,historyComplete:false,lifetimeValue:null,churnProbability:null,campaignROI:null,recommendations:[...(segments.oneReceipt?["Test a second-visit offer with a control group"]:[]),...(segments.repeatOlder?["Test a return-visit campaign; older receipts are not proof of churn"]:[])]};
     return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",marketing,identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
  }});
 }
