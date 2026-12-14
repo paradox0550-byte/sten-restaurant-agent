@@ -56,11 +56,16 @@ export function createConnectRepository({pool,actor,worker=false}){
  await c.query("COMMIT");return r.rows[0]?.result??null;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
- async function history(op,id,revision,period,records){
+ async function history(op,id,revision,period,records,claimId){
  const c=await pool.connect();let discard;
  try{
  await c.query("BEGIN");
  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+ if(worker){
+ if(!["coverage","write"].includes(op)||!uuid(claimId))throw fail("forbidden",403);
+ const result=await c.query("SELECT dumich_connect.worker_history($1,$2,$3,$4,$5,$6,$7::jsonb) AS result",[op,id,revision,claimId,period.start,period.end,JSON.stringify(records??null)]);
+ await c.query("COMMIT");return result.rows[0]?.result;
+ }
  const args=[id,revision,period.start,period.end];
  const sql=op==="write"?"SELECT dumich_connect.history_write($1,$2,$3,$4,$5::jsonb) AS result":op==="read"?"SELECT dumich_connect.history_read($1,$2,$3,$4) AS result":"SELECT dumich_connect.history_coverage($1,$2,$3,$4) AS result";
  if(op==="write")args.push(JSON.stringify(records));
@@ -237,10 +242,10 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const raw=env.DUMICH_REMARKED_HISTORY_KEY;
  if(typeof raw!=="string"||! /^[0-9a-fA-F]{64}$/.test(raw))throw fail("VAULT_UNAVAILABLE",503);
  const first=new Date(Date.parse(day)-364*86400000).toISOString().slice(0,10);
- const covered=await repository.history("coverage",id,revision,{start:first,end:day});
+ const covered=await repository.history("coverage",id,revision,{start:first,end:day},null,claimId);
  if(!Array.isArray(covered))throw fail("INVALID_RESPONSE",502);
  period=nextHistoryWindow({closedThrough:day,covered})??period;
- history={key:Buffer.from(raw,"hex"),scope:JSON.stringify([row.tenant_id,row.object_id,id,row.external_id]),persist:async data=>repository.history("write",id,revision,data.period,data.records)};
+ history={key:Buffer.from(raw,"hex"),scope:JSON.stringify([row.tenant_id,row.object_id,id,row.external_id]),persist:async data=>repository.history("write",id,revision,data.period,data.records,claimId)};
  }
  const report=row.provider==="remarked"?await adapters.guestSales(row,credentials,period,history):await adapters.sales(row,credentials,period);
  result={...period,report};
