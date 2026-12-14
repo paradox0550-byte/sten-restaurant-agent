@@ -31,11 +31,11 @@ REVOKE ALL ON dumich_connect.marketing_purchases,dumich_connect.marketing_histor
 GRANT SELECT,INSERT,DELETE ON dumich_connect.marketing_purchases,dumich_connect.marketing_history_days TO dumich_connect_runtime;
 CREATE POLICY marketing_purchase_runtime ON dumich_connect.marketing_purchases TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true)) WITH CHECK(tenant_id=current_setting('app.tenant_id',true));
 CREATE POLICY marketing_days_runtime ON dumich_connect.marketing_history_days TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true)) WITH CHECK(tenant_id=current_setting('app.tenant_id',true));
-CREATE FUNCTION dumich_org.history_lock_active_object(k uuid) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+CREATE FUNCTION dumich_org.history_lock_active_object(k uuid) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  PERFORM 1 FROM dumich_org.objects WHERE tenant_id=current_setting('app.tenant_id',true) AND object_id=k AND active FOR SHARE;
  RETURN FOUND;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION dumich_org.history_lock_active_object(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_org.history_lock_active_object(uuid) TO dumich_connect_runtime;
 ALTER FUNCTION dumich_org.history_lock_active_object(uuid) OWNER TO dumich_org_writer;
