@@ -1,0 +1,80 @@
+name: Historical storage concurrency
+on:
+  pull_request:
+    branches: [dev/dumich-1.1-universal]
+permissions:
+  contents: read
+jobs:
+  history-locks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: history_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Apply disposable schema
+        env:
+          PGPASSWORD: fixture
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: history_fixture
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE dumich_app_dev NOLOGIN NOSUPERUSER NOBYPASSRLS'
+          for f in tests/task-board-membership-fixture.sql migrations/0{08,09,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31}_*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Verify actual row locks with independent clients
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: fixture
+          PGDATABASE: history_fixture
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import pg from 'pg';
+          const a = new pg.Client(), b = new pg.Client();
+          const object = '10000000-0000-4000-8000-000000000001';
+          const connection = '30000000-0000-4000-8000-000000000001';
+          const read = "SELECT dumich_connect.history_read($1,1,current_date-2,current_date-1)";
+          try {
+            await a.connect(); await b.connect();
+            assert.notEqual((await a.query('SELECT pg_backend_pid() AS pid')).rows[0].pid,(await b.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+            await b.query("INSERT INTO public.dumrauf_auth_memberships VALUES ('alice','tenant-a','owner','active'),('bob','tenant-b','owner','active')");
+            await b.query("INSERT INTO dumich_org.organizations(tenant_id,name) VALUES ('tenant-a','A'),('tenant-b','B')");
+            await b.query("INSERT INTO dumich_org.objects(tenant_id,object_id,name,type,timezone,active) VALUES ('tenant-a',$1,'A','restaurant','Europe/Moscow',true)",[object]);
+            await b.query("INSERT INTO dumich_connect.connections(tenant_id,object_id,connection_id,provider,label,enabled,state,revision) VALUES ('tenant-a',$1,$2,'remarked','fixture',true,'verified',1)",[object,connection]);
+            await a.query('BEGIN');
+            await a.query('SET LOCAL ROLE dumich_app_dev');
+            await a.query("SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true)");
+            await a.query(read,[connection]);
+            await b.query("SET lock_timeout='1500ms'");
+            for (const [table,column,id] of [['dumich_org.objects','object_id',object],['dumich_connect.connections','connection_id',connection]]) {
+              await assert.rejects(b.query('SELECT 1 FROM '+table+' WHERE '+column+'=$1 FOR UPDATE',[id]), e=>e.code==='55P03');
+            }
+            await a.query('COMMIT');
+            await b.query('SELECT 1 FROM dumich_org.objects WHERE object_id=$1 FOR UPDATE',[object]);
+            await a.query('BEGIN');
+            await a.query('SET LOCAL ROLE dumich_app_dev');
+            await a.query("SELECT set_config('app.tenant_id','tenant-b',true),set_config('app.actor_id','bob',true)");
+            await assert.rejects(a.query(read,[connection]),e=>e.code==='42501');
+            await a.query('ROLLBACK');
+            console.log('PASS: independent sessions, object and connection lock timeout, release, cross-tenant denial');
+          } finally {
+            await Promise.allSettled([a.end(),b.end()]);
+          }
+          JS
