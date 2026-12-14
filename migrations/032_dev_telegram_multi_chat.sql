@@ -73,4 +73,41 @@ REVOKE ALL ON FUNCTION dumich_connect.guard_telegram_admin(text,uuid,text,boolea
 GRANT EXECUTE ON FUNCTION dumich_connect.guard_telegram_admin(text,uuid,text,boolean) TO dumich_app_dev;
 
 
+
+-- Durable group dispatch queue; no credentials or message body stored here.
+CREATE TABLE dumich_connect.telegram_task_dispatch(
+ tenant_id text NOT NULL, board_id uuid NOT NULL, task_id uuid NOT NULL, chat_id text NOT NULL,
+ approved_by text NOT NULL, state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','sending','sent','uncertain','cancelled')),
+ telegram_message_id text CHECK(telegram_message_id ~ '^[0-9]{1,20}$'),
+ created_at timestamptz NOT NULL DEFAULT now(), claimed_at timestamptz, sent_at timestamptz,
+ PRIMARY KEY(tenant_id,board_id,task_id),
+ FOREIGN KEY(tenant_id,chat_id) REFERENCES dumich_telegram.chats(tenant_id,chat_id)
+);
+ALTER TABLE dumich_connect.telegram_task_dispatch ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_connect.telegram_task_dispatch FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON dumich_connect.telegram_task_dispatch FROM PUBLIC,dumich_app_dev;
+GRANT SELECT,INSERT,UPDATE ON dumich_connect.telegram_task_dispatch TO dumich_connect_runtime;
+CREATE POLICY tg_dispatch_runtime ON dumich_connect.telegram_task_dispatch TO dumich_connect_runtime USING(tenant_id=current_setting('app.tenant_id',true)) WITH CHECK(tenant_id=current_setting('app.tenant_id',true));
+CREATE FUNCTION dumich_connect.approve_and_enqueue(c text,m text,k uuid,n text) RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $fn$
+BEGIN
+ PERFORM dumich_connect.guard_telegram_admin(c,NULL,m,true);
+ PERFORM dumich_telegram.approve_message(c,m,k,n);
+ PERFORM dumich_connect.enqueue_approved_task(c,m,k);
+END $fn$;
+CREATE FUNCTION dumich_connect.enqueue_approved_task(c text,m text,k uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
+DECLARE t text:=current_setting('app.tenant_id',true); a text:=current_setting('app.actor_id',true);
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=t AND auth_user_id=a AND status='active' AND role IN ('owner','admin')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
+ INSERT INTO dumich_connect.telegram_task_dispatch(tenant_id,board_id,task_id,chat_id,approved_by)
+ SELECT t,l.board_id,k,c,a FROM dumich_telegram.task_links l
+ JOIN dumich_telegram.inbox i ON i.tenant_id=l.tenant_id AND i.chat_id=l.chat_id AND i.message_id=l.message_id
+ WHERE l.tenant_id=t AND l.chat_id=c AND l.message_id=m AND l.task_id=k AND i.review_status='accepted';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Approved task unavailable' USING ERRCODE='42501'; END IF;
+END $fn$;
+ALTER FUNCTION dumich_connect.enqueue_approved_task(text,text,uuid) OWNER TO dumich_connect_runtime;
+REVOKE ALL ON FUNCTION dumich_connect.enqueue_approved_task(text,text,uuid),dumich_connect.approve_and_enqueue(text,text,uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_connect.enqueue_approved_task(text,text,uuid),dumich_connect.approve_and_enqueue(text,text,uuid,text) TO dumich_app_dev;
+
 COMMIT;
