@@ -1,4 +1,5 @@
 import {createRemarkedPurchasesAdapter} from "./loyalty/remarked-purchases.js";
+import {nextHistoryWindow} from "./loyalty/history-windows.js";
 import {randomUUID} from "node:crypto";
 import {createCredentialVault} from "./credential-vault.js";
 import {createIikoAdapter} from "./iiko/cloud-adapter.js";
@@ -54,7 +55,18 @@ export function createConnectRepository({pool,actor}){
  await c.query("COMMIT");return r.rows[0]?.result??null;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
- return Object.freeze({invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
+ async function history(op,id,revision,period,records){
+ const c=await pool.connect();let discard;
+ try{
+ await c.query("BEGIN");
+ await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+ const args=[id,revision,period.start,period.end];
+ const sql=op==="write"?"SELECT dumich_connect.history_write($1,$2,$3,$4,$5::jsonb) AS result":"SELECT dumich_connect.history_coverage($1,$2,$3,$4) AS result";
+ if(op==="write")args.push(JSON.stringify(records));
+ const result=await c.query(sql,args);await c.query("COMMIT");return result.rows[0]?.result;
+ }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
+ }
+ return Object.freeze({history,invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
 }
 export const boundedFetch=fetchImpl=>async(url,options={})=>{
  const u=new URL(url);
@@ -81,7 +93,7 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
  const iiko=(row,credentials)=>createIikoAdapter({credentials:{...credentials,organizationId:row.external_id,currency:row.settings.currency,taxBasis:row.settings.taxBasis},fetchImpl:guarded});
  const remarked=(row,credentials)=>createRemarkedPurchasesAdapter({token:credentials.purchasesToken,point:row.external_id,fetchImpl:guarded});
  return Object.freeze({
- async guestSales(row,credentials,period){if(row.provider!=="remarked")throw fail("invalid_provider");return remarked(row,credentials).report(period);},
+ async guestSales(row,credentials,period,history=null){if(row.provider!=="remarked")throw fail("invalid_provider");return remarked(row,credentials).report(period,history);},
  async sales(row,credentials,period){if(row.provider!=="iiko")throw fail("invalid_provider");return iiko(row,credentials).sales(period);},
  async check(row,credentials){
   const provider=row.provider;
@@ -208,8 +220,18 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const day=yesterday(current.provider==="remarked"?"Europe/Moscow":claim.timezone,now);let result;
  try{
  const {row,credentials}=await resolve(id,"sync");if(Number(row.revision)!==revision)throw fail("revision_changed",409);
- const report=row.provider==="remarked"?await adapters.guestSales(row,credentials,{start:day,end:day}):await adapters.sales(row,credentials,{start:day,end:day});
- result={start:day,end:day,report};
+ let period={start:day,end:day},history=null;
+ if(row.provider==="remarked"&&env.DUMICH_REMARKED_HISTORY_ENABLED==="true"){
+ const raw=env.DUMICH_REMARKED_HISTORY_KEY;
+ if(typeof raw!=="string"||! /^[0-9a-fA-F]{64}$/.test(raw))throw fail("VAULT_UNAVAILABLE",503);
+ const first=new Date(Date.parse(day)-364*86400000).toISOString().slice(0,10);
+ const covered=await repository.history("coverage",id,revision,{start:first,end:day});
+ if(!Array.isArray(covered))throw fail("INVALID_RESPONSE",502);
+ period=nextHistoryWindow({closedThrough:day,covered})??period;
+ history={key:Buffer.from(raw,"hex"),scope:JSON.stringify([row.tenant_id,row.object_id,id,row.external_id]),persist:async data=>repository.history("write",id,revision,data.period,data.records)};
+ }
+ const report=row.provider==="remarked"?await adapters.guestSales(row,credentials,period,history):await adapters.sales(row,credentials,period);
+ result={...period,report};
  }catch(e){result={errorCode:errorCode(e)};}
  await repository.invoke("sync",id,{revision,claimId,...result});
  return {status:result.errorCode?"error":"success"};
