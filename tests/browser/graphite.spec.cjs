@@ -147,3 +147,22 @@ test("ALEX recommendation review is explicit, editable and does not create fixtu
  await expect(draft.locator('[name="due"]')).toHaveValue("2026-12-20");
  expect(errors).toEqual([]);expect(external).toEqual([]);
 });
+
+test("Action Plan board shows source status separately from acceptance",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();const script=await response.text();
+  await route.fulfill({response,body:script+'\nif(LOCAL_FIXTURE){nativeBoards={epoch:sessionEpoch,boards:[],detail:{id:"fixture",title:"Audit",role:"owner",members:[],tasks:[{id:"task",title:"Проверка",status:"review",revision:0,auditData:{number:1,zone:"Кухня",observation:"Замечание",response:"Ответ",criterion:"Проверить",responsible:"Шеф",dueDate:"2020-01-01",sourceStatus:"✅ Выполнена"}}]},busy:false,error:""};render();}\n'});
+ });
+ await page.goto("http://127.0.0.1:4173/tasks?fixture=1");
+ await expect(page.locator(".task-summary")).toContainText("Выполнено по отчёту");
+ await expect(page.locator(".task-board__card")).toContainText("не принято");
+ await page.getByRole("button",{name:"Список",exact:true}).click();
+ await expect(page.locator(".task-board--list")).toBeVisible();
+ await page.locator(".task-board__card summary").click();
+ await expect(page.locator(".task-board__card")).toContainText("Критерий закрытия");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ expect(errors).toEqual([]);
+});

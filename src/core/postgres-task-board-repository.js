@@ -34,10 +34,16 @@ export function createPostgresTaskBoardRepository({pool,actor}){
   editItem:({boardId,taskId=null,assigneeId=null,revision=null,objectId=null,operation})=>{writable();return transaction(async c=>{
    await c.query("SELECT dumich_tasks.edit_board_item($1::uuid,$2::uuid,$3,$4::bigint,$5::uuid,$6)",[boardId,taskId,assigneeId,revision,objectId,operation]);return {ok:true};
   });},
+  importActionPlan:({boardId,rows})=>{writable();return transaction(async c=>{
+   const r=await c.query("SELECT dumich_tasks.import_action_plan($1::uuid,$2::jsonb) AS result",[boardId,JSON.stringify(rows)]);return r.rows[0].result;
+  });},
+  reviewAudit:({boardId,taskId,revision,decision,evidence})=>{writable();return transaction(async c=>{
+   const r=await c.query("SELECT dumich_tasks.accept_audit_task($1::uuid,$2::uuid,$3::bigint,$4,$5) AS revision",[boardId,taskId,revision,decision,evidence]);return {id:taskId,revision:r.rows[0].revision,status:decision==="accept"?"done":"in_progress"};
+  });},
   detail:({boardId})=>transaction(async c=>{
    const b=await c.query("SELECT b.board_id AS id,b.title,b.object_id AS \"objectId\",m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3",[tenantId,boardId,id]);
    if(b.rowCount!==1)throw Error("Доска недоступна");
-   const tasks=await c.query("SELECT task_id AS id,title,status,assignee_id AS \"assigneeId\",revision FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 ORDER BY created_at,task_id LIMIT 500",[tenantId,boardId]);
+   const tasks=await c.query("SELECT task_id AS id,title,status,assignee_id AS \"assigneeId\",revision,due_at AS \"dueAt\",audit_data AS \"auditData\" FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 ORDER BY created_at,task_id LIMIT 500",[tenantId,boardId]);
    const members=await c.query("SELECT actor_id AS \"actorId\",role FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 ORDER BY slot",[tenantId,boardId]);
    return {...b.rows[0],tasks:tasks.rows,members:members.rows};
   }),

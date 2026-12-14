@@ -7,11 +7,19 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json}){
  if(request.method==="GET"&&parts.length===1&&uuid.test(parts[0]))return json({board:await repo.detail({boardId:parts[0]})});
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  if(!["owner","admin","manager"].includes(actor.role))return json({error:"forbidden"},403);
- let body;try{const raw=await request.text();if(raw.length>16384)return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
+ let body;try{const raw=await request.text();if(raw.length>(parts.length===2&&parts[1]==="action-plan"?240000:16384))return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
  const title=typeof body.title==="string"&&body.title.trim().length>0&&body.title.trim().length<=200;
  if(parts.length===0&&title)return json({board:await repo.createBoard({title:body.title})},201);
  const [boardId,kind,taskId,action]=parts;
  if(!uuid.test(boardId??""))return json({error:"invalid_board"},400);
+ if(parts.length===2&&kind==="action-plan"&&body.confirm===true&&Array.isArray(body.rows)&&body.rows.length>=1&&body.rows.length<=100){
+  const fields=["sourceKey","zone","observation","response","criterion","responsible","dueDate","sourceStatus","externalRef","sourcePhoto"];
+  const valid=body.rows.every(r=>r&&typeof r==="object"&&!Array.isArray(r)&&Number.isSafeInteger(r.number)&&r.number>0&&r.number<=999999&&fields.every(k=>typeof r[k]==="string"&&r[k].length<=4000)&&/^[A-Za-z0-9:_-]{1,160}$/.test(r.sourceKey)&&r.zone.trim()&&r.observation.trim()&&/^\d{4}-\d{2}-\d{2}$/.test(r.dueDate)&&["Не начата","🟡 В работе","🔎 На проверке","✅ Выполнена"].includes(r.sourceStatus));
+  if(!valid||new Set(body.rows.map(r=>r.sourceKey)).size!==body.rows.length)return json({error:"invalid_action_plan"},400);
+  const rows=body.rows.map(r=>Object.fromEntries(["number",...fields].map(k=>[k,r[k]])));
+  return json(await repo.importActionPlan({boardId,rows}),201);
+ }
+ if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="audit-review"&&body.confirm===true&&["accept","return"].includes(body.decision)&&Number.isSafeInteger(body.revision)&&body.revision>=0&&typeof body.evidence==="string"&&body.evidence.trim().length>=1&&body.evidence.length<=2000)return json({task:await repo.reviewAudit({boardId,taskId,revision:body.revision,decision:body.decision,evidence:body.evidence})});
  if(parts.length===2&&kind==="tasks"&&title&&(body.assigneeId==null||typeof body.assigneeId==="string"))return json({task:await repo.createTask({boardId,title:body.title,assigneeId:body.assigneeId})},201);
  if(parts.length===2&&kind==="members"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer"].includes(body.role))return json({member:await repo.addMember({boardId,actorId:body.actorId,memberRole:body.role})},201);
  if(parts.length===3&&kind==="members"&&taskId==="change"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer","remove"].includes(body.role))return json({member:await repo.changeMember({boardId,actorId:body.actorId,memberRole:body.role})});
