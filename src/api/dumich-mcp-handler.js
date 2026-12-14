@@ -44,7 +44,7 @@ export async function handleDumichMcp({ request, tenantId, actorId, role, busine
   if (typeof actorId !== "string" || !actorId.trim()) { discoveryLog("rejected", { reason: "actor_required" }); return json({error:"actor_required"},403); }
   // The host has verified the JWT, active membership and role before dispatch.
   if (typeof tenantId !== "string" || !tenantId.trim()) { discoveryLog("rejected", { reason: "tenant_required" }); return json({error:"tenant_required"},403); }
-  const enabled=businessAuthorized===true&&["owner","admin"].includes(role)&&env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_MCP_BUSINESS_READ_ENABLED==="true"&&env.DUMICH_ORGANIZATION_ENABLED==="true"&&!!rawPool&&!!audit;
+  const enabled=businessAuthorized===true&&["owner","admin"].includes(role)&&env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_MCP_BUSINESS_READ_ENABLED==="true"&&env.DUMICH_MCP_ACCESS_ENABLED==="true"&&env.DUMICH_ORGANIZATION_ENABLED==="true"&&!!rawPool&&!!audit;
   const visibleTools = enabled?[...diagnostics,...businessTools]:diagnostics;
   if (request.method === "GET") { discoveryLog("get_not_supported"); return new Response(null, {status:405,headers:{allow:"POST","cache-control":"no-store"}}); }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
