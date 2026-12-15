@@ -36,6 +36,8 @@ jobs:
         run: npm test
       - name: Build and verify tenant knowledge pack
         run: npm run package:source
+      - name: Generate the shared ALEX corpus
+        run: npm run build:knowledge-core
       - name: Build reproducible ChatGPT plugin archive
         run: npm run build:chatgpt-plugin
       - name: Upload verified source archive and checksums
@@ -45,6 +47,7 @@ jobs:
           path: |
             dist/*.zip
             dist/dumich-ai-chatgpt-plugin.tar.gz
+            dist/knowledge-core-manifest.json
             dist/SHA256SUMS.txt
             dist/CONTENTS.txt
           if-no-files-found: error

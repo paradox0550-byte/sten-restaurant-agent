@@ -47,6 +47,7 @@ jobs:
           grep -Fq 'data-native-form="measure"' _site/app.js
           grep -Fq 'card_transition' src/integrations/connect-telegram.js
           grep -Fq 'data-alex-task-confirm' _site/app.js
+          grep -Fq 'data-alex-knowledge' _site/app.js
           grep -Fq 'app.dumrauf.online' _site/CNAME
       - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
       - run: npx playwright install --with-deps chromium
@@ -92,7 +93,8 @@ jobs:
           test -n "$DUMRAUF_API_TOKEN"
           url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
           curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" -o /tmp/health.json
-          jq -e '.status=="ok" and .database=="neondb" and .secureRuntime.ready==true and .secureRuntime.features.organization==true and .secureRuntime.features.connect==true and .knowledgeCore.status=="loaded" and .knowledgeCore.counts.process==77 and .knowledgeCore.counts.skill==28 and .knowledgeCore.counts.project==11 and .knowledgeCore.counts.knowledge==9 and .knowledgeCore.counts.domain==36' /tmp/health.json
+          expected_knowledge="$(jq -er .revision dist/knowledge-core-manifest.json)"
+          jq -e --arg revision "$expected_knowledge" '.knowledgeCore.revision==$revision and .status=="ok" and .database=="neondb" and .secureRuntime.ready==true and .secureRuntime.features.organization==true and .secureRuntime.features.connect==true and .knowledgeCore.status=="loaded" and .knowledgeCore.counts.process==77 and .knowledgeCore.counts.skill==28 and .knowledgeCore.counts.project==11 and .knowledgeCore.counts.knowledge==9 and .knowledgeCore.counts.domain==36' /tmp/health.json
           test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
   publish:
     needs: [build,api]
@@ -108,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 12); do
-            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js && grep -Fq 'data-board-import-confirm' /tmp/graphite.js && grep -Fq 'data-board-view' /tmp/graphite.js && grep -Fq 'data-connection-row' /tmp/graphite.js && grep -Fq 'name="telegramRoute"' /tmp/graphite.js && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$GITHUB_SHA" -o /tmp/graphite.css && grep -Fq '.connection-row' /tmp/graphite.css; then exit 0; fi
+            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js && grep -Fq 'data-board-import-confirm' /tmp/graphite.js && grep -Fq 'data-board-view' /tmp/graphite.js && grep -Fq 'data-connection-row' /tmp/graphite.js && grep -Fq 'data-alex-knowledge' /tmp/graphite.js && grep -Fq 'name="telegramRoute"' /tmp/graphite.js && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$GITHUB_SHA" -o /tmp/graphite.css && grep -Fq '.connection-row' /tmp/graphite.css; then exit 0; fi
             sleep 10
           done
           echo 'Published revision not yet verified'

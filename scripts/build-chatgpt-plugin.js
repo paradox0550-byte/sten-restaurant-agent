@@ -115,7 +115,10 @@ for(const record of manifestCore.records){
  if(doc.kind!=="domain"&&createHash("sha256").update(assembled).digest("hex")!==doc.contentHash)fail("assembled content mismatch: "+record.id);
  if(doc.kind==="domain"&&createHash("sha256").update(assembled).digest("hex")!==doc.sourceHash)fail("taxonomy hash mismatch");
 }
-for(const name of ["MASTER_REGISTER_77.md","FINAL_ARCHITECTURE_AND_QUALITY_GATE_RU.md"])canonicalCopy("docs/STAGE_11/"+name,refRelative+"STAGE_11/"+name);
+// Omit the historic client-specific context of the unresolved MBP entry from the shared archive.
+const stageRegister=fs.readFileSync(path.join(root,"docs/STAGE_11/MASTER_REGISTER_77.md"),"utf8").replace(/^В исходных материалах обнаружены только косвенные упоминания:.*$/gm,"В исходных материалах есть только косвенные упоминания. Они не подтверждают определение МБП. Карточка 04 остаётся заблокированной до получения исходного отчёта, шаблона или подтверждения владельца процесса.");
+safeOutput(refRelative+"STAGE_11/MASTER_REGISTER_77.md",stageRegister);
+canonicalCopy("docs/STAGE_11/FINAL_ARCHITECTURE_AND_QUALITY_GATE_RU.md",refRelative+"STAGE_11/FINAL_ARCHITECTURE_AND_QUALITY_GATE_RU.md");
 canonicalCopy("docs/STAGE_11_77_INDIVIDUAL_EVIDENCE_CARDS_RU.md",refRelative+"STAGE_11/STAGE_11_77_INDIVIDUAL_EVIDENCE_CARDS_RU.md");
 canonicalCopy("knowledge/evidence/registry.json",refRelative+"evidence-registry.json");
 safeOutput(refRelative+"knowledge-core-manifest.json",JSON.stringify(manifestCore,null,2)+"\n");
