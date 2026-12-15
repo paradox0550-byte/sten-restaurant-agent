@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 rm -rf _site
-mkdir -p _site/{frontend,vendor,src/finance,design-system}
+mkdir -p _site/{frontend,vendor,src/finance,src/integrations/loyalty,design-system}
 cp frontend/{index.html,app.js,styles.css,task-boards.css,graphite-v2.css,404.html} _site/
 cp frontend/{finance-input,management-overview,guest-analytics,premium-bonus-import,business-ui,business-workspaces}.js _site/frontend/
 cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
 cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
+cp src/integrations/loyalty/historical-analytics.js _site/src/integrations/loyalty/
 cp src/finance/{normalize,iiko-olap-profiles,investment-model,pnl}.js _site/src/finance/
 cp design-system/{tokens,components,responsive}.css _site/design-system/
 test -s _site/task-boards.css

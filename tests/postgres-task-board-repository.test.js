@@ -62,3 +62,13 @@ test("task API rejects unconfirmed or unavailable Telegram route without touchin
  assert.equal((await req(body,"manager")).status,403);
  assert.equal((await req(body,"owner",false)).status,403);
 });
+test("result API refuses forged images, missing consent, unapproved roles and directory reads before touching PostgreSQL",async()=>{
+ const {handleTaskBoardRequest}=await import("../src/api/task-board-handler.js");
+ const path="/v1/task-boards/60000000-0000-4000-8000-000000000001/tasks/70000000-0000-4000-8000-000000000001/result";
+ const invoke=(data,role="manager")=>handleTaskBoardRequest({path:data?path:"/v1/task-boards/employees",request:new Request("https://fixture.invalid/"+(data?"result":"people"),data?{method:"POST",body:JSON.stringify(data)}:{}),actor:{id:"actor",tenantId:"tenant",role},pool:{connect(){throw Error("unexpected SQL");}},json:(data,status)=>status});
+ const body={revision:1,confirm:true,note:"Synthetic evidence"};
+ for(const photo of [{width:1,height:1,rgb:"AAAA",href:"https://invalid.test"},{width:1,height:1,rgb:"!!!="},{width:385,height:1,rgb:"AAAA"}])assert.equal(await invoke({...body,photo}),400);
+ assert.equal(await invoke({...body,confirm:false}),400);
+ assert.equal(await invoke(body,"viewer"),403);
+ assert.equal(await invoke(null),403);
+});

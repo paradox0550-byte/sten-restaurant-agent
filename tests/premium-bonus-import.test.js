@@ -31,3 +31,9 @@ test("Premium Bonus credential setup is closed until approved contract; no upstr
  const r=await a.check({provider:"premium_bonus"},{apiKey:"fixture"});
  assert.equal(r.verified,false);assert.equal(r.health.permission,"vendor_contract_required");
 });
+test("offline repeated receipts in one day are one visit, and empty input has no inferred retention",()=>{
+ const calculate=visits=>analyzePremiumBonusImport({...args,payload:{...payload,visits}});
+ const r=calculate([row("1","a","2026-12-01",150),row("2","a","2026-12-01",100)]);
+ assert.equal(r.repeatGuests,0);assert.equal(r.identifiedVisitDays,1);assert.equal(r.identifiedReceipts,2);assert.equal(r.rfm.segments.recentSingle,1);
+ assert.equal(calculate([]).repeatRate,null);assert.equal(calculate([]).historyComplete,false);
+});

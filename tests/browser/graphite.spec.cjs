@@ -130,7 +130,7 @@ test("ALEX recommendation review is explicit, editable and does not create fixtu
  await page.route(/\/app\.js(?:\?|$)/,async route=>{
   const response=await route.fetch();
   const script=await response.text();
-  await route.fulfill({response,body:script+'\nif(LOCAL_FIXTURE){activeConversationId="fixture-dialog";conversationMessages=[{id:1,role:"assistant",created_at:"2026-12-01T10:00:00Z",content:"Поручение: Проверить списания"}];nativeBoards={epoch:sessionEpoch,boards:[{id:"fixture-board",title:"Кухня"}],detail:{id:"fixture-board",title:"Кухня",objectId:"fixture-object",role:"owner",members:[{actorId:"fixture-chef"}]},busy:false,error:""};render();}\n'});
+  await route.fulfill({response,body:script+'\nif(LOCAL_FIXTURE){activeConversationId="fixture-dialog";conversationMessages=[{id:1,role:"assistant",created_at:"2026-12-01T10:00:00Z",content:"Поручение: Проверить списания"}];nativeBoards={epoch:sessionEpoch,boards:[{id:"fixture-board",title:"Кухня"}],detail:{id:"fixture-board",title:"Кухня",objectId:"fixture-object",role:"owner",members:[{actorId:"fixture-chef",slot:2,role:"editor"}]},busy:false,error:""};render();}\n'});
  });
  await page.goto("http://127.0.0.1:4173/alex?fixture=1");
  await page.getByRole("button",{name:"Подготовить задачу из ответа"}).click();
@@ -140,7 +140,7 @@ test("ALEX recommendation review is explicit, editable and does not create fixtu
  await draft.locator('[name="due"]').fill("2026-12-20");
  await draft.getByRole("button",{name:"Проверить поручение"}).click();
  await expect(panel).toContainText("Проверить списания · срок 2026-12-20");
- await expect(panel).toContainText("fixture-chef");
+ await expect(panel).toContainText("Участник 2 · Редактор");await expect(panel).not.toContainText("fixture-chef");
  await expect(panel.getByRole("button",{name:"Подтвердить и создать задачу"})).toBeDisabled();
  await panel.getByRole("button",{name:"Редактировать"}).click();
  await expect(draft.locator('[name="action"]')).toHaveValue("Проверить списания");
@@ -212,4 +212,38 @@ for(const width of [375,430,768,1440])test("One scoped connection center at "+wi
   await page.goForward();await expect(page.locator("#more-drawer")).toBeHidden();
  }
  expect(errors).toEqual([]);
+});
+
+for(const code of [401,403,503])test("connection access "+code+" clears or retries without inventing state",async({page,context})=>{
+ const origin="http://127.0.0.1:4173";
+ await context.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+ let requests=0;
+ await page.route(origin+"/fixture/v1/**",r=>{
+  if(r.request().url().endsWith("/connections")&&requests++===0)return r.fulfill({status:code,json:{error:"unavailable"}});
+  return r.fulfill({json:{objects:[],catalog:{},connections:[]}});
+ });
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  // This intercepted test module can only request a local HTTP fixture.
+  const body=(await response.text())
+   .replace('const API_BASE = String(CONFIG.apiBaseUrl || "")','const API_BASE = location.origin+"/fixture"')
+   .replace('const authClient = neonAuth?.adapter || null','const authClient = {}')
+   .replace('if (LOCAL_FIXTURE) throw new Error("Live API disabled in fixture mode.");','if (!LOCAL_FIXTURE) throw Error();')
+   .replace('if(LOCAL_FIXTURE&&!connectState.data)return advancedIntegrations();','')
+   .replace('async function connectAction(path="",body=null){\n if(LOCAL_FIXTURE)return;','async function connectAction(path="",body=null){')
+   +'\nif(LOCAL_FIXTURE){yandexToken="synthetic";void connectAction();}\n';
+  await route.fulfill({response,body});
+ });
+ await page.goto(origin+"/integrations?fixture=1");
+ if(code===401){
+  await expect(page.locator(".connection-center")).toHaveCount(0);
+  await expect(page.locator("body")).toContainText(/Войти|Вход/);
+ }else{
+  const center=page.locator(".connection-center");
+  await expect(center).toContainText("Не удалось проверить");
+  await expect(center).not.toContainText("Не подключено");
+  await center.getByRole("button",{name:"Повторить"}).click();
+  await expect(center).toContainText("пока нет подключений");
+  expect(requests).toEqual(2);
+ }
 });

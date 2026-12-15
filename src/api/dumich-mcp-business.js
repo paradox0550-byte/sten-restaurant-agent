@@ -25,7 +25,7 @@ const journalSpecs=[
  ["communications","Количество записей внутренней передачи смен, без текста сообщений."]
 ];
 export const businessSpecs=[
- ["dumich_remarked_analytics","Исторические агрегаты ReMarked: RFM, наблюдаемый LTV, удержание и покрытие.",period,periodKeys],
+ ["dumich_remarked_analytics","Исторические агрегаты ReMarked: RFM, выручка на гостя за период, удержание и покрытие.",period,periodKeys],
  ["dumich_business_list","Список доступных предприятий организации.",{},[]],
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
@@ -142,7 +142,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     const selected=matched.slice(0,10);
     const out=[],asOf=stamp(clock());
     for(const b of selected){
-     const d=await repo.detail({boardId:b.id});
+     const d=await repo.detail({boardId:b.id,includeMembers:false});
      if(d.objectId!==object.id)continue;
      // Task titles are deliberately omitted: they may contain private staff information.
      const tasks=d.tasks.map(t=>safeTask(t,asOf));
@@ -161,7 +161,8 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     value={status:"available",connections:data.connections.filter(c=>c.object_id===object.id).map(safeConnection),limitations:"Сохранённое состояние и факты текущей ревизии. Внешние сервисы не проверялись; отсутствие факта не означает сбой или нулевой показатель."};
    }
   }else throw fail("unknown_tool","Инструмент недоступен.");
-  value={object:profile(object),...value};
+  const route=({dumich_tasks:"tasks",dumich_integrations:"integrations",dumich_documents:"knowledge",dumich_remarked_analytics:"guests",dumich_finance:"finance"})[name]||"analytics";
+  value={object:profile(object),...value,openInDumich:"https://app.dumrauf.online/"+route};
  }
  // Recheck grants after reading, before emitting any data (revocation/expiry during query).
  const fresh=new Map((await readChatgptAccess(pool,actor)).map(g=>[g.objectId,new Set(g.sections)]));

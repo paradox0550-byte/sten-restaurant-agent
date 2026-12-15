@@ -1,3 +1,4 @@
+import {historicalAnalytics} from "./historical-analytics.js";
 // Official PurchasesApi JSON-RPC: https://api.remarked.ru/docs/purchases-api.html
 // Read-only sales aggregation; optional internal history sink receives only pseudonymous records.
 import {createHmac} from "node:crypto";
@@ -17,7 +18,7 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
   const records=[];
   const pseudonym=(kind,value)=>createHmac("sha256",history.key).update(JSON.stringify([history.scope,kind,value])).digest("hex");
   const endExclusive=shift(end,1);
-  const ids=new Set(),guests=new Map(),profiles=new Map();let total=0,identifiedAmount=0,sales=0,unclassified=0,anonymous=0;
+  const ids=new Map();let total=0,identifiedAmount=0,sales=0,unclassified=0,anonymous=0;
   const daily=new Map();
   const limit=500;
   let requests=0;
@@ -35,34 +36,35 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
    for(const r of payload.result.data){
     // Strict fail-closed point isolation; no aggregation if the API ignores the requested point.
     if(!/^\d+$/.test(String(r?.point))||Number(r.point)!==pointNumber)throw fail("PERMISSION_UNVERIFIED",403);
-    if(typeof r.id!=="string"||!r.id||ids.has(r.id)||typeof r.date!=="string"||r.date<from+" 00:00:00"||r.date>=to+" 00:00:00")throw fail("INVALID_RESPONSE",502);
-    ids.add(r.id);
+    if(typeof r.id!=="string"||!r.id||typeof r.date!=="string"||!day(r.date.slice(0,10))||r.date<from+" 00:00:00"||r.date>=to+" 00:00:00")throw fail("INVALID_RESPONSE",502);
+    const signature=JSON.stringify([r.date,r.order_type,r.guest?.id,r.order_sum,r.discount_sum,r.increase_sum]);
+    if(ids.has(r.id)){
+     if(ids.get(r.id)!==signature)throw fail("INVALID_RESPONSE",502);
+     continue;
+    }
+    ids.set(r.id,signature);
     if(r.order_type!=="sales"){unclassified++;continue;}
     const amount=cents(r.order_sum)-cents(r.discount_sum)+cents(r.increase_sum);
     total+=amount;if(!Number.isSafeInteger(total))throw fail("INVALID_RESPONSE",502);
     sales++;
     const date=r.date.slice(0,10),d=daily.get(date)||{date,receipts:0,amount:0,identifiedReceipts:0};d.receipts++;d.amount+=amount;if(!Number.isSafeInteger(d.amount))throw fail("INVALID_RESPONSE",502);daily.set(date,d);
     const g=r.guest?.id;
-    if(history)records.push({purchaseId:pseudonym("purchase",r.id),guestId:typeof g==="string"&&g?pseudonym("guest",g):null,date,amountCents:amount});
-    if(typeof g==="string"&&g){d.identifiedReceipts++;guests.set(g,(guests.get(g)||0)+1);const p=profiles.get(g)||{visits:0,amount:0,last:r.date.slice(0,10)};p.visits++;p.amount+=amount;if(!Number.isSafeInteger(p.amount))throw fail("INVALID_RESPONSE",502);if(r.date.slice(0,10)>p.last)p.last=r.date.slice(0,10);profiles.set(g,p);identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
+    records.push({purchaseId:history?pseudonym("purchase",r.id):r.id,guestId:typeof g==="string"&&g?(history?pseudonym("guest",g):g):null,date,amountCents:amount});
+    if(typeof g==="string"&&g){d.identifiedReceipts++;identifiedAmount+=amount;if(!Number.isSafeInteger(identifiedAmount))throw fail("INVALID_RESPONSE",502);}else anonymous++;
    }
    if(payload.result.data.length<limit){complete=true;break;}
    }
    if(!complete)throw fail("INVALID_RESPONSE",502);
    from=to;
   }
-    const repeat=[...guests.values()].filter(n=>n>1).length;
-    const segments={oneReceipt:0,repeatRecent:0,repeatOlder:0};let recency=0;
-    for(const p of profiles.values()){const days=(Date.parse(end)-Date.parse(p.last))/86400000;recency+=days;if(p.visits===1)segments.oneReceipt++;else if(days<=14)segments.repeatRecent++;else segments.repeatOlder++;}
-    const rfm={recentRepeat:0,olderRepeat:0,recentSingle:0,olderSingle:0};
-    for(const p of profiles.values()){const recent=(Date.parse(end)-Date.parse(p.last))/86400000<=14;rfm[p.visits>1?(recent?"recentRepeat":"olderRepeat"):(recent?"recentSingle":"olderSingle")]++;}
-    const monetary=[...profiles.values()].map(p=>p.amount).sort((a,b)=>a-b);
-    const median=monetary.length?monetary[Math.floor((monetary.length-1)/2)]:null;
-    const observedRfm={recentFrequentHigh:0,recentFrequentOther:0,other:0};
-    for(const p of profiles.values()){const recent=(Date.parse(end)-Date.parse(p.last))/86400000<=14;observedRfm[recent&&p.visits>1?(p.amount>=median?"recentFrequentHigh":"recentFrequentOther"):"other"]++;}
-    const intelligence={observedRfm:{scope:"selected_period_only",recencyDays:14,frequencyMinimum:2,monetaryMedian:median===null?null:median/100,segments:observedRfm},averageCheck:sales?total/100/sales:null,identificationRate:sales?(sales-anonymous)/sales*100:null,identifiedRevenueShare:total>0&&identifiedAmount>=0&&identifiedAmount<=total?identifiedAmount/total*100:null,daily:[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({date:d.date,receipts:d.receipts,salesAmount:d.amount/100,identifiedReceipts:d.identifiedReceipts})),recencyFrequency:{thresholdDays:14,segments:rfm},sampleWarning:profiles.size<30,scope:"observed_period_only"};
-    const marketing={intelligence,scope:"selected_period_identified_sales_only",observedRevenuePerGuest:profiles.size?identifiedAmount/100/profiles.size:null,averageReceiptsPerGuest:profiles.size?(sales-anonymous)/profiles.size:null,averageRecencyDays:profiles.size?recency/profiles.size:null,segments,historyComplete:false,lifetimeValue:null,churnProbability:null,campaignROI:null,recommendations:[...(segments.oneReceipt?["Test a second-visit offer with a control group"]:[]),...(segments.repeatOlder?["Test a return-visit campaign; older receipts are not proof of churn"]:[])]};
+    const stats=historicalAnalytics({records,covered:[...daily.keys()],start,end,verifiedCoverage:false});
+    const {identifiedGuests:n,rfm:details,retention}=stats;
+    const rfm=details.recencyFrequency,parts=details.segments;
+    const observedRfm={recentFrequentHigh:parts.recentFrequentHigh,recentFrequentOther:parts.recentFrequentOther,other:parts.recentSingle+parts.older};
+    const segments={oneVisit:rfm.recentSingle+rfm.olderSingle,repeatRecent:rfm.recentRepeat,repeatOlder:rfm.olderRepeat};
+    const intelligence={observedRfm:{scope:"selected_period_only",recencyDays:14,frequencyMinimum:2,monetaryMedian:details.monetaryMedian,segments:observedRfm},averageCheck:sales?total/100/sales:null,identificationRate:sales?(sales-anonymous)/sales*100:null,identifiedRevenueShare:total>0&&identifiedAmount>=0&&identifiedAmount<=total?identifiedAmount/total*100:null,daily:[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({date:d.date,receipts:d.receipts,salesAmount:d.amount/100,identifiedReceipts:d.identifiedReceipts})),recencyFrequency:{thresholdDays:14,segments:rfm},sampleWarning:n<30,scope:"observed_period_only"};
+    const marketing={intelligence,scope:"selected_period_identified_sales_only",observedRevenuePerGuest:n?identifiedAmount/100/n:null,averageReceiptsPerGuest:n?(sales-anonymous)/n:null,averageRecencyDays:details.averageRecencyDays,segments,historyComplete:false,lifetimeValue:null,churnProbability:null,campaignROI:null,recommendations:[...(segments.oneVisit?["Test a second-visit offer with a control group"]:[]),...(segments.repeatOlder?["Test a return-visit campaign; older receipts are not proof of churn"]:[])]};
     if(history)await history.persist({point,period:{start,end},records});
-    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",marketing,identifiedGuests:guests.size,repeatGuests:repeat,repeatRate:guests.size?repeat/guests.size*100:null,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
+    return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",marketing,method:stats.method,identifiedGuests:n,identifiedReceipts:stats.identifiedReceipts,identifiedVisitDays:stats.identifiedVisitDays,repeatGuests:retention.repeatGuests,repeatRate:retention.repeatRate,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
  }});
 }

@@ -36,6 +36,8 @@ jobs:
           grep -Fq 'data-board-import-confirm' _site/app.js
           grep -Fq 'data-board-view' _site/app.js
           grep -Fq 'data-connection-row' _site/app.js
+          grep -Fq 'data-task-report' _site/app.js
+          grep -Fq 'distinct-day.v1' _site/src/integrations/loyalty/historical-analytics.js
           grep -Fq 'name="telegramRoute"' _site/app.js
           grep -Fq 'board_delivery_status' src/core/postgres-task-board-repository.js
           grep -Fq '.connection-row' _site/graphite-v2.css

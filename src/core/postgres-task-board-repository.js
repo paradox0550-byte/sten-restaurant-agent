@@ -28,8 +28,8 @@ export function createPostgresTaskBoardRepository({pool,actor}){
     const {source,dueDate,criterion,priority}=plan;
     const board=await c.query(`SELECT 1 FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id)
      WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3 AND m.role IN ('owner','editor')
-     AND b.object_id IS NOT DISTINCT FROM $4::uuid AND EXISTS(SELECT 1 FROM dumich_tasks.members
-       WHERE tenant_id=$1 AND board_id=$2 AND actor_id=$5)`,[tenantId,boardId,id,plan.objectId,assigneeId]);
+     AND b.object_id IS NOT DISTINCT FROM $4::uuid AND EXISTS(SELECT 1 FROM jsonb_array_elements(dumich_tasks.people($2)) candidate
+       WHERE candidate->>'actorId'=$5)`,[tenantId,boardId,id,plan.objectId,assigneeId]);
     if(board.rowCount!==1)throw Error("Доступ запрещён");
     if(source.kind==="message"){
      const found=await c.query(`SELECT 1 FROM public.dumich_conversation_messages
@@ -64,12 +64,24 @@ export function createPostgresTaskBoardRepository({pool,actor}){
    const r=await c.query("SELECT dumich_tasks.accept_audit_task($1::uuid,$2::uuid,$3::bigint,$4,$5) AS revision",[boardId,taskId,revision,decision,evidence]);return {id:taskId,revision:r.rows[0].revision,status:decision==="accept"?"done":"in_progress"};
   });},
   telegram:({boardId})=>transaction(async c=>{const r=await c.query("SELECT dumich_connect.board_delivery_status($1::uuid) AS result",[boardId]);return r.rows[0].result;}),
-  detail:({boardId})=>transaction(async c=>{
+  directory:()=>transaction(async c=>(await c.query("SELECT dumich_tasks.people(NULL) AS people")).rows[0].people),
+  evidence:({boardId,taskId,revision})=>transaction(async c=>(await c.query("SELECT dumich_tasks.result_image($1,$2,$3) AS photo",[boardId,taskId,revision])).rows[0]?.photo),
+  submit:({boardId,taskId,revision,note,photo})=>{
+   writable();
+   return transaction(async c=>{
+    const args=[boardId,taskId,revision,note,photo?.width??null,photo?.height??null,photo?Buffer.from(photo.rgb,"base64"):null];
+    const r=await c.query("SELECT dumich_tasks.submit_result($1,$2,$3,$4,$5,$6,$7) AS revision",args);
+    return {id:taskId,status:"review",revision:r.rows[0].revision};
+   });
+  },
+  detail:({boardId,includeMembers=true})=>transaction(async c=>{
    const b=await c.query("SELECT b.board_id AS id,b.title,b.object_id AS \"objectId\",m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3",[tenantId,boardId,id]);
    if(b.rowCount!==1)throw Error("Доска недоступна");
    const tasks=await c.query("SELECT task_id AS id,title,status,assignee_id AS \"assigneeId\",revision,due_at AS \"dueAt\",audit_data AS \"auditData\" FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 ORDER BY created_at,task_id LIMIT 500",[tenantId,boardId]);
-   const members=await c.query("SELECT actor_id AS \"actorId\",role FROM dumich_tasks.members WHERE tenant_id=$1 AND board_id=$2 ORDER BY slot",[tenantId,boardId]);
-   return {...b.rows[0],tasks:tasks.rows,members:members.rows};
+   if(!includeMembers)return {...b.rows[0],tasks:tasks.rows};
+   const {rows:[{people}]}=await c.query("SELECT dumich_tasks.people($1::uuid) AS people",[boardId]);
+   const members=people.map(m=>({...m,role:m.boardRole})).sort((a,b)=>a.slot-b.slot);
+   return {...b.rows[0],tasks:tasks.rows,members};
   }),
   list:()=>transaction(async c=>(await c.query("SELECT b.board_id AS id,b.title,b.object_id AS \"objectId\",m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND m.actor_id=$2 ORDER BY b.board_id LIMIT 100",[tenantId,id])).rows),
   move:({boardId,taskId,status,revision})=>{

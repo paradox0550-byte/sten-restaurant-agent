@@ -1,0 +1,30 @@
+BEGIN;
+INSERT INTO public.dumrauf_auth_memberships VALUES ('result-owner','sample','owner','active'),('result-manager','sample','manager','active'),('result-away','sample','manager','inactive'),('result-foreign','outside','owner','active');
+SET LOCAL ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','sample',true),set_config('app.actor_id','result-owner',true);
+DO $$
+DECLARE b uuid:=gen_random_uuid(); k uuid:=gen_random_uuid();
+BEGIN
+ PERFORM dumich_tasks.create_board(b,'Fixture');
+ IF jsonb_array_length(dumich_tasks.people(NULL))<>2 OR jsonb_array_length(dumich_tasks.people(b))<>1 THEN RAISE EXCEPTION 'directory leak'; END IF;
+ PERFORM dumich_tasks.manage_member(b,'result-manager','add','editor');
+ PERFORM set_config('app.task_plan',jsonb_build_object('board',b,'task',k,'source','manual','key','decision.'||repeat('b',64),'digest',repeat('c',64),'priority','high','criterion','Signed report','dueDate','2026-12-20')::text,true);
+ PERFORM dumich_tasks.create_task(b,k,'Check report','result-manager');
+ PERFORM dumich_tasks.move_task(b,k,'in_progress',0);
+ BEGIN PERFORM dumich_tasks.submit_result(b,k,1,'bad',NULL,NULL,NULL);RAISE EXCEPTION 'wrong assignee'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('app.actor_id','result-manager',true);
+ BEGIN PERFORM dumich_tasks.people(NULL); RAISE EXCEPTION 'directory bypass'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM dumich_tasks.submit_result(b,k,1,'evidence',1,1,decode('00','hex')); RAISE EXCEPTION 'bad image'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM dumich_tasks.submit_result(b,k,1,'evidence',1,1,decode('001122','hex'));
+ BEGIN PERFORM dumich_tasks.submit_result(b,k,1,'evidence',NULL,NULL,NULL); RAISE EXCEPTION 'replay'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('app.actor_id','result-owner',true);
+ IF dumich_tasks.result_image(b,k,2)->>'rgb' IS DISTINCT FROM 'ABEi' THEN RAISE EXCEPTION 'missing image'; END IF;
+ PERFORM dumich_tasks.accept_audit_task(b,k,2,'return','more detail');
+ IF NOT EXISTS(SELECT 1 FROM dumich_tasks.tasks WHERE task_id=k AND status='in_progress' AND audit_data#>>'{reports,0,note}'='evidence') THEN RAISE EXCEPTION 'missing evidence'; END IF;
+ PERFORM set_config('app.actor_id','result-foreign',true);
+ PERFORM set_config('app.tenant_id','outside',true);
+ IF dumich_tasks.result_image(b,k,2) IS NOT NULL THEN RAISE EXCEPTION 'image leak'; END IF;
+ BEGIN PERFORM dumich_tasks.people(b); RAISE EXCEPTION 'foreign board'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM * FROM dumich_tasks.result_images; RAISE EXCEPTION 'direct image read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+ROLLBACK;

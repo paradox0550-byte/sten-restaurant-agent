@@ -24,6 +24,17 @@ function decisionPlan(p){
 export async function handleTaskBoardRequest({request,path,actor,pool,json,dispatchEnabled=false}){
  const parts=path.split("/").slice(3);
  const repo=createPostgresTaskBoardRepository({pool,actor});
+ if(request.method==="GET"&&parts.length===1&&parts[0]==="employees"){
+  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
+  return json({employees:await repo.directory()});
+ }
+ const resultPath=parts.length===4&&uuid.test(parts[0])&&parts[1]==="tasks"&&uuid.test(parts[2])&&parts[3]==="result";
+ if(request.method==="GET"&&resultPath){
+  const revision=new URL(request.url).searchParams.get("revision");
+  if(!/^[1-9]\d{0,8}$/.test(revision))return json({error:"invalid_revision"},400);
+  const photo=await repo.evidence({boardId:parts[0],taskId:parts[2],revision:Number(revision)});
+  return photo?json({photo}):json({error:"not_found"},404);
+ }
  if(request.method==="GET"&&parts.length===0)return json({boards:await repo.list()});
  if(request.method==="GET"&&parts.length===1&&uuid.test(parts[0]))return json({board:await repo.detail({boardId:parts[0]})});
  if(request.method==="GET"&&parts.length===2&&uuid.test(parts[0])&&parts[1]==="telegram"){
@@ -33,7 +44,19 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json,dispa
  }
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  if(!["owner","admin","manager"].includes(actor.role))return json({error:"forbidden"},403);
- let body;try{const raw=await request.text();if(raw.length>(parts.length===2&&parts[1]==="action-plan"?240000:16384))return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
+ const limit=resultPath?610000:parts.length===2&&parts[1]==="action-plan"?240000:16384;
+ if(Number(request.headers?.get?.("content-length"))>limit)return json({error:"body_too_large"},413);
+ let body;try{const raw=await request.text();if(Buffer.byteLength(raw)>limit)return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
+ if(resultPath){
+  const {revision,note,photo}=body;
+  if(body.confirm!==true||!Number.isSafeInteger(revision)||revision<0||typeof note!=="string"||!note.trim()||note.length>1600)return json({error:"invalid_report"},400);
+  // Only an exact, bounded RGB bitmap. No untrusted file container, metadata or external URL.
+  if(photo!=null&&(![photo.width,photo.height].every(n=>Number.isSafeInteger(n)&&n>=1&&n<=384)||
+    typeof photo.rgb!=="string"||photo.rgb.length!==photo.width*photo.height*4||!/^[a-zA-Z0-9+/]+$/.test(photo.rgb)||
+    Object.keys(photo).some(k=>!["width","height","rgb"].includes(k))))return json({error:"invalid_photo"},400);
+  try{return json({task:await repo.submit({boardId:parts[0],taskId:parts[2],revision,note,photo})});}
+  catch(e){if(e.code==="42501")return json({error:"stale_or_denied"},409);throw e;}
+ }
  const title=typeof body.title==="string"&&body.title.trim().length>0&&body.title.trim().length<=200;
  if(parts.length===0&&title)return json({board:await repo.createBoard({title:body.title})},201);
  const [boardId,kind,taskId,action]=parts;
