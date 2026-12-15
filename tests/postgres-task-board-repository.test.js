@@ -49,3 +49,16 @@ test("confirmed task and Telegram queue are committed atomically, failures roll 
  assert.ok(calls.findIndex(q=>q.includes("enqueue_board_delivery"))<calls.indexOf("COMMIT"));
  calls.length=0;failure=true;await assert.rejects(repo.createTask(input));assert.ok(calls.includes("ROLLBACK"));assert.ok(!calls.includes("COMMIT"));
 });
+
+test("task API rejects unconfirmed or unavailable Telegram route without touching the database",async()=>{
+ const {handleTaskBoardRequest}=await import("../src/api/task-board-handler.js");
+ const boardId="60000000-0000-4000-8000-000000000001",objectId="10000000-0000-4000-8000-000000000001",connectionId="70000000-0000-4000-8000-000000000001";
+ const body={title:"Fixture",assigneeId:"alice",plan:{confirm:true,objectId,source:{kind:"manual",id:"90000000-0000-4000-8000-000000000001"},criterion:"Check",priority:"normal",dueDate:"2026-12-15",dispatch:{confirm:true,connectionId,chatId:"-123",revision:3}}};
+ const json=(data,status=200)=>({data,status}),pool={connect(){throw Error("unexpected database access");}};
+ const req=(payload,role="owner",dispatchEnabled=true)=>handleTaskBoardRequest({request:new Request("https://example.test/tasks",{method:"POST",body:JSON.stringify(payload)}),path:"/v1/task-boards/"+boardId+"/tasks",actor:{id:"alice",tenantId:"tenant-a",role},pool,json,dispatchEnabled});
+ for(const d of [{...body.plan.dispatch,confirm:false},{...body.plan.dispatch,chatId:-123},{...body.plan.dispatch,revision:-1}]){
+  assert.equal((await req({...body,plan:{...body.plan,dispatch:d}})).status,400);
+ }
+ assert.equal((await req(body,"manager")).status,403);
+ assert.equal((await req(body,"owner",false)).status,403);
+});

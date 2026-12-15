@@ -16,7 +16,7 @@ function decisionPlan(p){
  let dispatch;
  if("dispatch" in p){
   const d=p.dispatch;
-  if(!p.objectId||!d||d.confirm!==true||!uuid.test(d.connectionId??"")||!/^-[0-9]{1,20}$/.test(d.chatId??"")||!Number.isSafeInteger(d.revision)||d.revision<0||Object.keys(d).some(k=>!["confirm","connectionId","chatId","revision"].includes(k)))return null;
+  if(!p.objectId||!d||d.confirm!==true||typeof d.connectionId!=="string"||!uuid.test(d.connectionId)||typeof d.chatId!=="string"||!/^-[0-9]{1,20}$/.test(d.chatId)||!Number.isSafeInteger(d.revision)||d.revision<0||Object.keys(d).some(k=>!["confirm","connectionId","chatId","revision"].includes(k)))return null;
   dispatch={connectionId:d.connectionId.toLowerCase(),chatId:d.chatId,revision:d.revision};
  }
  return {source,objectId:p.objectId,dueDate:p.dueDate,priority:p.priority,criterion:p.criterion.trim(),...(dispatch?{dispatch}:{})};

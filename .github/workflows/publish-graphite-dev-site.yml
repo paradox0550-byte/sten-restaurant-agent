@@ -36,6 +36,8 @@ jobs:
           grep -Fq 'data-board-import-confirm' _site/app.js
           grep -Fq 'data-board-view' _site/app.js
           grep -Fq 'data-connection-row' _site/app.js
+          grep -Fq 'name="telegramRoute"' _site/app.js
+          grep -Fq 'board_delivery_status' src/core/postgres-task-board-repository.js
           grep -Fq '.connection-row' _site/graphite-v2.css
           grep -Fq 'data-alex-task-confirm' _site/app.js
           grep -Fq 'app.dumrauf.online' _site/CNAME
@@ -98,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 12); do
-            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js && grep -Fq 'data-board-import-confirm' /tmp/graphite.js && grep -Fq 'data-board-view' /tmp/graphite.js && grep -Fq 'data-connection-row' /tmp/graphite.js && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$GITHUB_SHA" -o /tmp/graphite.css && grep -Fq '.connection-row' /tmp/graphite.css; then exit 0; fi
+            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js && grep -Fq 'data-board-import-confirm' /tmp/graphite.js && grep -Fq 'data-board-view' /tmp/graphite.js && grep -Fq 'data-connection-row' /tmp/graphite.js && grep -Fq 'name="telegramRoute"' /tmp/graphite.js && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$GITHUB_SHA" -o /tmp/graphite.css && grep -Fq '.connection-row' /tmp/graphite.css; then exit 0; fi
             sleep 10
           done
           echo 'Published revision not yet verified'
