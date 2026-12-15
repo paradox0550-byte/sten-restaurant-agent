@@ -1,0 +1,86 @@
+{
+  "version": "1.1.0",
+  "releaseState": "NO-GO",
+  "scope": "full-master-plan",
+  "approvedByOwner": false,
+  "stages": [
+    {
+      "id": "R00",
+      "status": "technical-pass",
+      "remaining": "Published Dev rename; live owner and installed plugin branding review pending.",
+      "evidence": []
+    },
+    {
+      "id": "R01",
+      "status": "blocked",
+      "remaining": "External issuer configuration, interactive account linking, real ChatGPT reads and revocation pending.",
+      "evidence": []
+    },
+    {
+      "id": "R02",
+      "status": "blocked",
+      "remaining": "R01 prerequisite; separate write scope and approved exact operations not implemented.",
+      "evidence": []
+    },
+    {
+      "id": "R03",
+      "status": "blocked",
+      "remaining": "Profile and notification UI ready; consented live recipient, route and delivery callback pending.",
+      "evidence": []
+    },
+    {
+      "id": "R04",
+      "status": "blocked",
+      "remaining": "iiko contract credentials and independently reconciled finance reports pending.",
+      "evidence": []
+    },
+    {
+      "id": "R05",
+      "status": "blocked",
+      "remaining": "Marketing journal and ReMarked read path ready; complete history, supplier reconciliation and write contract pending.",
+      "evidence": []
+    },
+    {
+      "id": "R06",
+      "status": "blocked",
+      "remaining": "Selected read preview code; explicit scoped OAuth and real document runtime acceptance pending. Native XLSX cloud content unavailable.",
+      "evidence": []
+    },
+    {
+      "id": "R07",
+      "status": "blocked",
+      "remaining": "Selected plain-text preview code; dedicated work account, scoped OAuth and operational workflow acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R08",
+      "status": "blocked",
+      "remaining": "Read-only calendar and scoped cursor; live authorized calendar, long-term sync and write approval pending.",
+      "evidence": []
+    },
+    {
+      "id": "R09",
+      "status": "blocked",
+      "remaining": "Local import only; supplier API contract and consented sample pending.",
+      "evidence": []
+    },
+    {
+      "id": "R10",
+      "status": "blocked",
+      "remaining": "Canonical 161 records and technical retrieval; expert review and real ALEX/plugin acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R11",
+      "status": "blocked",
+      "remaining": "Browser fixture acceptance; real owner, tenant provisioning, commercial rules and pilot acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R12",
+      "status": "blocked",
+      "remaining": "Candidate CI and audits; production restore drill, approved scope, final artifact and explicit owner approval pending.",
+      "evidence": []
+    }
+  ]
+}

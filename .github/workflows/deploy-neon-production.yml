@@ -1,11 +1,16 @@
 name: Deploy DUMRAUF API to Neon Production
 
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/deploy-neon-production.yml']
   workflow_dispatch:
     inputs:
+      approved_sha:
+        description: 'Exact owner-approved main commit SHA'
+        type: string
+        required: true
+      confirmation:
+        description: 'Enter PRODUCTION 1.1.0 only after owner acceptance'
+        type: string
+        required: true
       verify_alex_model:
         description: 'Run optional live paid-model probe'
         type: boolean
@@ -20,13 +25,21 @@ concurrency:
 
 jobs:
   deploy:
-    # Only this explicitly authorized release marker can deploy on a push.
-    if: >-
-      github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'DUMICH OAuth release 2026-12-12: deploy')
+    # Candidate must be on main and manually dispatched after owner approval.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify exact owner-approved candidate
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$CONFIRMATION" = "PRODUCTION 1.1.0"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -38,6 +51,13 @@ jobs:
 
       - name: Run test suite
         run: npm test
+
+      - name: Require accepted release gates and clean dependency audit
+        run: |
+          set -euo pipefail
+          test "$(node -p "require('./package.json').version")" = "1.1.0"
+          node scripts/check-production-readiness.js
+          npm audit --audit-level=moderate
 
       - name: Validate required secrets
         env:
