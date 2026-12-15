@@ -128,3 +128,34 @@ jobs:
             package-lock.json
           if-no-files-found: error
           retention-days: 30
+
+  backup-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test encrypted backup and restore with synthetic PostgreSQL data only
+        run: |
+          set -euo pipefail
+          bash -n scripts/backup-working-db.sh scripts/backup-encrypt.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+          tmp=$(mktemp -d)
+          trap 'docker rm -f coo-backup-fixture >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          age-keygen -o "$tmp/fixture.key" 2>/dev/null
+          age-keygen -o "$tmp/wrong.key" 2>/dev/null
+          export COO_BACKUP_RECIPIENT="$(age-keygen -y "$tmp/fixture.key")"
+          docker run -d --name coo-backup-fixture --network none -e POSTGRES_PASSWORD=fixture -e POSTGRES_DB=neondb postgres:18
+          for i in $(seq 1 60); do
+            if docker exec coo-backup-fixture pg_isready -U postgres -d neondb >/dev/null; then break; fi
+            sleep 2
+          done
+          docker exec coo-backup-fixture psql -U postgres -d neondb -v ON_ERROR_STOP=1 -c "CREATE TABLE backup_fixture(id int PRIMARY KEY, label text); INSERT INTO backup_fixture VALUES (1,'synthetic-only'),(2,'synthetic-only');"
+          docker exec coo-backup-fixture pg_dump -U postgres -d neondb -Fc | bash scripts/backup-encrypt.sh "$tmp/fixture.dump.age"
+          if age -d -i "$tmp/wrong.key" "$tmp/fixture.dump.age" >/dev/null 2>&1; then exit 1; fi
+          docker exec coo-backup-fixture createdb -U postgres restored
+          age -d -i "$tmp/fixture.key" "$tmp/fixture.dump.age" | docker exec -i coo-backup-fixture pg_restore -U postgres -d restored --exit-on-error
+          test "$(docker exec coo-backup-fixture psql -U postgres -d restored -Atc "SELECT count(*) FROM backup_fixture WHERE label='synthetic-only'")" = 2
+          echo "Synthetic encrypted backup and restore PASS; no live data used."
