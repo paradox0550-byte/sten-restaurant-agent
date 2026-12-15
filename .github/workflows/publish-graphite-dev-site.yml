@@ -1,11 +1,18 @@
-name: Publish Dumich COO accepted Dev to app.dumrauf.online
+name: Dumich COO — Publish accepted working release
 on:
-  push:
-    branches: [dev/dumich-1.1-universal]
-    paths: [.github/workflows/publish-graphite-dev-site.yml]
   workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: 'Exact reviewed HEAD SHA of dev/dumich-1.1-universal'
+        type: string
+        required: true
+      confirmation:
+        description: 'Enter PUBLISH COO after reviewing CI and recovery readiness'
+        type: string
+        required: true
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -13,13 +20,25 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev/dumich-1.1-universal'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require explicit reviewed revision and successful CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+          test "$CONFIRMATION" = "PUBLISH COO"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" | jq -e --arg sha "$GITHUB_SHA" 'any(.workflow_runs[]; .head_sha == $sha and .status == "completed" and .conclusion == "success")' >/dev/null
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -77,7 +96,7 @@ jobs:
         with:
           path: _site
   api:
-    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev/dumich-1.1-universal'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -90,6 +109,12 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run build:knowledge-core
+      - name: Reject stale revision before API deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Deploy accepted Dev API source, retain existing environment
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
@@ -116,6 +141,12 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Reject stale revision before Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
       - uses: actions/deploy-pages@v4
         id: deployment
       - name: Verify actual published site revision
