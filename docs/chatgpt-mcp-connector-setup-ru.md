@@ -84,3 +84,8 @@
 7. Проверить реальные read tools и отзыв доступа, включая ошибочные scope, просроченный токен, чужой объект, отозванный grant. Не активировать write tools в R01. Результат сохранить в #126 без коммерческих данных, идентификаторов и токенов.
 
 Для оператора: на первом шаге открыть https://manage.auth0.com/ и подтвердить доступ к tenant и допустимый тариф; при отсутствии такого доступа провайдер не активирован. Этап не является live PASS.
+
+
+### R01 — Auth0 public preflight after accepted COO release
+
+Владелец создал Native third-party client, API с рабочим MCP resource и предоставил `dumich.business.read` (1/1 user-delegated); Resource Compatibility и настройки клиента подтверждены владельцем, но не проверены сквозным тестом. Опубликованная COO ревизия `dcee2908cf089b2f6f1fca38ea0d70c027451f4b`, Neon deployment 80. Для проверки публичного issuer добавлен отдельный workflow `mcp-auth0-preflight.yml` без секретов, токенов, доступа к БД и deploy. Проверяет OIDC/RFC8414 metadata, PKCE S256, endpoints и RSA JWKS. Публичный домен Auth0 закреплён в workflow; Client ID и callback не добавляются в репозиторий. Даже успешный public preflight не подтверждает конкретный client grant, callback, resource mapping, реальный signed access token или доступ к данным. Не переключать runtime до проверки этих условий; старый корневой MCP и установленный binding сохраняются.

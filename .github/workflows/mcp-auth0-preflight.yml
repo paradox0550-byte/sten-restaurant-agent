@@ -1,0 +1,47 @@
+name: DUMICH Plugin 2.0 — OAuth public preflight
+on:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: [.github/workflows/mcp-auth0-preflight.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-metadata:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      ISSUER: https://dev-6a437yq7qgocmjgs.us.auth0.com/
+    steps:
+      - name: Verify public OAuth metadata, PKCE and signing keys
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {createPublicKey} from 'node:crypto';
+          const issuer=process.env.ISSUER;
+          const requireCheck=(value,name)=>{if(!value)throw Error('Failed: '+name); console.log('PASS: '+name);};
+          async function get(url){
+            const r=await fetch(url,{headers:{accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!r.ok||!r.body)throw Error('Public metadata HTTP '+r.status);
+            const reader=r.body.getReader(), chunks=[];let size=0;
+            try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();throw Error('Metadata exceeds limit');}chunks.push(value);}}finally{reader.releaseLock();}
+            return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          }
+          const oidc=await get(issuer+'.well-known/openid-configuration');
+          requireCheck(oidc.issuer===issuer,'OIDC issuer');
+          const auth=await get(issuer+'.well-known/oauth-authorization-server');
+          requireCheck(auth.issuer===issuer,'OAuth issuer');
+          for(const d of [oidc,auth]){
+            requireCheck(d.authorization_endpoint===issuer+'authorize','authorization endpoint');
+            requireCheck(d.token_endpoint===issuer+'oauth/token','token endpoint');
+            requireCheck(d.jwks_uri===issuer+'.well-known/jwks.json','JWKS endpoint');
+            requireCheck(d.code_challenge_methods_supported?.includes('S256'),'PKCE S256');
+            requireCheck(d.response_types_supported?.includes('code'),'authorization code response');
+          }
+          requireCheck(auth.token_endpoint_auth_methods_supported?.includes('none')||oidc.token_endpoint_auth_methods_supported?.includes('none'),'public token endpoint authentication supported');
+          const jwks=await get(oidc.jwks_uri);
+          requireCheck(Array.isArray(jwks.keys)&&jwks.keys.length>0&&jwks.keys.length<=30,'bounded key set');
+          requireCheck(jwks.keys.some(k=>{try{return k.kty==='RSA'&&typeof k.kid==='string'&&k.kid.length>0&&(!k.use||k.use==='sig')&&(!k.alg||k.alg==='RS256')&&createPublicKey({key:k,format:'jwk'}).asymmetricKeyDetails.modulusLength>=2048;}catch{return false;}}),'RSA signing key >= 2048 bits');
+          console.log('PUBLIC METADATA PASS; no user login, token issuance, client grant, API deployment or data access tested.');
+          NODE
