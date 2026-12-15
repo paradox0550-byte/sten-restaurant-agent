@@ -171,6 +171,7 @@ let activeConversationId = null;
 let activeConversation = null;
 let conversationMessages = [];
 let conversationError = "";
+let lastExpertKnowledge = null;
 let conversationsLoading = false;
 let memoryResult = null;
 let memoryError = "";
@@ -194,7 +195,7 @@ function clearPrivateState() {
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  yandexToken=null;
  sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
- conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = [];
+ conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = []; lastExpertKnowledge = null;
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
 }
 
@@ -394,12 +395,13 @@ async function createConversation() {
 async function sendChat(text) {
   if (chatBusy || conversationsLoading || !activeConversationId || !currentOrganization || !text || text.length > 12000) return;
   const epoch = sessionEpoch, id = activeConversationId;
-  chatBusy = true; conversationError = ""; chatDraft = text; render();
+  chatBusy = true; conversationError = ""; chatDraft = text; lastExpertKnowledge = null; render();
   let failure = "";
   try {
     const result = await apiRequest("/v1/agent/run", { method: "POST", body: JSON.stringify({ conversation_id: id, message: text }) });
     if (epoch !== sessionEpoch) return;
     chatDraft = "";
+    if(result.knowledge&&typeof result.knowledge==="object")lastExpertKnowledge={id,summary:result.knowledge};
     if (result.status !== "completed" || typeof result.response !== "string" || !result.response.trim()) failure = "Не удалось получить ответ помощника. Проверьте историю диалога.";
   } catch (error) { failure = error.message; }
   finally {
@@ -687,6 +689,13 @@ document.addEventListener("submit",e=>{
  chatDraft=draft;render();document.querySelector("#alex-form")?.scrollIntoView({block:"center"});
 });
 
+function alexKnowledgeSources(){
+ const k=lastExpertKnowledge?.id===activeConversationId?lastExpertKnowledge.summary:null;
+ if(!k)return "";
+ if(k.status!=="ok")return '<p class="welcome-subtitle">Методический контекст последнего ответа: '+(k.status==="no_match"?"нет совпадений":"не загружен")+'</p>';
+ const c=k.counts||{},sources=Array.isArray(k.sources)?k.sources:[];
+ return '<details class="memory-card" data-alex-knowledge><summary>Экспертное ядро · источники последнего ответа</summary><p>Версия '+escapeHtml(String(k.revision||"").slice(0,12))+' · '+escapeHtml(String(c.process??"—"))+' карт · '+escapeHtml(String(c.skill??"—"))+' навыков · '+escapeHtml(String(c.project??"—"))+' модулей</p><p>Методические материалы не подтверждают факты предприятия. Карты C требуют проверки и не являются утверждёнными SOP.</p><ul>'+sources.map(s=>'<li>'+escapeHtml(String(s.title||s.id))+' · '+escapeHtml(String(s.id))+' · '+escapeHtml(String(s.maturity))+'</li>').join("")+'</ul></details>';
+}
 function alexPage() {
  const history = conversations.length
    ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
@@ -703,7 +712,7 @@ function alexPage() {
       ${conversationError ? `<p class="conversation-error" role="alert">${escapeHtml(conversationError)}</p>` : ""}
       <div class="conversation-list">${history}</div><a class="nav-link" data-route="/knowledge" href="${appUrl("/knowledge")}">${icon("book")}<span>Документы</span></a></aside>
     <section class="card chat-panel"><div class="chat-top"><div class="alex-avatar">A</div><div><b>АЛЕКС</b><small>Помощник в управлении</small></div></div>
-      <div class="chat-transcript">${transcript}</div>
+      ${alexKnowledgeSources()}<div class="chat-transcript">${transcript}</div>
       <form id="alex-form" class="chat-composer"><input name="message" type="text" maxlength="12000" required aria-label="Сообщение АЛЕКСУ" value="${escapeHtml(chatDraft.replace(/\n/g," "))}" placeholder="${activeConversationId ? "Сообщение АЛЕКСУ…" : "Создайте или выберите диалог"}" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}><button type="submit" aria-label="Отправить" ${chatBusy || conversationsLoading || !activeConversationId ? "disabled" : ""}>${icon("arrow")}</button></form><small role="status">${chatBusy ? "Запрос выполняется…" : ""}</small>
     </section>
   </section>

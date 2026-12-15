@@ -10,7 +10,8 @@ export function selectKnowledge(core,query,{profile={},limit=7}={}){
  if(!core||core.schemaVersion!==1||!Array.isArray(core.documents)||typeof query!=="string"||!query.trim())return {status:"unavailable",revision:core?.revision??null,counts:core?.counts??null,sources:[],context:""};
  const q=query.trim().slice(0,maxQuery);
  const exact=core.documents.filter(d=>q.toLocaleLowerCase("ru-RU")===d.id.toLocaleLowerCase("ru-RU")||q.toLocaleLowerCase("ru-RU")===d.title.toLocaleLowerCase("ru-RU"));
- const result=buildExpertContext({query:q,profile,knowledge:exact.length?exact:core.documents,registry:core.registry,limit:core.documents.length});
+ const explicit=exact.filter(d=>d.id.toLocaleLowerCase("ru-RU")===q.toLocaleLowerCase("ru-RU"));
+ const result=buildExpertContext({query:q,profile,knowledge:explicit.length?explicit:core.documents,registry:core.registry,limit:core.documents.length});
  const ranked=result.knowledge??[];
  const byId=new Map(ranked.map(r=>[r.document.id,r]));
  const selected=[];
@@ -20,7 +21,7 @@ export function selectKnowledge(core,query,{profile={},limit=7}={}){
  const sources=[];const blocks=[];let remaining=maxContext-rules.length-1600;
  for(const {document:d,applicability} of selected){
   const header="\n\n["+d.id+"] "+d.title+" | maturity="+d.maturity+" | applicability="+(applicability?.status??"requires_context")+" | source="+d.sourcePath+"\n";
-  const cap=Math.min(1800,remaining-header.length-64);
+  const cap=Math.min(1800,Math.floor((maxContext-rules.length-1600)/Math.max(1,selected.length))-header.length-64,remaining-header.length-64);
   if(cap<200)break;
   const sections=d.content.split(/(?=^#{1,4}\s)/m).filter(s=>s.trim());
   const best=rankDocuments(q,sections.map((s,i)=>({id:String(i),title:s.split("\n")[0],content:s})),{limit:2}).results??[];
