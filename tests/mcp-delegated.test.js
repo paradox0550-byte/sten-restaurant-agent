@@ -26,7 +26,7 @@ test("external OAuth verification pins issuer, audience, client, signature, time
 const identity={identity:"a".repeat(64),expiresAt:Date.now()+600000};
 const token=async()=>identity;
 const request=(method,params={})=>new Request(config.resource,{method:"POST",headers:{authorization:"Bearer fixture"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
-function fixturePool({actor=null}={}){const calls=[];return {calls,connect:async()=>({query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("mcp_link_resolve"))return {rows:[{result:actor}]};if(sql.includes("mcp_link_claim"))return {rows:[{result:{state:"claimed",fingerprint:identity.identity}}]};if(sql.includes("mcp_link_admin"))return {rows:[{result:{state:params[0]==="issue"?"pending":"unlinked"}}]};return {rows:[]};},release(){}})};}
+function fixturePool({actor=null}={}){const calls=[];return {calls,query:async()=>({rows:[]}),connect:async()=>({query:async(sql,params)=>{calls.push({sql,params});if(sql.includes("mcp_link_resolve"))return {rows:[{result:actor}]};if(sql.includes("mcp_link_claim"))return {rows:[{result:{state:"claimed",fingerprint:identity.identity}}]};if(sql.includes("mcp_link_admin"))return {rows:[{result:{state:params[0]==="issue"?"pending":"unlinked"}}]};return {rows:[]};},release(){}})};}
 test("unlinked external account can only claim a one-time code, not read any business data",async()=>{
  const pool=fixturePool(),run=(r,over={})=>handleDelegatedMcp({request:r,pool,env,verifyToken:token,...over});
  const listed=await (await run(request("tools/list"))).json();assert.deepEqual(listed.result.tools.map(t=>t.name),["dumich_link_account"]);

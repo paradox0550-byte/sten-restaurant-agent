@@ -1,5 +1,8 @@
 BEGIN;
 SET LOCAL search_path=pg_catalog;
+-- Neon owner is not a permanent member of this least-privilege role.
+GRANT dumich_business_writer TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+GRANT CREATE ON SCHEMA dumich_business TO dumich_business_writer;
 CREATE TABLE dumich_business.chatgpt_access(
  tenant_id text NOT NULL,
  actor_id text NOT NULL,
@@ -41,4 +44,6 @@ ALTER FUNCTION dumich_business.chatgpt_permissions() OWNER TO dumich_business_wr
 ALTER FUNCTION dumich_business.chatgpt_set_access(uuid,text[],integer) OWNER TO dumich_business_writer;
 REVOKE ALL ON FUNCTION dumich_business.chatgpt_permissions(),dumich_business.chatgpt_set_access(uuid,text[],integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_business.chatgpt_permissions(),dumich_business.chatgpt_set_access(uuid,text[],integer) TO dumich_app_dev;
+REVOKE CREATE ON SCHEMA dumich_business FROM dumich_business_writer;
+REVOKE dumich_business_writer FROM CURRENT_USER;
 COMMIT;
