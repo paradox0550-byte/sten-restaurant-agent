@@ -31,7 +31,10 @@ export function createMcpOAuthResource(env = process.env) {
       const url = new URL(request.url);
       if (response.status !== 401 || url.origin !== resource.origin || !["/mcp", "/mcp/"].includes(url.pathname)) return response;
       const headers = new Headers(response.headers);
-      headers.set("www-authenticate", 'Bearer resource_metadata="' + metadata + '"');
+      let missing=false;
+      if(external){try{missing=response.headers.get("x-dumich-insufficient-scope")==="1";}catch{}}
+      headers.set("www-authenticate", 'Bearer resource_metadata="' + metadata + '"'+(missing?', error="insufficient_scope", scope="openid dumich.business.read"':""));
+      headers.delete("x-dumich-insufficient-scope");
       return new Response(response.body, { status: response.status, headers });
     }
   };

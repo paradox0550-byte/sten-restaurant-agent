@@ -182,7 +182,7 @@ let chatDraft = "";
 let sessionEpoch = 0;
 let integrationStatus = null, integrationBusy = false;
 function clearPrivateState() {
- businessUI.reset();marketingUI.reset();currentRole=null;chatgptAccessState={epoch:-1,data:null,busy:false,error:""};
+ businessUI.reset();marketingUI.reset();currentRole=null;chatgptAccessState={epoch:-1,data:null,busy:false,error:"",link:null,code:null};
  premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
  notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
  engineState={epoch:-1,data:null,error:"",busy:false};
@@ -1633,14 +1633,40 @@ document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-i
 const businessUI=createBusinessUI({api:apiRequest,escape:escapeHtml,icon,route:appUrl,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});
 const marketingUI=createMarketingUI({api:apiRequest,escape:escapeHtml,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});
 function businessPage(module){const def=BUSINESS_MODULES[module];return `<main class="workspace">${pageTitle(def.label,"УПРАВЛЕНИЕ БИЗНЕСОМ")}${module==="marketing"?marketingUI.panel():""}${businessUI.panel(module)}${module==="communications"?`${googleReadPanel("gmail")}<section class="card"><h2>Внешние каналы</h2><p>Telegram и Google подключаются отдельно. Внутренний журнал не отправляет сообщения автоматически.</p><a class="outline-button" href="${appUrl("/integrations")}" data-route="/integrations">Настроить интеграции</a></section>`:""}</main>`;}
-let chatgptAccessState={epoch:-1,data:null,busy:false,error:""};
+let chatgptAccessState={epoch:-1,data:null,busy:false,error:"",link:null,code:null};
 const CHATGPT_ACCESS_LABELS={finance:"Финансы",operations:"Операционное управление",people:"Персонал (общие показатели)",guests:"Гости (общие показатели)",marketing:"Маркетинг",audits:"Аудиты",communications:"Сводка коммуникаций",tasks:"Задачи и поручения",documents:"Список документов",integrations:"Состояние подключений"};
+function chatgptLinkPanel(s){
+ const l=s.link?.link,disabled=s.busy?"disabled":"";
+ if(!s.link)return '<p>Обновите разрешения для проверки привязки аккаунта.</p>';
+ if(!s.link.configured)return '<p>Защищённое подключение ещё требует настройки отдельного поставщика авторизации. Доступ к рабочим данным не включён.</p>'+(l&&l.state!=="unlinked"?'<button data-mcp-link="revoke" '+disabled+'>Отозвать связь</button>':"");
+ const label=({unlinked:"Не связано",pending:"Ожидает кода",claimed:"Ожидает подтверждения",active:"Связано"})[l?.state]||"Неизвестно";
+ return '<div class="memory-card"><h3>Привязка аккаунта ChatGPT</h3><p>'+escapeHtml(label)+(l?.expiresAt?" · до "+escapeHtml(new Date(l.expiresAt).toLocaleString("ru-RU")):"")+'</p>'+
+ (s.code?'<p>Одноразовый код действует 10 минут. Передайте его только своему авторизованному @Dumich. и не публикуйте. Затем сравните отпечаток.</p><code style="overflow-wrap:anywhere">'+escapeHtml(s.code)+'</code><button class="outline-button" type="button" data-mcp-link="hide">Скрыть код</button>':"")+
+ ((l?.state==="claimed"||l?.state==="active")?'<p>Отпечаток: <code style="overflow-wrap:anywhere">'+escapeHtml(l.fingerprint)+'</code></p>':"")+
+ ((!l||["unlinked","pending"].includes(l.state))?'<button type="button" data-mcp-link="issue" '+disabled+'>Получить код подключения</button>':"")+
+ (l?.state==="claimed"?'<button type="button" data-mcp-link="confirm" '+disabled+'>Подтвердить совпадающий отпечаток</button>':"")+
+ (l&&l.state!=="unlinked"?'<button class="outline-button" type="button" data-mcp-link="revoke" '+disabled+'>Отозвать связь</button>':"")+
+ '<p>Связь действует до 30 дней и не выдаёт новых прав. Существующие разрешения на выбранные объекты применяются к связанному аккаунту; проверьте их перед подтверждением. Запись и рассылки запрещены.</p></div>';
+}
+async function changeMcpLink(op){
+ const s=chatgptAccessState,e=sessionEpoch;
+ if(LOCAL_FIXTURE||s.busy||!["owner","admin"].includes(currentRole))return;
+ if(op==="hide"){s.code=null;render();return;}
+ if(!["issue","confirm","revoke"].includes(op))return;
+ if(!confirm(op==="issue"?"Создать одноразовый код для подключения личного ChatGPT?":op==="confirm"?"Отпечаток полностью совпадает с тем, что вернул ваш ChatGPT? Подтвердить связь и применить ранее выбранные разрешения?":"Отозвать связь с ChatGPT?"))return;
+ s.busy=true;s.error="";s.code=null;render();
+ try{const b={op,confirm:true,...(op==="confirm"?{fingerprint:s.link?.link?.fingerprint}:{})};const d=await apiRequest("/v1/chatgpt/access/link",{method:"POST",body:JSON.stringify(b)});if(s===chatgptAccessState&&e===sessionEpoch){s.link={configured:d.configured,link:d.link};s.code=d.code||null;}}
+ catch(err){if(s===chatgptAccessState&&e===sessionEpoch)s.error="Не удалось изменить привязку. Обновите разрешения и повторите.";}
+ finally{if(s===chatgptAccessState&&e===sessionEpoch){s.busy=false;render();}}
+}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-mcp-link]");if(b)void changeMcpLink(b.dataset.mcpLink);});
+
 function chatgptAccessPanel(){
  const s=chatgptAccessState;
  if(LOCAL_FIXTURE)return '<section class="card"><h2>Доступ ChatGPT</h2><p>Учебный режим: изменение разрешений недоступно.</p></section>';
  if(!["owner","admin"].includes(currentRole))return "";
  const disabled=s.busy?"disabled":"";
- return `<section class="card business-workspace"><h2>Доступ ChatGPT</h2><p>Вы сами выбираете, какие сведения вашего предприятия разрешено читать через подключение ChatGPT. Разрешения относятся только к вашей учётной записи. Изменение записей и отправка сообщений запрещены.</p><button type="button" class="outline-button" data-chatgpt-access-refresh ${disabled}>Обновить разрешения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${s.data?`<p>${s.data.businessTransportEnabled?"Серверное подключение включено. Доступ зависит от подтверждённой авторизации.":"Подключение к рабочим данным ещё не активировано. Сохранённые разрешения сами по себе не открывают доступ."}</p>${s.data.objects.map(o=>{
+ return `<section class="card business-workspace"><h2>Доступ ChatGPT</h2><p>Вы сами выбираете, какие сведения вашего предприятия разрешено читать через подключение ChatGPT. Разрешения относятся только к вашей учётной записи. Изменение записей и отправка сообщений запрещены.</p><button type="button" class="outline-button" data-chatgpt-access-refresh ${disabled}>Обновить разрешения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${chatgptLinkPanel(s)}${s.data?`<p>${s.data.businessTransportEnabled?"Серверное подключение включено. Доступ зависит от подтверждённой авторизации.":"Подключение к рабочим данным ещё не активировано. Сохранённые разрешения сами по себе не открывают доступ."}</p>${s.data.objects.map(o=>{
  const g=s.data.grants.find(g=>g.objectId===o.id);
  return `<details data-persist-panel="chatgpt-${escapeHtml(o.id)}"><summary>${escapeHtml(o.name)} · ${g?"Разрешения сохранены":"Доступ закрыт"}</summary>${g?`<p>Действуют до ${escapeHtml(new Date(g.expiresAt).toLocaleString("ru-RU"))}</p>`:""}<form data-chatgpt-access-form="${escapeHtml(o.id)}"><fieldset><legend>Разделы для чтения</legend>${Object.entries(CHATGPT_ACCESS_LABELS).map(([k,label])=>`<label><input type="checkbox" name="section" value="${k}" ${g?.sections.includes(k)?"checked":""} ${disabled}> ${escapeHtml(label)}</label>`).join("")}</fieldset><label>Срок<select name="days" ${disabled}><option value="1">1 день</option><option value="7" selected>7 дней</option><option value="30">30 дней</option></select></label><button ${disabled}>Сохранить разрешения</button>${g?`<button type="button" class="outline-button" data-chatgpt-access-revoke="${escapeHtml(o.id)}" ${disabled}>Отозвать весь доступ к объекту</button>`:""}</form></details>`;
  }).join("")||"<p>Нет активных предприятий.</p>"}`:""}</section>`;
@@ -1652,6 +1678,7 @@ async function refreshChatgptAccess(update=null){
   if(update)await apiRequest("/v1/chatgpt/access",{method:"POST",body:JSON.stringify(update)});
   const data=await apiRequest("/v1/chatgpt/access");
   if(e===sessionEpoch&&s===chatgptAccessState)s.data=data;
+  try{const link=await apiRequest("/v1/chatgpt/access/link");if(e===sessionEpoch&&s===chatgptAccessState){s.link=link;if(link.link?.state!=="pending")s.code=null;}}catch{if(e===sessionEpoch&&s===chatgptAccessState){s.link=null;s.code=null;}}
  }catch(err){if(e===sessionEpoch&&s===chatgptAccessState){s.error=userError(err);s.data=null;}}
  finally{if(e===sessionEpoch&&s===chatgptAccessState){s.busy=false;render();}}
 }

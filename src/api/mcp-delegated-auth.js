@@ -41,12 +41,12 @@ export async function verifyDelegatedToken(token,config,{fetchImpl=globalThis.fe
  !Number.isSafeInteger(claims.iat)||!Number.isSafeInteger(claims.exp)||claims.iat>t+30||claims.exp<=t||claims.exp<=claims.iat||claims.exp-claims.iat>3600||
  (claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>t)))throw fail();
  const scope=typeof claims.scope==="string"?claims.scope.split(/\s+/):[];
- if(!scope.includes("openid")||!scope.includes(BUSINESS_READ_SCOPE))throw Object.assign(fail(),{code:"insufficient_scope"});
  const available=await keys(config,fetchImpl,now);
  const matches=available.filter(k=>k.kid===head.kid&&k.kty==="RSA"&&(!k.use||k.use==="sig")&&(!k.alg||k.alg==="RS256")&&(!k.key_ops||Array.isArray(k.key_ops)&&k.key_ops.includes("verify")));
  if(matches.length!==1)throw fail();
  const key=createPublicKey({key:matches[0],format:"jwk"});
  if(key.asymmetricKeyType!=="rsa"||key.asymmetricKeyDetails.modulusLength<2048||!verify("RSA-SHA256",Buffer.from(header+"."+payload),key,Buffer.from(signature,"base64url")))throw fail();
+ if(!scope.includes("openid")||!scope.includes(BUSINESS_READ_SCOPE))throw Object.assign(fail(),{code:"insufficient_scope"});
  return Object.freeze({identity:digest(JSON.stringify([config.issuer,config.client,claims.sub])),expiresAt:claims.exp*1000});
  }catch(e){if(e.code==="insufficient_scope")throw e;throw fail();}
 }

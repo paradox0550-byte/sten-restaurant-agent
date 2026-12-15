@@ -48,7 +48,7 @@ export async function handleDelegatedMcp({request,pool,env,clock,verifyToken=ver
  const bearer=/^Bearer (\S+)$/.exec(request.headers.get("authorization")??"")?.[1];
  identity=await verifyToken(bearer,config);
  if(!digest(identity?.identity)||!Number.isFinite(identity.expiresAt)||identity.expiresAt<=Date.now())throw Error("expired");
- }catch(e){return json({error:e.code==="insufficient_scope"?"insufficient_scope":"invalid_token"},401);}
+ }catch(e){return json({error:e.code==="insufficient_scope"?"insufficient_scope":"invalid_token"},401,e.code==="insufficient_scope"?{"x-dumich-insufficient-scope":"1"}:{});}
  try{
  const actor=await resolve(pool,identity.identity);
  if(owner(actor)){

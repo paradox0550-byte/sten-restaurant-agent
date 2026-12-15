@@ -51,6 +51,8 @@ jobs:
           grep -Fq 'data-marketing-workspace' _site/frontend/marketing-ui.js
           grep -Fq 'marketing-planner' frontend/preview-server.mjs
           grep -Fq 'checkMarketingTransition' src/api/business-handler.js
+          grep -Fq 'data-mcp-link' _site/app.js
+          grep -Fq 'handleDelegatedMcp' src/api/handler.js
           grep -Fq 'app.dumrauf.online' _site/CNAME
       - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
       - run: npx playwright install --with-deps chromium

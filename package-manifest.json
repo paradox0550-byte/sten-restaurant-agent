@@ -795,6 +795,7 @@
     "tests/loyalty-normalize.test.js",
     "tests/management-methodologies.test.js",
     "tests/marketing-planner.test.js",
+    "tests/mcp-delegated.test.js",
     "tests/mcp-identity-links-acl.sql",
     "tests/mcp-oauth-resource.test.js",
     "tests/multihop-evaluation.test.js",
