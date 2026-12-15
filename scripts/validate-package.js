@@ -53,7 +53,13 @@ const versions = {
 };
 const invalidVersions = Object.entries(versions).filter(([, version]) => typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version));
 if (invalidVersions.length) fail("invalid semantic version fields: " + JSON.stringify(invalidVersions));
-if (new Set(Object.values(versions)).size !== 1) fail("version mismatch across release manifests: " + JSON.stringify(versions));
+if (versions.package !== versions.distribution || versions.package !== versions.methodology ||
+    versions.chatgptPlugin !== versions.codexPlugin || !versions.chatgptPlugin.startsWith("2.0.") ||
+    versions.chatgptPlugin.split("-").slice(1).join("-") !== versions.package.split("-").slice(1).join("-"))
+  fail("COO / plugin version or release channel mismatch: " + JSON.stringify(versions));
+if (chatgptPlugin.name !== "sten-ai" || codexPlugin.name !== chatgptPlugin.name ||
+    [chatgptPlugin.extensions?.["com.openai"], codexPlugin].some(m=>m?.interface?.displayName !== "Dumich."))
+  fail("unexpected plugin identity");
 
 if (!manifest.stage_integration?.includes(14)) fail("package manifest does not include Stage 14");
 if (manifest.stage_status?.["11"] !== "foundation_integrated_substantive_validation_open") fail("Stage 11 must remain explicitly open for substantive validation");
@@ -64,4 +70,4 @@ if (!claudeMcp || typeof claudeMcp.mcpServers !== "object" || Array.isArray(clau
 const openapi = fs.readFileSync("providers/chatgpt/actions.openapi.yaml", "utf8");
 if (!openapi.includes("openapi: 3.1.0") || !openapi.includes("YOUR_DEPLOYED_DUMRAUF_API_HOST")) fail("ChatGPT OpenAPI adapter must remain an explicitly unconfigured 3.1 template");
 
-if (!process.exitCode) console.log("Package verified: " + tracked.length + " tracked source files, " + declared.length + " source-manifest paths, " + tenantFiles.length + " tenant-facing files, " + Object.keys(versions).length + " synchronized release versions (" + packageJson.version + ").");
+if (!process.exitCode) console.log("Package verified: " + tracked.length + " tracked source files, " + declared.length + " source-manifest paths, " + tenantFiles.length + " tenant-facing files, " + "COO " + packageJson.version + ", plugin " + chatgptPlugin.version + ".");

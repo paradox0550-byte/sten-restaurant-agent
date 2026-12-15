@@ -4,7 +4,7 @@ import {randomBytes,generateKeyPairSync,sign} from "node:crypto";
 import {verifyDelegatedToken} from "../src/api/mcp-delegated-auth.js";
 import {ROOT_RESOURCE,GATEWAY_BACKEND,handleGatewayFront,handleGatewayBackend} from "../src/api/mcp-compatibility-gateway.js";
 const key=randomBytes(32).toString("base64"),now=Date.now(),token="fixture.payload.signature";
-const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_GATEWAY_FRONT_ENABLED:"true",DUMICH_MCP_GATEWAY_BACKEND_ENABLED:"true",DUMICH_MCP_GATEWAY_CLIENT_ID:"fixture-client",DUMICH_MCP_GATEWAY_SHARED_KEY:key,DUMICH_MCP_BUSINESS_READ_ENABLED:"false"};
+const env={DUMICH_MCP_GATEWAY_PROFILE:"auth0",DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_GATEWAY_FRONT_ENABLED:"true",DUMICH_MCP_GATEWAY_BACKEND_ENABLED:"true",DUMICH_MCP_GATEWAY_CLIENT_ID:"fixture-client",DUMICH_MCP_GATEWAY_SHARED_KEY:key,DUMICH_MCP_BUSINESS_READ_ENABLED:"false"};
 const req=(over={})=>new Request(ROOT_RESOURCE,{method:"POST",headers:{authorization:"Bearer "+token,...over.headers},body:over.body??JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})});
 const verifyToken=async(t,c)=>{assert.equal(t,token);assert.equal(c.resource,ROOT_RESOURCE);assert.equal(c.client,"fixture-client");return {identity:"a".repeat(64)}};
 test("gateway disabled by default and metadata identifies exact legacy public resource, not independent Dev",async()=>{
@@ -23,7 +23,7 @@ test("invalid issuer/audience or missing bearer never reaches backend",async()=>
 test("root-to-Dev fixed signed transport keeps native dispatcher and business flags",async()=>{
  let forwarded;const result=await handleGatewayFront({request:req({headers:{"x-tenant-id":"foreign","x-dumich-gw-signature":"forged"}}),env,verifyToken,now,fetchImpl:async(url,o)=>{
   assert.equal(url,GATEWAY_BACKEND);assert.equal(o.redirect,"error");assert.equal(o.headers["x-tenant-id"],undefined);forwarded=o;
-  return handleGatewayBackend({request:new Request(url,o),env,now,dispatch:async({request,env})=>{
+  return handleGatewayBackend({request:new Request(url,o),env,now,pool:{query:async()=>({rows:[{consumed:true}]})},dispatch:async({request,env})=>{
    assert.equal(request.url,ROOT_RESOURCE);assert.equal(request.headers.get("authorization"),"Bearer "+token);assert.equal(request.headers.get("x-tenant-id"),null);
    assert.equal(env.DUMICH_MCP_RESOURCE_URL,ROOT_RESOURCE);assert.equal(env.DUMICH_MCP_BUSINESS_READ_ENABLED,"false");return new Response(JSON.stringify({fixture:true}),{headers:{"set-cookie":"not-forwarded"}});
   }});
@@ -53,4 +53,45 @@ test("real signed JWT verifies old canonical audience only with exact Auth0 issu
  }
  const r=await handleGatewayFront({request:req({headers:{authorization:"Bearer "+make({})}}),env,verifyToken,now,fetchImpl:async()=>new Response("{}")});
  assert.equal(r.status,200);
+});
+
+import {neonRoot,verifyNeonRoot,probeNeonRoot} from "../src/api/mcp-delegated-auth.js";
+test("Neon signed access token is subject + client + resource identity, never an OAuth business grant",async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+ const kid="neon-fixture",iat=Math.floor(now/1000);
+ const enc=v=>Buffer.from(JSON.stringify(v)).toString("base64url");
+ const fetchImpl=async()=>Response.json({keys:[{...publicKey.export({format:"jwk"}),kid,alg:"EdDSA"}]});
+ const make=(over={},header={})=>{
+  const h=enc({alg:"EdDSA",kid,typ:"at+jwt",...header})+"."+enc({iss:neonRoot.issuer,sub:"fixture",client_id:neonRoot.client,aud:ROOT_RESOURCE,scope:"openid email offline_access",iat,exp:iat+3600,...over});
+  return h+"."+sign(null,Buffer.from(h),privateKey).toString("base64url");
+ };
+ const diag=await probeNeonRoot(make({email:"PRIVATE",sub:"PRIVATE"},{typ:"JWT"}),{fetchImpl,now});
+ assert.deepEqual(diag,{verified:true,alg:"EdDSA",type:"JWT",clientIdMatch:true,azpMatch:false,subjectPresent:true,ttlSeconds:3600,scopes:["openid","email","offline_access"]});
+ assert.equal(await probeNeonRoot(make({aud:"other"}),{fetchImpl,now}),null);
+ const verify=t=>verifyNeonRoot(t,neonRoot,{fetchImpl,now});
+ assert.deepEqual(Object.keys(await verify(make())),["identity","expiresAt"]);
+ for(const over of [{iss:"other"},{aud:neonRoot.client},{aud:[ROOT_RESOURCE,"other"]},{client_id:null},{client_id:"other"},{azp:"other"},{sub:""},{exp:iat},{exp:iat+3601},{scope:"openid dumich.business.read"},{nonce:"id-token"}])
+  await assert.rejects(verify(make(over)));
+ for(const header of [{typ:"JWT"},{typ:"id+jwt"},{alg:"none"},{jku:"foreign"}])await assert.rejects(verify(make({},header)));
+ await assert.rejects(verify(make().split(".").slice(0,2).join(".")+"."+randomBytes(64).toString("base64url")));
+ const opts={...env,DUMICH_MCP_GATEWAY_PROFILE:"neon",DUMICH_MCP_GATEWAY_CLIENT_ID:neonRoot.client,DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_MCP_EXTERNAL_ISSUER_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_MCP_BUSINESS_READ_ENABLED:"true"};
+ const meta=await (await handleGatewayFront({request:new Request(new URL(ROOT_RESOURCE).origin+"/.well-known/oauth-protected-resource"),env:opts})).json();
+ assert.deepEqual(meta.authorization_servers,[neonRoot.issuer]);assert.ok(!meta.scopes_supported.includes("dumich.business.read"));
+ const seen=new Set();
+ const pool={query:async(sql,[nonce])=>{
+  assert.match(sql,/consume_gateway_nonce/);
+  const consumed=!seen.has(nonce);seen.add(nonce);return {rows:[{consumed}]};
+ },connect:async()=>({query:async(sql)=>({rows:sql.includes("mcp_consent_resolve")?[{result:{tenantId:"test",id:"fixture",role:"owner",businessRead:true,telegramRead:false}}]:[]}),release(){}})};
+ let transport;
+ const response=await handleGatewayFront({request:req({headers:{authorization:"Bearer "+make()}}),env:opts,now,fetchImpl:async(url,o)=>{
+  transport=o;return handleGatewayBackend({request:new Request(url,o),pool,env:opts,now});
+ }});
+ assert.equal(response.status,200);
+ const tools=(await response.json()).result.tools;
+ assert.ok(tools.some(t=>t.name==="dumich_tasks"));
+ assert.ok(!tools.some(t=>/telegram|responses/.test(t.name)));
+ assert.ok(tools.every(t=>t.securitySchemes[0].scopes.join()==="openid"));
+ const replay=p=>handleGatewayBackend({request:new Request(GATEWAY_BACKEND,transport),pool:p,env:opts,now,dispatch:()=>assert.fail("replay")});
+ assert.equal((await replay(pool)).status,401);
+ assert.equal((await replay(null)).status,503);
 });

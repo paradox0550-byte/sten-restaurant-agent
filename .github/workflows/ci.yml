@@ -90,18 +90,29 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund --ignore-scripts
       - name: Disposable PostgreSQL connection vault lifecycle
         run: |
           set -euo pipefail
-          docker run -d --name connect-pg --network none -e POSTGRES_PASSWORD=fixture -e POSTGRES_DB=neondb postgres:18
-          trap 'docker rm -f connect-pg >/dev/null 2>&1 || true' EXIT
+          socket=$(mktemp -d)
+          trap 'docker rm -fv connect-pg >/dev/null 2>&1 || true; rm -rf -- "$socket"' EXIT
+          mkdir "$socket/pg"
+          chmod 777 "$socket/pg"
+          docker run -d --name connect-pg --network none -v "$socket/pg:/socket" -e POSTGRES_PASSWORD=fixture -e POSTGRES_DB=neondb postgres:18 -c unix_socket_directories=/var/run/postgresql,/socket
           for i in $(seq 1 60); do
             if docker exec -e PGPASSWORD=fixture connect-pg psql -h 127.0.0.1 -U postgres -d neondb -Atc 'SELECT 1' 2>/dev/null | grep -qx 1; then break; fi
             sleep 2
           done
           docker exec connect-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 -c 'CREATE ROLE dumich_app_dev NOLOGIN NOSUPERUSER NOBYPASSRLS'
-          for f in tests/task-board-membership-fixture.sql migrations/008_dev_task_boards.sql migrations/009_dev_task_board_read_acl.sql migrations/010_dev_task_board_write_acl.sql migrations/011_dev_task_board_create_acl.sql migrations/012_dev_task_board_members_acl.sql migrations/013_dev_organization_registry.sql migrations/014_dev_organization_write_acl.sql migrations/015_dev_board_object_assignment.sql migrations/016_dev_integration_hub.sql migrations/017_dev_telegram_operations.sql migrations/018_dev_telegram_webhook_acl.sql migrations/019_dev_telegram_notifications.sql migrations/020_dev_telegram_dispatch.sql migrations/021_dev_connection_vault.sql migrations/022_dev_connect_runtime.sql migrations/023_dev_connect_telegram.sql migrations/024_dev_connect_google_oauth.sql migrations/025_dev_connect_telegram_notifications.sql migrations/026_dev_autonomous_sync.sql migrations/027_dev_company_registry.sql migrations/028_dev_yandex_identity.sql migrations/029_dev_business_workspaces.sql migrations/030_dev_chatgpt_access.sql migrations/031_dev_remarked_history.sql migrations/032_dev_telegram_multi_chat.sql migrations/036_dev_telegram_recheck.sql migrations/037_dev_connection_facts.sql migrations/039_dev_board_telegram_delivery.sql migrations/035_dev_action_plan_boards.sql migrations/038_dev_task_decisions.sql migrations/040_dev_board_people_results.sql migrations/041_dev_telegram_cards.sql migrations/042_dev_decision_measurement.sql migrations/043_dev_board_invitations.sql migrations/044_dev_mcp_identity_links.sql migrations/045_dev_mcp_telegram_issues.sql migrations/046_dev_telegram_reply_storage.sql tests/task-board-results-acl.sql tests/connect-runtime-acl.sql tests/connect-telegram-acl.sql tests/connection-facts-acl.sql tests/connect-google-acl.sql tests/connect-notifications-acl.sql tests/autonomous-sync-acl.sql tests/company-registry-acl.sql tests/yandex-identity-acl.sql tests/business-workspaces-acl.sql tests/chatgpt-access-acl.sql tests/mcp-identity-links-acl.sql; do
+          for f in tests/task-board-membership-fixture.sql migrations/008_dev_task_boards.sql migrations/009_dev_task_board_read_acl.sql migrations/010_dev_task_board_write_acl.sql migrations/011_dev_task_board_create_acl.sql migrations/012_dev_task_board_members_acl.sql migrations/013_dev_organization_registry.sql migrations/014_dev_organization_write_acl.sql migrations/015_dev_board_object_assignment.sql migrations/016_dev_integration_hub.sql migrations/017_dev_telegram_operations.sql migrations/018_dev_telegram_webhook_acl.sql migrations/019_dev_telegram_notifications.sql migrations/020_dev_telegram_dispatch.sql migrations/021_dev_connection_vault.sql migrations/022_dev_connect_runtime.sql migrations/023_dev_connect_telegram.sql migrations/024_dev_connect_google_oauth.sql migrations/025_dev_connect_telegram_notifications.sql migrations/026_dev_autonomous_sync.sql migrations/027_dev_company_registry.sql migrations/028_dev_yandex_identity.sql migrations/029_dev_business_workspaces.sql migrations/030_dev_chatgpt_access.sql migrations/031_dev_remarked_history.sql migrations/032_dev_telegram_multi_chat.sql migrations/036_dev_telegram_recheck.sql migrations/037_dev_connection_facts.sql migrations/039_dev_board_telegram_delivery.sql migrations/035_dev_action_plan_boards.sql migrations/038_dev_task_decisions.sql migrations/040_dev_board_people_results.sql migrations/041_dev_telegram_cards.sql migrations/042_dev_decision_measurement.sql migrations/043_dev_board_invitations.sql migrations/044_dev_mcp_identity_links.sql migrations/045_dev_mcp_telegram_issues.sql migrations/046_dev_telegram_reply_storage.sql migrations/047_dev_gateway_consent.sql migrations/048_dev_task_events.sql migrations/049_dev_notification_receipts.sql migrations/050_dev_restore_function_acl.sql tests/task-board-results-acl.sql tests/connect-runtime-acl.sql tests/connect-telegram-acl.sql tests/connection-facts-acl.sql tests/connect-google-acl.sql tests/connect-notifications-acl.sql tests/autonomous-sync-acl.sql tests/company-registry-acl.sql tests/yandex-identity-acl.sql tests/business-workspaces-acl.sql tests/chatgpt-access-acl.sql tests/mcp-identity-links-acl.sql; do
             docker exec -i connect-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < "$f"
+            if [[ "$f" == tests/connect-notifications-acl.sql ]]; then
+              docker exec connect-pg createdb -U postgres -T neondb cycle
+              node tests/telegram-cycle.mjs "$socket/pg" cycle
+            fi
           done
 
   dependency-audit:
@@ -147,7 +158,7 @@ jobs:
             sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends age
           fi
           tmp=$(mktemp -d)
-          trap 'docker rm -f coo-backup-fixture >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          trap 'docker rm -fv coo-backup-fixture >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
           age-keygen -o "$tmp/fixture.key" 2>/dev/null
           age-keygen -o "$tmp/wrong.key" 2>/dev/null
           export COO_BACKUP_RECIPIENT="$(age-keygen -y "$tmp/fixture.key")"
@@ -163,3 +174,6 @@ jobs:
           age -d -i "$tmp/fixture.key" "$tmp/fixture.dump.age" | docker exec -i coo-backup-fixture pg_restore -U postgres -d restored --exit-on-error
           test "$(docker exec coo-backup-fixture psql -U postgres -d restored -Atc "SELECT count(*) FROM backup_fixture WHERE label='synthetic-only'")" = 2
           echo "Synthetic encrypted backup and restore PASS; no live data used."
+          docker rm -fv coo-backup-fixture >/dev/null
+          python3 -I tests/backup-folder.py
+          bash scripts/test-backup-restore.sh

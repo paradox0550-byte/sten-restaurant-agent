@@ -9,6 +9,16 @@ export function historicalAnalytics({records,covered,start,end,verifiedCoverage=
  const diff=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000;
  if(!day(start)||!day(end)||diff(end,start)<0||diff(end,start)>364||!Array.isArray(records)||!Array.isArray(covered))throw Error("invalid_history");
  const coverage=new Set(covered.filter(d=>day(d)&&d>=start&&d<=end)),complete=verifiedCoverage&&coverage.size===diff(end,start)+1;
+ const gaps=verifiedCoverage?[]:null;
+ if(verifiedCoverage){
+  let open=null;
+  for(let i=0;i<=diff(end,start);i++){
+   const date=new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10);
+   if(coverage.has(date)){open=null;continue;}
+   if(!open){open={start:date,end:date};gaps.push(open);}
+   open.end=date;
+  }
+ }
  const guests=new Map(),ids=new Map();let duplicates=0,sales=0,identified=0,total=0;
  for(const r of records){
  if(!day(r.date)||r.date<start||r.date>end||!coverage.has(r.date)||!Number.isSafeInteger(r.amountCents)||typeof r.purchaseId!=="string"||!r.purchaseId||(r.guestId!=null&&(typeof r.guestId!=="string"||!r.guestId)))throw Error("invalid_history_record");
@@ -41,5 +51,5 @@ export function historicalAnalytics({records,covered,start,end,verifiedCoverage=
  if(segments.recentSingle)recommendations.push({code:"SECOND_VISIT",action:"Test a second-visit offer with a control group"});
  // Inactivity is valid only for a complete observed window covering the cutoff plus one day.
  for(const cutoff of [30,60,90])if(!complete||diff(end,start)<cutoff)marketingSegments["inactive"+cutoff]=null;
- return {marketingSegments,marketingSegmentScope:"observed_identified_guests_not_contactable_audience",method:visitMethod,period:{start,end},coverage:{complete,coveredDays:verifiedCoverage?coverage.size:null,expectedDays:diff(end,start)+1},sourceRole:"marketing_loyalty",financialAuthority:false,salesReceipts:sales,duplicateRows:duplicates,identifiedReceipts:identified,identifiedVisitDays:frequency,identifiedGuests:n,identificationRate:rate,observedSalesAmount:total/100,rfm:{scope:"observed_period",segments,recencyFrequency,averageReceipts:n?identified/n:null,averageRecencyDays:n?recency/n:null,averageVisitDays:n?frequency/n:null,monetaryMedian:median===null?null:median/100},ltv:{scope:"observed_period",averageRevenue:n?revenue/100/n:null,totalIdentifiedRevenue:revenue/100,predictedLifetimeValue:null},retention:{scope:"first_observed_visit",visitDefinition:"distinct_calendar_day",repeatGuests:repeat,repeatRate:n?repeat/n*100:null,cohorts:[...cohorts.values()].sort((a,b)=>a.cohort.localeCompare(b.cohort)).map(c=>({...c,retention30:c.eligible30?c.returned30/c.eligible30*100:null}))},recommendations};
+ return {marketingSegments,marketingSegmentScope:"observed_identified_guests_not_contactable_audience",method:visitMethod,period:{start,end},coverage:{complete,gaps,coveredDays:verifiedCoverage?coverage.size:null,expectedDays:diff(end,start)+1},sourceRole:"marketing_loyalty",financialAuthority:false,salesReceipts:sales,duplicateRows:duplicates,identifiedReceipts:identified,identifiedVisitDays:frequency,identifiedGuests:n,identificationRate:rate,observedSalesAmount:total/100,rfm:{scope:"observed_period",segments,recencyFrequency,averageReceipts:n?identified/n:null,averageRecencyDays:n?recency/n:null,averageVisitDays:n?frequency/n:null,monetaryMedian:median===null?null:median/100},ltv:{scope:"observed_period",averageRevenue:n?revenue/100/n:null,totalIdentifiedRevenue:revenue/100,predictedLifetimeValue:null},retention:{scope:"first_observed_visit",visitDefinition:"distinct_calendar_day",repeatGuests:repeat,repeatRate:n?repeat/n*100:null,cohorts:[...cohorts.values()].sort((a,b)=>a.cohort.localeCompare(b.cohort)).map(c=>({...c,retention30:c.eligible30?c.returned30/c.eligible30*100:null}))},recommendations};
 }

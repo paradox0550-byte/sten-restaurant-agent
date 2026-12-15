@@ -4,6 +4,7 @@ import {randomBytes,randomUUID,createHash} from "node:crypto";
 import {parsePrivateCommand,formatNotification,sendConnectedNotification,runConnectedNotifications} from "../src/integrations/connect-notifications.js";
 import {vaultFor} from "../src/integrations/connect-runtime.js";
 const token="12345:"+("x".repeat(24)),botId="12345",chatId="1001",taskId=randomUUID(),boardId=randomUUID();
+const receipt={message_id:1,chat:{type:"private",id:Number(chatId)},from:{id:Number(botId),is_bot:true}};
 const resp=(d,status=200)=>new Response(JSON.stringify(d),{status});
 const env={DUMICH_CONNECT_ENABLED:"true",DUMICH_CONNECT_TELEGRAM_ENABLED:"true",DUMICH_TELEGRAM_ENABLED:"true",DUMICH_CONNECT_NOTIFY_ENABLED:"true",DUMICH_CONNECT_NOTIFY_WORKER_ENABLED:"true",DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_CONNECT_ACTIVE_VERSION:"v1",DUMICH_CONNECT_KEYS_JSON:JSON.stringify({v1:randomBytes(32).toString("hex")})};
 const scope={tenantId:"tenant-a",objectId:randomUUID(),connectionId:randomUUID(),provider:"telegram"};
@@ -19,8 +20,10 @@ test("sender pins bot identity, private chat, no markup; only explicit rate limi
  const run=(fetchImpl,extra={})=>sendConnectedNotification({token,botId,chatId,text:"fixture",fetchImpl,...extra});
  assert.equal((await run(async()=>{calls++;throw Error();},{botId:"999"})).status,"failed");assert.equal(calls,0);
  assert.equal((await run(async()=>{calls++;throw Error();},{chatId:"-1001"})).status,"failed");assert.equal(calls,0);
- const sent=await run(async(url,opt)=>{assert.match(url,/^https:\/\/api\.telegram\.org\/bot/);assert.equal(opt.redirect,"error");assert.equal(JSON.parse(opt.body).parse_mode,undefined);assert.equal(JSON.parse(opt.body).chat_id,chatId);return resp({ok:true,result:{message_id:1}});});
- assert.equal(sent.status,"sent");
+ const sent=await run(async(url,opt)=>{assert.match(url,/^https:\/\/api\.telegram\.org\/bot/);assert.equal(opt.redirect,"error");assert.equal(JSON.parse(opt.body).parse_mode,undefined);assert.equal(JSON.parse(opt.body).chat_id,chatId);return resp({ok:true,result:receipt});});
+ assert.deepEqual(sent,{status:"sent",messageId:1});
+ for(const patch of [{message_id:0},{message_id:-1},{chat:{type:"private",id:2}},{from:{id:5,is_bot:true}},{chat:null}])
+  assert.equal((await run(async()=>resp({ok:true,result:{...receipt,...patch}}))).status,"uncertain");
  assert.deepEqual(await run(async()=>resp({ok:false,parameters:{retry_after:20}},429)),{status:"retry",retryAfter:20});
  assert.equal((await run(async()=>resp({ok:false},403))).status,"failed");
  assert.equal((await run(async()=>resp({ok:false},500))).status,"uncertain");
@@ -38,8 +41,15 @@ test("worker uses scoped vault, revalidates immediately before sending and cance
  let claims=0,reads=0,sends=0,finished;
  const payload={scope,envelope,botId,chatId,data};
  const pool={query:async(sql,args)=>{let result;if(sql.includes("notify_plan"))result=1;else if(sql.includes("notify_claim"))result=claims++?null:claim;else if(sql.includes("notify_payload"))result=++reads===2&&revoked?null:payload;else if(sql.includes("notify_finish")){finished=args;result=true;}else throw Error(sql);return {rows:[{result}]};}};
- const counts=await runConnectedNotifications({pool,env,fetchImpl:async()=>{sends++;return resp({ok:true,result:{message_id:1}});}});
- assert.equal(sends,revoked?0:1);assert.equal(finished[3],revoked?"cancelled":"sent");assert.equal(counts[revoked?"cancelled":"sent"],1);
+ const counts=await runConnectedNotifications({pool,env,fetchImpl:async()=>{sends++;return resp({ok:true,result:receipt});}});
+ assert.equal(sends,revoked?0:1);assert.equal(finished[5],revoked?null:1);assert.equal(finished[3],revoked?"cancelled":"sent");assert.equal(counts[revoked?"cancelled":"sent"],1);
  }
  await assert.rejects(runConnectedNotifications({pool:{},env:{...env,DUMICH_DEPLOYMENT_ENV:"production"}}),/feature_disabled/);
+});
+
+test("director notification distinguishes submitted reports, completion and acceptance",()=>{
+ const d={kind:"daily_report",restaurant:"Fixture",localDay:"2026-12-15",timezone:"Europe/Moscow",
+  stats:{total:10,open:2,overdue:1,done:8,createdToday:0},flow:{completed:2,accepted:1,submitted:3,returned:1}};
+ assert.match(formatNotification(d),/Переходов в выполненные: 2 · из них принято: 1/);
+ assert.throws(()=>formatNotification({...d,flow:{...d.flow,accepted:3}}));
 });

@@ -314,3 +314,56 @@ test("Dumich COO display identity retains existing routes",async({page,context})
  }
  await expect(page.locator(".workspace")).toBeVisible();
 });
+
+test("Рабочая группа ресторана требует явного выбора и согласования",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ await context.route("**/*",route=>new URL(route.request().url()).origin==="http://127.0.0.1:4173"?route.continue():route.abort());
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,body:await response.text()+`
+ if(LOCAL_FIXTURE){
+ const objects=[{id:"one",name:"ТЕД · стенд"},{id:"two",name:"Архив",active:false}];
+ connectState={epoch:sessionEpoch,open:"fixture",registry:{objects,companies:[]},data:{
+ objects,catalog:{telegram:{fields:["token"]}},events:[],connections:[{connection_id:"fixture",provider:"telegram",enabled:true,state:"verified",configured:true,label:"Бот",revision:1,object_id:"one",facts:{}}]}};
+ render();
+ }`});
+ });
+ await page.goto("http://127.0.0.1:4173/integrations?fixture=1");
+ const form=page.locator("[data-bind-group=fixture]");
+ await page.getByText("Подключить рабочую группу ресторана",{exact:true}).click();
+ await expect(form.locator("select")).toHaveValue("");
+ await expect(form.locator("option")).toHaveCount(2);
+ await form.locator("select").selectOption("one");
+ await expect(form.locator("input[name=notice]")).not.toBeChecked();
+ await expect(form.locator("button")).toBeDisabled();
+ await form.locator("[name=chatId]").fill("123");
+ expect(await form.locator("[name=chatId]").evaluate(el=>el.validity.patternMismatch)).toBe(true);
+ await expect(form.locator("..")).toContainText("до 30 дней");
+ await form.locator("button").scrollIntoViewIfNeeded();
+ await expect(form.locator("button")).toBeInViewport();
+});
+
+test("Маршрут предлагает только исполнителей выбранной доски и не отправляет сообщение",async({page,context})=>{
+ await context.route("**/*",route=>new URL(route.request().url()).origin==="http://127.0.0.1:4173"?route.continue():route.abort());
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,body:await response.text()+`
+ if(LOCAL_FIXTURE){
+ staff={epoch:sessionEpoch,items:[{actorId:"staff",role:"manager",telegram:true},{actorId:"other",role:"manager",telegram:true}]};
+ tgState={epoch:sessionEpoch,data:{routes:[],inbox:[],chats:[],boards:[
+ {board_id:"board",title:"Кухня",recipients:["staff"],destinations:[{label:"ТЕД · стенд",chatId:"-123"}]},
+ {board_id:"outside",title:"Посторонняя доска",recipients:["other"],destinations:[]}]}};
+ render();
+ }`});
+ });
+ await page.goto("http://127.0.0.1:4173/integrations?fixture=1");
+ await page.getByText("Telegram — рабочий агент",{exact:true}).click();
+ const form=page.locator('[data-tg-form="route"]');
+ await expect(form.locator("select[name=destination] option")).toHaveCount(2);
+ await expect(form.locator("select[name=managerId]")).toHaveValue("");
+ await form.locator("select[name=destination]").selectOption("board|-123");
+ await expect(form.locator("select[name=managerId] option")).toHaveCount(2);
+ await expect(form.locator("select[name=managerId]")).toHaveValue("");
+ await expect(form.locator("option[value=staff]")).toHaveText(/Telegram подтверждён/);
+ await expect(form.locator("button")).toBeDisabled();
+});

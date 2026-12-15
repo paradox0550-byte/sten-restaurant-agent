@@ -46,7 +46,10 @@ export function formatNotification(data){
  if(data.kind==="daily_report"){
   const s=data.stats;
   if(!s||!["total","open","overdue","done","createdToday"].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0))throw fail("invalid_report");
-  return [title,"Ежедневный операционный отчёт · "+data.localDay,"Часовой пояс: "+data.timezone,"Всего поручений: "+s.total,"Открыто: "+s.open,"Просрочено: "+s.overdue,"Выполнено (текущий статус): "+s.done,"Создано сегодня: "+s.createdToday,"Снимок на момент отправки. Подробнее — в "+PRODUCT.workspace+"."].join("\n");
+  const flow=data.flow;
+  if(flow&&(!["submitted","returned","completed","accepted"].every(k=>Number.isSafeInteger(flow[k])&&flow[k]>=0)||flow.accepted>flow.completed))throw fail("invalid_report");
+  const events=flow?["События сегодня по доступным доскам с начала ведения журнала","На проверку: "+flow.submitted+" · возвратов: "+flow.returned,"Переходов в выполненные: "+flow.completed+" · из них принято: "+flow.accepted]:[];
+  return [title,"Ежедневный операционный отчёт · "+data.localDay,"Часовой пояс: "+data.timezone,"Всего поручений: "+s.total,"Открыто: "+s.open,"Просрочено: "+s.overdue,"Выполнено (текущий статус): "+s.done,"Создано сегодня: "+s.createdToday,...events,"Снимок на момент отправки. Подробнее — в "+PRODUCT.workspace+"."].join("\n");
  }
  if(!Object.hasOwn(labels,data.kind)||!uuid(data.taskId)||!uuid(data.boardId))throw fail("invalid_task");
  return [title,labels[data.kind],"Доска: "+data.boardId,"Поручение: "+data.taskId,"Откройте раздел «Задачи и поручения» в "+PRODUCT.workspace+"."].join("\n");
@@ -56,7 +59,10 @@ export async function sendConnectedNotification({token,botId,chatId,text,fetchIm
  try{
  const r=await fetchImpl("https://api.telegram.org/bot"+token+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:chatId,text,link_preview_options:{is_disabled:true}}),redirect:"error",signal:AbortSignal.timeout(10000)});
  let data=null;const reader=r.body?.getReader();if(reader){const chunks=[];let size=0;try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();return {status:"uncertain"};}chunks.push(value);}data=JSON.parse(Buffer.concat(chunks).toString("utf8"));}finally{reader.releaseLock();}}
- if(r.ok&&data?.ok===true&&Number.isSafeInteger(data?.result?.message_id))return {status:"sent"};
+ if(r.ok&&data?.ok===true&&Number.isSafeInteger(data?.result?.message_id)&&data.result.message_id>0&&
+  data.result.chat?.type==="private"&&String(data.result.chat.id)===chatId&&
+  data.result.from?.is_bot===true&&String(data.result.from.id)===botId)
+  return {status:"sent",messageId:data.result.message_id};
  if(r.status===429&&data?.ok===false)return {status:"retry",retryAfter:Math.max(1,Math.min(86400,Math.ceil(Number(data?.parameters?.retry_after)||60)))};
  if(r.status>=500||r.ok||!data)return {status:"uncertain"};
  return {status:"failed"};
@@ -72,7 +78,7 @@ export async function runConnectedNotifications({pool,env=process.env,fetchImpl=
  const claim=await call("SELECT dumich_connect.notify_claim() AS result");if(!claim)break;
  const args=[claim.tenantId,claim.id,claim.claimId];let result;
  try{
- const payload=await call("SELECT dumich_connect.notify_payload($1,$2::uuid,$3::uuid) AS result",args);
+ const payload=await call("SELECT dumich_connect.notify_payload_scoped($1,$2::uuid,$3::uuid) AS result",args);
  if(!payload)result={status:"cancelled"};
  else{
  const {scope,envelope,botId,chatId,data}=payload;
@@ -80,12 +86,12 @@ export async function runConnectedNotifications({pool,env=process.env,fetchImpl=
  const {token}=vault.open(scope,envelope);
  const text=formatNotification(data);
  // Recheck after decryption; no external call when revoked, completed or reassigned.
- const current=await call("SELECT dumich_connect.notify_payload($1,$2::uuid,$3::uuid) AS result",args);
+ const current=await call("SELECT dumich_connect.notify_payload_scoped($1,$2::uuid,$3::uuid) AS result",args);
  if(!current||current.chatId!==chatId||current.botId!==botId||JSON.stringify(current.scope)!==JSON.stringify(scope)||JSON.stringify(current.envelope)!==JSON.stringify(envelope))result={status:"cancelled"};
  else result=await sendConnectedNotification({token,botId,chatId,text:data.kind==="daily_report"?formatNotification(current.data):text,fetchImpl});
  }
  }catch{result={status:"failed"};}
- const finished=await call("SELECT dumich_connect.notify_finish($1,$2::uuid,$3::uuid,$4,$5) AS result",[...args,result.status,result.retryAfter??60]);
+ const finished=await call("SELECT dumich_connect.notify_finish_verified($1,$2::uuid,$3::uuid,$4,$5,$6::bigint) AS result",[...args,result.status,result.retryAfter??60,result.messageId??null]);
  if(!finished)counts.uncertain++;else counts[result.status]++;
  }
  return counts;

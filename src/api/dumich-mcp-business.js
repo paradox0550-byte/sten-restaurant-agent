@@ -30,7 +30,7 @@ export const businessSpecs=[
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
  ["dumich_tasks","Доски, открытые поручения, сроки, просрочки, явные приоритеты и обезличенная загрузка по количеству задач выбранного объекта. Только доски с действующим членством; это срез, не оценка производительности или отчёт за прошлые сутки.",{objectId:id},["objectId"]],
- ["dumich_daily_report","Предварительный отчёт директору на текущую дату объекта: открытые задачи, просрочки, приёмка, приоритеты, обезличенная загрузка. Дневные события и Telegram не подтверждены этим источником. Не отправляет сообщения.",{objectId:id},["objectId"]],
+ ["dumich_daily_report","Предварительный отчёт директору на текущую дату объекта: открытые задачи, просрочки, приёмка, приоритеты, обезличенная загрузка. События с начала ведения журнала показываются отдельно. Telegram не читается. Не отправляет сообщения.",{objectId:id},["objectId"]],
  ["dumich_telegram_issues","Только классифицированные операционные сигналы разрешённых и действующих рабочих групп, связанные с доступными досками выбранного предприятия; период UTC до 31 дня. Не является чтением переписки или ответов.",period,periodKeys],
  ["dumich_documents","Метаданные доступных документов выбранного объекта. Без содержимого и персональных данных.",{objectId:id},["objectId"]],
  ["dumich_integrations","Сохранённое состояние, свежесть, покрытие истории и факты обмена выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
@@ -43,7 +43,8 @@ export function validateBusinessToolArgs(name,args){
  const spec=specByName.get(name);
  if(!spec||!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).some(k=>!spec[3].includes(k))||spec[3].some(k=>!Object.hasOwn(args,k)))throw fail("invalid_arguments","Укажите только предусмотренные параметры.");
  if(spec[3].includes("objectId")&&!validBusinessId(args.objectId))throw fail("invalid_arguments","Выберите объект из списка предприятий.");
- if(spec[3].includes("start")&&(!validBusinessDate(args.start)||!validBusinessDate(args.end)||args.end<args.start||(Date.parse(args.end)-Date.parse(args.start))/86400000>366))throw fail("invalid_arguments","Укажите корректный период не более 366 дней.");
+ if(spec[3].includes("start")&&(!validBusinessDate(args.start)||!validBusinessDate(args.end)||args.end<args.start||(Date.parse(args.end)-Date.parse(args.start))/86400000>365))throw fail("invalid_arguments","Укажите корректный период не более 366 дней.");
+ if(name==="dumich_remarked_analytics"&&(Date.parse(args.end)-Date.parse(args.start))/86400000>364)throw fail("invalid_arguments","Период до 365 дней включительно.");
  if(name==="dumich_telegram_issues"&&(Date.parse(args.end)-Date.parse(args.start))/86400000>30)throw fail("invalid_arguments","Период до 31 дня включительно (UTC).");
  return {...args,...(args.objectId?{objectId:args.objectId.toLowerCase()}:{})};
 }
@@ -266,7 +267,14 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     }
     const possiblyTruncated=boards.length===100||matched.length>selected.length||out.some(b=>b.possiblyTruncated);
     value={status:out.length?"available":"no_data",asOf,boards:out,possiblyTruncated,executionSummary:summarizeTaskExecution(executionRows,asOf,possiblyTruncated),limitations:"Только доски с членством пользователя и точной привязкой к выбранному объекту. Сводка только по возвращённым задачам; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."};
-    if(name==="dumich_daily_report")value=buildDirectorReport(value,object.timezone);
+    if(name==="dumich_daily_report"){
+     value=buildDirectorReport(value,object.timezone);
+     if(env.DUMICH_TASK_EVENTS_ENABLED==="true"&&out.length&&value.reportDate){
+      value.dailyFlow=await repo.dailyFlow({objectId:object.id,boardIds:out.map(b=>b.id),reportDate:value.reportDate,timezone:value.timezone,asOf});
+      value.limitations.pop();
+      value.limitations.push("События доступных досок с начала ведения журнала до момента отчёта. Повторные сдачи считаются отдельно. completed — переход в done, accepted — из них с явной приёмкой. Telegram не читался, отправки нет.");
+     }
+    }
    }
   }else if(name==="dumich_telegram_issues"){
    value=env.DUMICH_MCP_TELEGRAM_METADATA_ENABLED==="true"&&env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&env.DUMICH_TELEGRAM_ENABLED==="true"?await readTelegramIssues(pool,actor,args):unavailable();

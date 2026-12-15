@@ -908,7 +908,20 @@ async function boardAction(action,body={}){
  const post=(path,data)=>{if(epoch!==sessionEpoch)throw Error("Сессия изменена");return apiRequest(path,{method:"POST",body:JSON.stringify(data)});};
  if(action==="create")id=(await post(root,{title:body.title})).board.id;
  if(action==="audit-review")await post(root+"/"+encodeURIComponent(id)+"/tasks/"+encodeURIComponent(body.taskId)+"/audit-review",{revision:Number(body.revision),decision:body.decision,evidence:body.evidence,confirm:body.confirm==="on"});
- if(action==="task"&&body.confirmed==="on")await post(root+"/"+encodeURIComponent(id)+"/tasks",{title:body.title,assigneeId:body.assigneeId,plan:decisionPlan(body,nativeBoards.detail.objectId,{kind:"manual",id:body.requestId})});
+ if(action==="task"&&body.confirmed==="on"){
+  const reviewed=nativeBoards.detail;
+  const path=root+"/"+encodeURIComponent(id);
+  const plan=decisionPlan(body,reviewed.objectId,{kind:"manual",id:body.requestId});
+  const current=(await apiRequest(path)).board;
+  if(epoch!==sessionEpoch)return;
+  if(!current||current.id!==reviewed.id||current.title!==reviewed.title||current.objectId!==reviewed.objectId||
+    !["owner","editor"].includes(current.role)||!current.members?.some(m=>m.actorId===body.assigneeId))
+   throw Error("Доска или участники изменились. Подтвердите поручение заново.");
+  try{
+   const created=await post(path+"/tasks",{title:body.title,assigneeId:body.assigneeId,plan});
+   if(!created?.task?.id)throw Error();
+  }catch{throw Error("Создание не подтверждено. Проверьте доску и очередь перед повтором.");}
+ }
  if(action==="move")await apiRequest(root+"/"+encodeURIComponent(id)+"/tasks/"+encodeURIComponent(body.taskId)+"/move",{method:"POST",body:JSON.stringify({status:body.status,revision:Number(body.revision)})});
  const base=root+"/"+encodeURIComponent(id);
  if(action==="member"){
@@ -1182,6 +1195,17 @@ document.addEventListener("drop",e=>{const l=e.target.closest("[data-drop-status
 document.addEventListener("click",e=>{const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();
  const body=Object.fromEntries(new FormData(e.target));
+ if(e.target.dataset.nativeForm==="task"){
+  const board=nativeBoards.detail;
+  if(!board||nativeBoards.epoch!==sessionEpoch||body.confirmed!=="on"||!board.members.some(m=>m.actorId===body.assigneeId))return;
+  const route=body.telegramRoute?nativeBoards.telegram?.routes?.find(r=>deliveryKey(r)===body.telegramRoute):null;
+  if(body.telegramRoute&&!route){alert("Маршрут изменился. Обновите доску.");return;}
+  const priority={normal:"Обычный",high:"Высокий",critical:"Критический"}[body.priority];
+  if(!confirm(["Создать одно поручение?",boardObjectName(board)+" · "+board.title,body.title,
+    "Исполнитель — "+memberName(body.assigneeId,board),"Срок по Москве — "+body.due,
+    "Приоритет — "+priority,"Критерий — "+body.criterion,
+    route?"Поставить в очередь Telegram — "+route.label:"Без отправки в Telegram"].join("\n")))return;
+ }
  if(e.target.dataset.nativeForm==="member"){
   const person=staff.epoch===sessionEpoch&&staff.items.find(m=>m.actorId===body.actorId);
   if(!person||!confirm([nativeBoards.detail.title,personName(person),employeeRoles[body.role],"Пригласить на доску на 24 часа?"].join("\n")))return;
@@ -1244,8 +1268,10 @@ document.addEventListener("submit",e=>{
  void notifyAction(f.dataset.notifyConfig,"configure",{directorId:d.get("directorId"),reportTime:d.get("reportTime"),reminderMinutes:Number(d.get("reminderMinutes")),escalationMinutes:Number(d.get("escalationMinutes")),enabled:d.has("enabled"),revision:Number(f.dataset.revision)});
 });
 function telegramGroupForm(c,d){
- return `<details><summary>Привязать дополнительную группу</summary>
- <form data-bind-group="${escapeHtml(c.connection_id)}"><label>Ресторан<select name="objectId" required><option value="">Выберите ресторан</option>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ return `<details><summary>Подключить рабочую группу ресторана</summary>
+ <ol><li>Выберите ресторан и проверьте, что группа рабочая. Используйте только подтверждённую доску выбранного ресторана.</li><li>Согласуйте мониторинг с администратором и уведомите сотрудников. Не вводите токен бота.</li><li>После проверки настройте подразделение, доску и ответственного в разделе «Telegram — рабочий агент».</li><li>В настройках отдельно разрешите прямые ответы группы и получите личное согласие каждого исполнителя. Хранение до 30 дней, в пределах согласия.</li></ol>
+ <p>Подключение группы само по себе не разрешает сбор ответов и не отправляет поручений.</p>
+ <form data-bind-group="${escapeHtml(c.connection_id)}"><label>Ресторан<select name="objectId" required><option value="">Выберите ресторан</option>${d.objects.filter(o=>o.active!==false).map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join("")}</select></label>
  <label>Числовой номер рабочей группы<input name="chatId" pattern="-[0-9]{1,20}" required></label>
  <label>Номер бота · без токена<input name="botId" inputmode="numeric" pattern="[0-9]{5,20}" required></label>
  <label><input name="notice" type="checkbox" required> Администратор группы согласовал мониторинг, сотрудники уведомлены</label>
@@ -1256,21 +1282,49 @@ document.addEventListener("submit",e=>{
  const c=connectState.data?.connections.find(c=>c.connection_id===f.dataset.bindGroup);
  const {objectId,chatId,botId,notice}=Object.fromEntries(new FormData(f));
  const object=connectState.data?.objects.find(o=>o.id===objectId);
- if(!c||!object||notice!=="on"||!confirm("Включить мониторинг группы …"+chatId.slice(-4)+" для ресторана «"+object.name+"»?"))return;
+ if(LOCAL_FIXTURE||connectState.epoch!==sessionEpoch||!c||!object||object.active===false||notice!=="on"||!confirm("Включить мониторинг группы …"+chatId.slice(-4)+" для ресторана «"+object.name+"»?"))return;
  void connectAction("/"+c.connection_id+"/telegram/binding",{objectId,chatId,botId,enabled:true,confirm:true,notice:true,revision:Number(c.revision)});
+});
+function telegramRouteFields(data){
+ const boards=(data.boards||[]).filter(b=>b.destinations?.length);
+ if(!boards.length)return "<p>Нет доступной доски ресторана с проверенной группой. В разделе «Задачи» создайте доску для выбранного объекта и добавьте исполнителя.</p>";
+ return `<label>Ресторан, доска и группа<select name="destination" required><option value="">Выберите маршрут</option>${boards.flatMap(b=>b.destinations.map(d=>
+  `<option value="${escapeHtml(b.board_id+"|"+d.chatId)}">${escapeHtml(d.label+" · "+b.title)}</option>`)).join("")}</select></label>
+  <label>Исполнитель на этой доске<select name="managerId" required><option value="">Сначала выберите маршрут</option></select></label>`;
+}
+document.addEventListener("change",e=>{
+ const f=e.target.closest('[data-tg-form="route"]');
+ if(!f||e.target.name!=="destination"||staff.epoch!==sessionEpoch||tgState.epoch!==sessionEpoch)return;
+ const [board]=e.target.value.split("|");
+ const b=tgState.data?.boards?.find(b=>b.board_id===board);
+ const eligible=staff.items.filter(m=>b?.recipients?.includes(m.actorId));
+ f.elements.managerId.replaceChildren(new Option(eligible.length?"Выберите исполнителя":"Нет участников с правом выполнения",""),
+  ...eligible.map(m=>new Option(personName(m)+(m.telegram?" · Telegram подтверждён":" · Telegram не подтверждён"),m.actorId)));
 });
 function inboxConsent(i,data){
  const route=data.routes?.find(r=>r.chat_id===i.chat_id&&r.department===i.department);
  if(!route)return "<p>Маршрут не подтверждён. Настройте его до согласования.</p>";
- const employee=staff.items.find(e=>e.actorId===route.manager_id);
+ const employee=staff.epoch===sessionEpoch&&staff.items.find(e=>e.actorId===route.manager_id);
  const label=employee?personName(employee):"Исполнитель не подтверждён";
- return `<p>Группа …${escapeHtml(i.chat_id.slice(-4))} · ${escapeHtml(label)}</p>
+ const board=data.boards?.find(b=>b.board_id===route.board_id);
+ const destinations=board?.destinations.filter(d=>d.chatId===i.chat_id)||[];
+ const target=data.dispatch&&destinations.length===1&&board.recipients?.includes(route.manager_id)?destinations[0]:null;
+ return `<p>Группа …${escapeHtml(i.chat_id.slice(-4))} · ${escapeHtml(route.board_title)} · ${escapeHtml(label)}</p>
+ <input type="hidden" name="objectId" value="${escapeHtml(route.object_id||"")}">
+ <label>Срок по Москве<input type="date" name="dueDate" required></label>
+ <label>Критерий приёмки<input name="criterion" required maxlength="500"></label>
+ <label>Приоритет<select name="priority"><option value="normal">Обычный</option><option value="high">Высокий</option><option value="critical">Критический</option></select></label>
  <input type="hidden" name="boardId" value="${escapeHtml(route.board_id)}"><input type="hidden" name="managerId" value="${escapeHtml(route.manager_id)}">
- <label><input type="checkbox" name="send" ${employee?.telegram?"":"disabled"}> Отдельно подтверждаю отправку этому получателю в выбранную группу</label>`;
+ ${target?`<input type="hidden" name="connectionId" value="${escapeHtml(target.connectionId)}"><input type="hidden" name="revision" value="${target.revision}">`:""}
+ <label><input type="checkbox" name="send" ${target&&employee?.telegram?"":"disabled"}> Отдельно подтверждаю отправку этому получателю в выбранную группу</label>`;
 }
-function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route"><input name="chatId" placeholder="Номер группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="Номер доски" required><input name="managerId" placeholder="Номер руководителя" required><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
+function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route">${telegramRouteFields(s.data)}<select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]")){void loadStaff();void telegramAction();}});
-document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="approve"){b.send=d.has("send");if(!confirm(b.send?"Создать поручение и поставить его в очередь отправки?":"Создать поручение только в DUMICH?"))return;}if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
+document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="route"){
+ if(!b.destination||!b.managerId)return;
+ [b.boardId,b.chatId]=b.destination.split("|");delete b.destination;
+ if(!confirm([f.elements.destination.selectedOptions[0].textContent,f.elements.department.selectedOptions[0].textContent,f.elements.managerId.selectedOptions[0].textContent,"Сохранить маршрут без отправки?"].join("\n")))return;
+}if(f.dataset.tgForm==="approve"){b.send=d.has("send");if(b.send)b.revision=Number(b.revision);if(!b.objectId||!b.managerId||staff.epoch!==sessionEpoch||!staff.items.some(m=>m.actorId===b.managerId)){alert("Проверьте ресторан, доску и исполнителя.");return;}if(!confirm([b.title,f.querySelectorAll("p")[1]?.textContent,b.dueDate+" · Москва",b.criterion,f.elements.priority.selectedOptions[0].textContent,b.send?"Создать и поставить в очередь этой группы?":"Создать без отправки?"].join("\n")))return;b.confirm=true;}if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
 let connectState={epoch:-1,busy:false,data:null,error:""};
 const connectLabels={unverified:"Не проверено",verified:"Проверка пройдена",error:"Ошибка",disabled:"Отключено",AUTH_DENIED:"Нет доступа",RATE_LIMIT:"Лимит запросов",UPSTREAM_UNAVAILABLE:"Сервис недоступен",PERMISSION_UNVERIFIED:"Права не подтверждены",VAULT_UNAVAILABLE:"Хранилище недоступно",INVALID_RESPONSE:"Некорректный ответ"};
 let googleOAuthMessage="";
@@ -1506,7 +1560,7 @@ function enginePanel(){
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"))void loadEngineStatus();});
 function advancedIntegrations(){
- return `<section class="card"><details><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details data-persist-panel="telegram-notifications"><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section>`;
+ return `<section class="card"><details data-persist-panel="telegram-agent"><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details data-persist-panel="telegram-notifications"><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section>`;
 }
 function integrationsPage(){
  return `<main class="workspace connection-center">${pageTitle("Центр интеграций","ПОДКЛЮЧЕНИЯ")}${connectPanel()}</main>`;
@@ -1647,6 +1701,8 @@ function chatgptLinkPanel(s){
  (s.code?'<p>Одноразовый код действует 10 минут. Передайте его только своему авторизованному @Dumich. и не публикуйте. Затем сравните отпечаток.</p><code style="overflow-wrap:anywhere">'+escapeHtml(s.code)+'</code><button class="outline-button" type="button" data-mcp-link="hide">Скрыть код</button>':"")+
  ((l?.state==="claimed"||l?.state==="active")?'<p>Отпечаток: <code style="overflow-wrap:anywhere">'+escapeHtml(l.fingerprint)+'</code></p>':"")+
  ((!l||["unlinked","pending"].includes(l.state))?'<button type="button" data-mcp-link="issue" '+disabled+'>Получить код подключения</button>':"")+
+ (s.link.localConsent&&l?.state==="claimed"?'<fieldset><legend>Личное согласие для @Dumich. в ChatGPT</legend><label><input type="checkbox" data-link-business> Читать выбранные ниже разделы и объекты</label><label><input type="checkbox" data-link-telegram> Дополнительно читать вопросы Telegram и разрешённые ответы на карточки</label><p>До 30 дней. Отзыв связи отменяет оба разрешения. Для ответов нужны согласия группы и исполнителя.</p></fieldset>':"")+
+ (s.link.localConsent&&l?.state==="active"?'<p>Чтение бизнеса — '+(l.businessRead?"разрешено":"нет")+'. Telegram — '+(l.telegramRead?"разрешено":"нет")+'. Для изменения отзовите связь и подтвердите новую.</p>':"")+
  (l?.state==="claimed"?'<button type="button" data-mcp-link="confirm" '+disabled+'>Подтвердить совпадающий отпечаток</button>':"")+
  (l&&l.state!=="unlinked"?'<button class="outline-button" type="button" data-mcp-link="revoke" '+disabled+'>Отозвать связь</button>':"")+
  '<p>Связь действует до 30 дней и не выдаёт новых прав. Существующие разрешения на выбранные объекты применяются к связанному аккаунту; проверьте их перед подтверждением. Запись и рассылки запрещены.</p></div>';
@@ -1656,9 +1712,11 @@ async function changeMcpLink(op){
  if(LOCAL_FIXTURE||s.busy||!["owner","admin"].includes(currentRole))return;
  if(op==="hide"){s.code=null;render();return;}
  if(!["issue","confirm","revoke"].includes(op))return;
+ const consent=op==="confirm"&&s.link?.localConsent?{businessRead:document.querySelector("[data-link-business]")?.checked===true,telegramRead:document.querySelector("[data-link-telegram]")?.checked===true}:{};
+ if(consent.businessRead===false){alert("Для подключения подтвердите чтение выбранных разделов.");return;}
  if(!confirm(op==="issue"?"Создать одноразовый код для подключения личного ChatGPT?":op==="confirm"?"Отпечаток полностью совпадает с тем, что вернул ваш ChatGPT? Подтвердить связь и применить ранее выбранные разрешения?":"Отозвать связь с ChatGPT?"))return;
  s.busy=true;s.error="";s.code=null;render();
- try{const b={op,confirm:true,...(op==="confirm"?{fingerprint:s.link?.link?.fingerprint}:{})};const d=await apiRequest("/v1/chatgpt/access/link",{method:"POST",body:JSON.stringify(b)});if(s===chatgptAccessState&&e===sessionEpoch){s.link={configured:d.configured,link:d.link};s.code=d.code||null;}}
+ try{const b={op,confirm:true,...(op==="confirm"?{fingerprint:s.link?.link?.fingerprint,...consent}:{})};const d=await apiRequest("/v1/chatgpt/access/link",{method:"POST",body:JSON.stringify(b)});if(s===chatgptAccessState&&e===sessionEpoch){s.link={configured:d.configured,localConsent:d.localConsent,link:d.link};s.code=d.code||null;}}
  catch(err){if(s===chatgptAccessState&&e===sessionEpoch)s.error="Не удалось изменить привязку. Обновите разрешения и повторите.";}
  finally{if(s===chatgptAccessState&&e===sessionEpoch){s.busy=false;render();}}
 }
@@ -1713,8 +1771,9 @@ function replyConsentPanel(){
  const s=replyConsentState.epoch===sessionEpoch?replyConsentState:{data:null,error:"",busy:false};
  const disabled=s.busy?"disabled":"";
  return `<section class="card"><h2>Telegram · согласие на обработку ответов</h2><p>Только прямые текстовые ответы на рабочие карточки задач. Не история чата, не личные сообщения. Согласие группы и личное согласие сотрудника действуют не более 30 дней. Срок хранения — до 30 дней, но не дольше действующего согласия. Отзыв удаляет сохранённые ответы из рабочей таблицы. Не отправляйте пароли или личные сведения.</p><button data-reply-consent-load ${disabled}>Загрузить настройки</button><p role="status">${escapeHtml(s.error)}</p>
- ${s.data?.admin?(s.data.routes||[]).map(r=>`<form data-reply-group="${escapeHtml(r.connectionId)}" data-chat="${escapeHtml(r.chatId)}"><h3>${escapeHtml(r.objectName)} · группа …${escapeHtml(r.chatId.slice(-4))}</h3><p>${r.enabled?"Согласование действует до "+escapeHtml(r.expiresAt):"Не разрешено"}</p><label>Срок хранения (дней)<input type="number" name="retentionDays" min="1" max="30" value="${escapeHtml(r.retentionDays||1)}" required></label><label><input type="checkbox" name="notice" required> Сотрудники уведомлены о цели, ограничениях, хранении и праве отзыва; администратор группы согласовал этот режим</label><button ${disabled||r.enabled?"disabled":""}>Разрешить на 30 дней</button><button type="button" data-reply-disable ${disabled}>Отозвать и удалить ответы группы</button></form>`).join(""):""}
- ${(s.data?.revocableGroups||[]).map(r=>`<form data-reply-group="${escapeHtml(r.connectionId)}" data-chat="${escapeHtml(r.chatId)}"><p>${escapeHtml(r.objectName||"Недоступный объект")} · группа …${escapeHtml(r.chatId.slice(-4))} · отключена</p><button type="button" data-reply-disable ${disabled}>Отозвать и удалить ответы отключённой группы</button></form>`).join("")}${(s.data?.revocableOptins||[]).filter(g=>!(s.data?.groups||[]).some(a=>a.groupId===g.groupId)).map(g=>`<section class="card"><p>${escapeHtml(g.objectName||"Недоступный объект")} · ${escapeHtml(g.chatLabel)} · связь неактивна</p><button data-reply-stop="${escapeHtml(g.groupId)}" ${disabled}>Отозвать и удалить мои ответы</button></section>`).join("")}${(s.data?.groups||[]).map(g=>`<section class="card"><h3>${escapeHtml(g.objectName)} · ${escapeHtml(g.chatLabel)}</h3><p>${g.optedIn?"Мои ответы разрешены":"Личного согласия нет"}</p><button data-reply-opt-in="${escapeHtml(g.groupId)}" ${disabled||g.optedIn?"disabled":""}>Согласен на обработку моих ответов</button><button data-reply-stop="${escapeHtml(g.groupId)}" ${disabled}>Отозвать моё согласие</button></section>`).join("")}</section>`;
+ ${s.data?.collectionPaused?"<p>Сбор ответов приостановлен. Можно отозвать ранее выданные согласия.</p>":""}
+ ${s.data?.admin?(s.data.routes||[]).map(r=>`<form data-reply-group="${escapeHtml(r.connectionId)}" data-chat="${escapeHtml(r.chatId)}"><h3>${escapeHtml(r.objectName)} · группа …${escapeHtml(r.chatId.slice(-4))}</h3><p>${r.enabled?"Согласование действует до "+escapeHtml(r.expiresAt):"Не разрешено"}</p><label>Срок хранения (дней)<input type="number" name="retentionDays" min="1" max="30" value="${escapeHtml(r.retentionDays||1)}" required></label><label><input type="checkbox" name="notice" required> Сотрудники уведомлены о цели, ограничениях, хранении и праве отзыва; администратор группы согласовал этот режим</label><button ${disabled||r.enabled||s.data.collectionPaused?"disabled":""}>Разрешить на 30 дней</button><button type="button" data-reply-disable ${disabled}>Отозвать и удалить ответы группы</button></form>`).join(""):""}
+ ${(s.data?.revocableGroups||[]).map(r=>`<form data-reply-group="${escapeHtml(r.connectionId)}" data-chat="${escapeHtml(r.chatId)}"><p>${escapeHtml(r.objectName||"Недоступный объект")} · группа …${escapeHtml(r.chatId.slice(-4))} · отключена</p><button type="button" data-reply-disable ${disabled}>Отозвать и удалить ответы отключённой группы</button></form>`).join("")}${(s.data?.revocableOptins||[]).filter(g=>!(s.data?.groups||[]).some(a=>a.groupId===g.groupId)).map(g=>`<section class="card"><p>${escapeHtml(g.objectName||"Недоступный объект")} · ${escapeHtml(g.chatLabel)} · связь неактивна</p><button data-reply-stop="${escapeHtml(g.groupId)}" ${disabled}>Отозвать и удалить мои ответы</button></section>`).join("")}${(s.data?.groups||[]).map(g=>`<section class="card"><h3>${escapeHtml(g.objectName)} · ${escapeHtml(g.chatLabel)}</h3><p>${g.optedIn?"Мои ответы разрешены":"Личного согласия нет"}</p><button data-reply-opt-in="${escapeHtml(g.groupId)}" ${disabled||g.optedIn||s.data.collectionPaused?"disabled":""}>Согласен на обработку моих ответов</button><button data-reply-stop="${escapeHtml(g.groupId)}" ${disabled}>Отозвать моё согласие</button></section>`).join("")}</section>`;
 }
 document.addEventListener("submit",e=>{
  const f=e.target;if(!f.matches("[data-reply-group]"))return;e.preventDefault();

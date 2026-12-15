@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sten-ai",
-  "version": "1.1.0-rc.1",
-  "description": "DUMICH AI — AI Management Partner. ALEX is the digital management colleague. HoReCa is the first specialist domain, supported by 28 specialized skills, evidence-led document and financial analysis, verified calculations and management workflows.",
+  "version": "2.0.0-rc.1",
+  "description": "Dumich. — помощник операционного директора. 28 навыков DUMICH AI для анализа документов, расчётов и контроля поручений. Доступ к данным Dumich COO зависит от авторизации и разрешений.",
   "author": {
     "name": "Dumrauf Aleksander",
     "email": "paradox0550@gmail.com"
@@ -31,9 +31,9 @@
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "DUMICH AI",
-        "shortDescription": "AI Management Partner для бизнеса",
-        "longDescription": "DUMICH AI — AI Management Partner. Цифровой коллега ALEX помогает владельцам, управляющим и директорам анализировать бизнес, проверять документы и таблицы, выполнять расчёты, выявлять риски, готовить управленческие решения и контролировать исполнение. Первая специализация — HoReCa; архитектура продукта не ограничена ресторанным бизнесом. Система разделяет факты, расчёты, интерпретации и гипотезы, показывает источники и ограничения, не выдумывает цифры и не заявляет о неподтверждённых подключениях. Включает 28 специализированных навыков. Задачи ведутся на собственных досках DUMICH AI.",
+        "displayName": "Dumich.",
+        "shortDescription": "Помощник операционного директора",
+        "longDescription": "Помогает проверять отчёты, сопоставлять показатели и готовить решения по 28 направлениям. Показывает источники, расчёты и ограничения. Использует общую с ALEX базу знаний. Чтение данных Dumich COO требует привязки и отдельных разрешений. Уточните доступные инструменты перед работой. Плагин не отправляет сообщения и не принимает задачи.",
         "developerName": "Dumrauf Aleksander",
         "category": "Business & Operations",
         "capabilities": [],

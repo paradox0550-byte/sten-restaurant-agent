@@ -1,6 +1,6 @@
-# DUMICH AI — ChatGPT plugin source
+# Dumich. 2.0 — ChatGPT plugin source for Dumich COO 1.1
 
-This directory is the repository-controlled source package for the DUMICH AI ChatGPT plugin. The installed plugin is a deployment artifact; edit these files in GitHub and rebuild rather than editing Plugin Creator directly. The product is DUMICH AI; ALEX is the digital management colleague. The internal plugin identifier `sten-ai` is retained for compatibility.
+This directory is the repository-controlled source package for the DUMICH AI ChatGPT plugin. The installed plugin is a deployment artifact; edit these files in GitHub and rebuild rather than editing Plugin Creator directly. DUMICH AI is the brand, Dumich COO is the workspace, Dumich. is the personal plugin and ALEX is the digital management colleague. The internal plugin identifier `sten-ai` is retained for compatibility.
 
 ## 28 core skills and optional integrations
 

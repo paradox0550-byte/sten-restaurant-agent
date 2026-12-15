@@ -1,4 +1,4 @@
-import {timingSafeEqual,randomUUID} from "node:crypto";
+import {timingSafeEqual,randomUUID,createHash} from "node:crypto";
 import {normalizeTelegramUpdate} from "../integrations/telegram/operations-agent.js";
 async function tx(pool,actor,work){const c=await pool.connect();let discard;try{await c.query("BEGIN");if(actor)await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);const result=await work(c);await c.query("COMMIT");return result;}catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}}
 export async function telegramWebhook({request,pool,env,json,readJson}){
@@ -13,7 +13,22 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  try{return await tx(pool,actor,async c=>{
  const active=await c.query("SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=$1 AND auth_user_id=$2 AND status='active' AND role IN ('owner','admin')",[actor.tenantId,actor.id]);if(active.rowCount!==1)return json({error:"forbidden"},403);
- if(request.method==="GET"&&path==="/v1/telegram")return json({chats:(await c.query("SELECT chat_id,enabled,notice_confirmed FROM dumich_telegram.chats WHERE tenant_id=$1",[actor.tenantId])).rows,routes:(await c.query("SELECT chat_id,department,board_id,manager_id FROM dumich_telegram.routes WHERE tenant_id=$1",[actor.tenantId])).rows,inbox:(await c.query("SELECT chat_id,message_id,department,priority FROM dumich_telegram.inbox WHERE tenant_id=$1 AND review_status='pending' ORDER BY received_at DESC LIMIT 100",[actor.tenantId])).rows});
+ if(request.method==="GET"&&path==="/v1/telegram"){
+  const tenant=[actor.tenantId];
+  const chats=(await c.query("SELECT chat_id,enabled,notice_confirmed FROM dumich_telegram.chats WHERE tenant_id=$1",tenant)).rows;
+  const routes=(await c.query(`SELECT r.chat_id,r.department,r.board_id,r.manager_id,b.title AS board_title,b.object_id
+   FROM dumich_telegram.routes r JOIN dumich_tasks.boards b USING(tenant_id,board_id) WHERE r.tenant_id=$1`,tenant)).rows;
+  const inbox=(await c.query("SELECT chat_id,message_id,department,priority FROM dumich_telegram.inbox WHERE tenant_id=$1 AND review_status='pending' ORDER BY received_at DESC LIMIT 100",tenant)).rows;
+  // Only owned, object-bound boards. Never infer a restaurant for a shared board.
+  const boards=connected?(await c.query(`SELECT b.board_id,b.title,b.object_id,
+   (SELECT jsonb_agg(p->>'actorId') FROM jsonb_array_elements(dumich_tasks.people(b.board_id)) p
+    WHERE p->>'boardRole' IN ('editor','owner')) AS recipients,
+   dumich_connect.board_delivery_status(b.board_id)->'routes' AS destinations
+   FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id)
+   WHERE b.tenant_id=$1 AND m.actor_id=$2 AND m.role='owner' AND b.object_id IS NOT NULL
+   ORDER BY b.board_id LIMIT 100`,[actor.tenantId,actor.id])).rows:[];
+  return json({chats,routes,inbox,boards,dispatch});
+ }
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  const b=await readJson(request,16384);if(!b||typeof b.chatId!=="string"||!/^-[0-9]{1,20}$/.test(b.chatId))return json({error:"invalid_chat"},400);
  if(path==="/v1/telegram/chat"&&typeof b.enabled==="boolean"&&typeof b.notice==="boolean"){
@@ -22,17 +37,35 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  }
  else if(path==="/v1/telegram/route"&&["safety","engineering","kitchen","service","warehouse","people","bar"].includes(b.department)&&typeof b.boardId==="string"&&typeof b.managerId==="string"){
  if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,$2::uuid,NULL,false)",[b.chatId,b.boardId]);
+ const member=await c.query("SELECT 1 FROM jsonb_array_elements(dumich_tasks.people($1::uuid)) p WHERE p->>'actorId'=$2 AND p->>'boardRole' IN ('editor','owner')",[b.boardId,b.managerId]);
+ if(member.rowCount!==1)return json({error:"unconfirmed_member"},403);
  await c.query("SELECT dumich_telegram.configure_route($1,$2,$3::uuid,$4)",[b.chatId,b.department,b.boardId,b.managerId]);
  }
  else if(path==="/v1/telegram/approve"&&typeof b.messageId==="string"&&typeof b.title==="string"&&b.title.trim()&&b.title.length<=200){
- if(b.send===true){
-  if(!connected||!dispatch||!b.managerId||!b.boardId)return json({error:"delivery_unavailable"},403);
-  const taskId=randomUUID();
-  await c.query("SELECT dumich_connect.approve_and_enqueue($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,taskId,b.title.trim()]);
-  const target=await c.query("SELECT 1 FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 AND task_id=$3 AND assignee_id=$4",[actor.tenantId,b.boardId,taskId,b.managerId]);
-  if(target.rowCount!==1)throw Object.assign(Error("route_changed"),{code:"42501"});
+ const uuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+ if(b.confirm!==true||typeof b.send!=="boolean"||!uuid(b.boardId)||!uuid(b.objectId)||typeof b.managerId!=="string"||!b.managerId||
+    typeof b.criterion!=="string"||!b.criterion.trim()||b.criterion.length>500||
+    !["normal","high","critical"].includes(b.priority)||typeof b.dueDate!=="string"||!/^20\d{2}-\d{2}-\d{2}$/.test(b.dueDate)||
+    !Number.isFinite(Date.parse(b.dueDate))||new Date(b.dueDate).toISOString().slice(0,10)!==b.dueDate)return json({error:"invalid_decision"},400);
+ if(b.send&&(!connected||!dispatch))return json({error:"delivery_unavailable"},403);
+ if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,NULL,$2,true)",[b.chatId,b.messageId]);
+ const taskId=randomUUID(),digest=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+ // Bind the existing inbox approval and task_links to the same decision trigger as manual tasks.
+ const key="decision."+digest([actor.tenantId,"telegram",b.chatId,b.messageId]);
+ const plan={task:taskId,board:b.boardId,key,source:"manual",priority:b.priority,criterion:b.criterion.trim(),dueDate:b.dueDate,
+  digest:digest([actor.id,b.objectId,b.boardId,b.managerId,b.title.trim(),b.priority,b.criterion.trim(),b.dueDate,b.send])};
+ await c.query("SELECT set_config('app.task_plan',$1,true)",[JSON.stringify(plan)]);
+ await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,taskId,b.title.trim()]);
+ const target=await c.query(`SELECT 1 FROM dumich_tasks.tasks t JOIN dumich_tasks.boards d USING(tenant_id,board_id)
+  WHERE t.tenant_id=$1 AND t.board_id=$2 AND t.task_id=$3 AND t.assignee_id=$4 AND d.object_id=$5 AND t.source_key=$6`,
+  [actor.tenantId,b.boardId,taskId,b.managerId,b.objectId,key]);
+ if(target.rowCount!==1)throw Object.assign(Error("route_changed"),{code:"42501"});
+ if(b.send){
+  const routes=(await c.query("SELECT dumich_connect.board_delivery_status($1) AS result",[b.boardId])).rows[0].result.routes.filter(r=>r.chatId===b.chatId);
+  if(routes.length!==1||routes[0].connectionId!==b.connectionId||routes[0].revision!==b.revision)throw Object.assign(Error("ambiguous_route"),{code:"42501"});
+  await c.query("SELECT dumich_connect.enqueue_board_delivery($1,$2,$3,$4,$5)",[b.boardId,taskId,routes[0].connectionId,b.chatId,routes[0].revision]);
  }
- else {if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,NULL,$2,true)",[b.chatId,b.messageId]);await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);}
+ return json({ok:true,taskId,queued:b.send});
  }
  else return json({error:"invalid_operation"},400);
  return json({ok:true});

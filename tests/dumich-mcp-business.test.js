@@ -21,6 +21,10 @@ const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],
   const rows=[{id:"board-a",title:"Fixture board",objectId:a,role:"owner"},{id:"board-b",title:"Private other board",objectId:b,role:"owner"}];
   return {rowCount:values.length===3?1:rows.length,rows:values.length===3?rows.filter(x=>x.id===values[1]):rows};
  }
+ if(sql.includes("FROM dumich_tasks.lifecycle_events")){
+  assert.deepEqual(values,["tenant-a",a,["board-a"],"2026-12-15","Europe/Moscow","2026-12-14T22:00:00.000Z"]);
+  return {rows:[{event:"created",n:3},{event:"submitted",n:2},{event:"returned",n:1}]};
+ }
  if(sql.includes("FROM dumich_tasks.tasks"))return {rows:taskRows};
  if(sql.includes("FROM dumich_tasks.members"))return {rows:[]};
  if(sql.includes("dumich_connect.manage")){assert.equal(values[0],"list");return {rows:[{result:{objects:[{id:a},{id:b}],connections,events:[]}}]};}
@@ -46,7 +50,7 @@ test("explicit scoped OAuth required; no additional tools for legacy service, ma
   assert.equal(f.calls.length,0);
  }
  const f=fixture(),list=await invoke(f,"tools/list");
- assert.equal(list.result.tools.length,6+businessSpecs.length);
+ assert.equal(list.result.tools.length,6+businessSpecs.length-1);
  assert.ok(list.result.tools.every(t=>t.annotations.readOnlyHint));
  assert.ok(list.result.tools.find(t=>t.name==="dumich_finance").securitySchemes[0].scopes.includes(BUSINESS_READ_SCOPE));
 });
@@ -190,6 +194,8 @@ test("director current-day report uses same task ACL and local date, never fabri
  assert.equal((await call(revoked,"dumich_daily_report",{objectId:a},over)).result.isError,true);
  const auditFail=fixture({sections:["tasks"],auditFail:true});
  assert.equal((await call(auditFail,"dumich_daily_report",{objectId:a},over)).result.isError,true);
+ const recorded=unwrap(await call(f,"dumich_daily_report",{objectId:a},{...over,env:{...over.env,DUMICH_TASK_EVENTS_ENABLED:"true"}}));
+ assert.deepEqual(recorded.dailyFlow,{created:3,submitted:2,returned:1,accepted:0,completed:0,status:"observed_events",completeDayConfirmed:false});
  const disabled=unwrap(await call(f,"dumich_daily_report",{objectId:a},{env,clock:over.clock}));
  assert.equal(disabled.status,"unavailable");assert.equal(disabled.executionSummary,null);
 });
@@ -216,7 +222,7 @@ test("task result evidence separates submitted, accepted, returned, status-only 
 test("Telegram issue metadata requires both object sections, enabled feature and audit; no raw chat information",async()=>{
  const board="60000000-0000-4000-8000-000000000001",task="90000000-0000-4000-8000-000000000001";
  const data={activeGroups:1,truncated:false,items:[{receivedAt:"2026-12-14T10:00:00Z",department:"kitchen",priority:"urgent",reviewStatus:"accepted",boardId:board,taskId:task,taskStatus:"review",messageText:"PRIVATE_TEXT",chatId:"PRIVATE_CHAT"}]};
- const over={env:{...env,DUMICH_MCP_TELEGRAM_METADATA_ENABLED:"true",DUMICH_CONNECT_ENABLED:"true",DUMICH_CONNECT_TELEGRAM_ENABLED:"true",DUMICH_TELEGRAM_ENABLED:"true"}};
+ const over={telegramAuthorized:true,env:{...env,DUMICH_MCP_TELEGRAM_METADATA_ENABLED:"true",DUMICH_CONNECT_ENABLED:"true",DUMICH_CONNECT_TELEGRAM_ENABLED:"true",DUMICH_TELEGRAM_ENABLED:"true"}};
  const f=fixture({sections:["tasks","communications"],telegram:data});
  const r=unwrap(await call(f,"dumich_telegram_issues",args,over));
  assert.equal(r.status,"available");assert.equal(r.summary.linkedTasks,1);assert.equal(r.items[0].taskId,task);
@@ -227,7 +233,8 @@ test("Telegram issue metadata requires both object sections, enabled feature and
   assert.ok(!denied.calls.some(c=>c.sql.includes("mcp_issue_snapshot")));
  }
  const off=fixture({sections:["tasks","communications"],telegram:data});
- assert.equal(unwrap(await call(off,"dumich_telegram_issues",args)).status,"unavailable");
+ assert.ok((await call(off,"dumich_telegram_issues",args)).error);
+ assert.equal(unwrap(await call(off,"dumich_telegram_issues",args,{telegramAuthorized:true})).status,"unavailable");
  assert.ok(!off.calls.some(c=>c.sql.includes("mcp_issue_snapshot")));
  for(const bad of [{...args,objectId:b},{...args,end:"2027-01-15"}])assert.equal((await call(f,"dumich_telegram_issues",bad,over)).result.isError,true);
  const revoked=fixture({sections:["tasks","communications"],telegram:data,revoked:true});

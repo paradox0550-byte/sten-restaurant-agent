@@ -38,3 +38,10 @@ test("local file uses distinct days, a bounded observation period and one provid
  assert.throws(()=>analyzeGuests({...input,sources:[{...source,provider:"premium_bonus"}]}));
  source.visits.push({...v,netRevenue:0});assert.throws(()=>analyzeGuests(input),/Конфликт/);
 });
+test("history gaps are exact closed intervals including leap days, unknown coverage is not a gap",()=>{
+ const input={records:[],start:"2024-02-27",end:"2024-03-03",covered:["2024-02-28","2024-03-02","2024-02-28"]};
+ assert.deepEqual(historicalAnalytics(input).coverage.gaps,[
+  {start:"2024-02-27",end:"2024-02-27"},{start:"2024-02-29",end:"2024-03-01"},{start:"2024-03-03",end:"2024-03-03"}]);
+ assert.equal(historicalAnalytics({...input,verifiedCoverage:false}).coverage.gaps,null);
+ assert.deepEqual(stat([]).coverage.gaps,[]);
+});

@@ -19,6 +19,23 @@ export function createPostgresTaskBoardRepository({pool,actor}){
  const writable=()=>{if(!["owner","admin","manager"].includes(role))throw Error("Недостаточно прав");};
  const titleOf=v=>{if(typeof v!=="string"||!v.trim()||v.trim().length>200)throw Error("Некорректное название");return v.trim();};
  return Object.freeze({
+  dailyFlow:({objectId,boardIds,reportDate,timezone,asOf})=>transaction(async c=>{
+   // Date boundaries are local midnights, not 24-hour offsets. RLS also
+   // requires current board membership and the same object as at the event.
+   const {rows}=await c.query(`SELECT event,count(*)::int AS n
+    FROM dumich_tasks.lifecycle_events
+    WHERE tenant_id=$1 AND object_id=$2::uuid AND board_id=ANY($3::uuid[])
+    AND occurred_at>=($4::date::timestamp AT TIME ZONE $5)
+    AND occurred_at<(($4::date+1)::timestamp AT TIME ZONE $5)
+    AND occurred_at<=$6::timestamptz GROUP BY event`,[tenantId,objectId,boardIds,reportDate,timezone,asOf]);
+   const counts={created:0,submitted:0,returned:0,completed:0,accepted:0};
+   for(const {event,n} of rows){
+    if(!Object.hasOwn(counts,event)||!Number.isSafeInteger(n)||n<0)throw Error("Invalid task history");
+    counts[event]=n;
+   }
+   if(counts.accepted>counts.completed)throw Error("Invalid acceptance count");
+   return {...counts,status:"observed_events",completeDayConfirmed:false};
+  }),
   createBoard:({title})=>{writable();title=titleOf(title);return transaction(async c=>{
    const boardId=randomUUID();
    await c.query("SELECT dumich_tasks.create_board($1::uuid,$2)",[boardId,title]);return {id:boardId,title};

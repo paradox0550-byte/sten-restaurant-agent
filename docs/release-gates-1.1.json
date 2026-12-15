@@ -7,25 +7,25 @@
     {
       "id": "R00",
       "status": "technical-pass",
-      "remaining": "Published Dev rename; live owner and installed plugin branding review pending.",
+      "remaining": "Installed skill sources checked. Owner review of COO branding and plugin 2.0 RC update pending.",
       "evidence": []
     },
     {
       "id": "R01",
       "status": "blocked",
-      "remaining": "External issuer configuration, interactive account linking, real ChatGPT reads and revocation pending.",
+      "remaining": "Signed synthetic Neon profile, local consent, nonce and audit tested. Real token type, client binding, revocation and installed-client reads still unverified. No root switch.",
       "evidence": []
     },
     {
       "id": "R02",
       "status": "blocked",
-      "remaining": "R01 prerequisite; separate write scope and approved exact operations not implemented.",
+      "remaining": "Native preview, dispatch and lifecycle events tested. R01, separate scoped MCP write and confirmed batch operations pending.",
       "evidence": []
     },
     {
       "id": "R03",
       "status": "blocked",
-      "remaining": "Profile and notification UI ready; consented live recipient, route and delivery callback pending.",
+      "remaining": "Synthetic card, direct reply, acceptance, rotation, expiry and revocation tested. Live group and individual consent, board, delivery, recovery and owner acceptance pending.",
       "evidence": []
     },
     {
@@ -37,7 +37,7 @@
     {
       "id": "R05",
       "status": "blocked",
-      "remaining": "Marketing journal and ReMarked read path ready; complete history, supplier reconciliation and write contract pending.",
+      "remaining": "Partial ReMarked history and internal comparison only. Complete available coverage, independent reconciliation, bookings/UTM and supplier contracts pending.",
       "evidence": []
     },
     {
@@ -67,30 +67,41 @@
     {
       "id": "R10",
       "status": "blocked",
-      "remaining": "Canonical 161 records and technical retrieval; expert review and real ALEX/plugin acceptance pending.",
+      "remaining": "161 canonical records and 28 skill sources checked. Expert review and real ALEX/plugin acceptance pending.",
       "evidence": []
     },
     {
       "id": "R11",
       "status": "blocked",
-      "remaining": "Browser fixture acceptance; real owner, tenant provisioning, commercial rules and pilot acceptance pending.",
+      "remaining": "Browser and mobile group setup fixtures tested. Real owner, isolated tenant provisioning and pilot acceptance pending.",
       "evidence": []
     },
     {
       "id": "R12",
       "status": "blocked",
-      "remaining": "Candidate CI and audits; production restore drill, approved scope, final artifact and explicit owner approval pending.",
+      "remaining": "Dedicated role prepared without login. Encrypted synthetic two-tenant restore tested. Protected live backup, recovery drill, reviewed Dev deployment and owner sign-off pending.",
       "evidence": []
     }
   ],
   "ownerApprovalReference": null,
   "technicalCheckpoint": {
-    "sourceRevision": "5c51c9d3cb8e6b9e9670748a1b4057c5c23bfc72",
-    "publishedDevRevision": "fbb968eb71b14df82daeb4d5db24070963ac5db2",
-    "ciRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49498409745",
-    "publishedRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49498137798",
-    "browserRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49498137809",
-    "checkpoint": "https://github.com/paradox0550-byte/sten-restaurant-agent/issues/126#issuecomment-7728714510",
-    "note": "Technical evidence only; never counts as live acceptance."
+    "sourceRevision": "f6d84793b9b8dd530d19eadc2aed43c0186ab09c",
+    "publishedDevRevision": "952db048c6ff85a94cbfd7469722ace3002a77e3",
+    "ciRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49637654966",
+    "publishedRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49571635099",
+    "browserRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49570927693",
+    "checkpoint": "https://github.com/paradox0550-byte/sten-restaurant-agent/issues/126#issuecomment-7750155112",
+    "note": "Verified starting SHA and its CI. Published Dev and its browser run refer to the prior deployment. Candidate SHA and run links are tracked separately in issue 126. No live acceptance implied.",
+    "devApi": 83,
+    "devWorker": 16,
+    "legacyRootApi": 16,
+    "replyRetentionHoursMax": 720,
+    "replyCollectionEnabled": false,
+    "stagedMigrations": [
+      "047",
+      "048",
+      "049"
+    ],
+    "appliedAclCorrection": "050"
   }
 }

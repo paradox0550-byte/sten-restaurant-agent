@@ -3,7 +3,7 @@ import { attachDatabasePool } from "@neon/functions";
 import { createDumraufApiHandler } from "../src/api/handler.js";
 import knowledgeCore from "../dist/knowledge-core.mjs";
 import { createMcpOAuthResource } from "../src/api/mcp-oauth-resource.js";
-import {handleGatewayBackend} from "../src/api/mcp-compatibility-gateway.js";
+import {handleGatewayBackend,handleGatewayFront} from "../src/api/mcp-compatibility-gateway.js";
 
 // Dedicated application connection only. Never fall back to the injected owner URL.
 const databaseUrl = process.env.DUMRAUF_DATABASE_URL;
@@ -23,6 +23,11 @@ const apiHandler = createDumraufApiHandler({ pool, knowledgeCore });
 
 const oauth = createMcpOAuthResource();
 async function handler(request) {
+  // Only serve the installed root client with its current Neon issuer.
+  if(process.env.DUMICH_MCP_GATEWAY_PROFILE==="neon"){
+    const front=await handleGatewayFront({request,env:process.env});
+    if(front)return front;
+  }
   const internal = await handleGatewayBackend({request,pool,env:process.env});
   if (internal) return internal;
   const discovery = oauth?.discovery(request);

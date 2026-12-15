@@ -41,7 +41,13 @@ BEGIN
  PERFORM set_config('app.actor_id','result-manager',true);
  PERFORM dumich_tasks.submit_result(b,k,3,'final',NULL,NULL,NULL);
  PERFORM set_config('app.actor_id','result-owner',true);
+ IF EXISTS(SELECT FROM dumich_tasks.lifecycle_events WHERE task_id=k AND event IN ('accepted','completed')) THEN RAISE EXCEPTION 'report is not acceptance'; END IF;
  PERFORM dumich_tasks.accept_audit_task(b,k,4,'accept','reviewed');
+ IF (SELECT array_agg(event ORDER BY revision,event) FROM dumich_tasks.lifecycle_events WHERE task_id=k)
+  IS DISTINCT FROM ARRAY['created','submitted','returned','submitted','accepted','completed'] THEN RAISE EXCEPTION 'event mismatch'; END IF;
+ PERFORM set_config('app.actor_id','result-foreign',true);
+ IF EXISTS(SELECT FROM dumich_tasks.lifecycle_events WHERE task_id=k) THEN RAISE EXCEPTION 'foreign history'; END IF;
+ PERFORM set_config('app.actor_id','result-owner',true);
  BEGIN PERFORM dumich_tasks.measure(b,k,5,'{"kind":"result","source":"Doc","period":"2024-01","actual":5}'); RAISE EXCEPTION 'overlapping window'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF dumich_tasks.measure(b,k,5,'{"kind":"result","source":"Doc","period":"2024-02","actual":9}')->>'improved' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'acceptance is not improvement'; END IF;
  BEGIN PERFORM dumich_tasks.measure(b,k,5,'{"kind":"result","source":"Doc","period":"2024-02","actual":5}'); RAISE EXCEPTION 'replay'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;

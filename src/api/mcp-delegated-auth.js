@@ -60,3 +60,58 @@ export async function verifyDelegatedToken(token,config,{fetchImpl=globalThis.fe
  return Object.freeze({identity:digest(JSON.stringify([config.issuer,config.client,claims.sub])),expiresAt:claims.exp*1000,telegramRead:scope.includes("dumich.telegram.read")});
  }catch(e){if(e.code==="insufficient_scope")throw e;throw fail();}
 }
+
+// Managed Neon has fixed OIDC scopes. This profile proves identity only.
+// Require explicit access-token typing until an observed provider profile is reviewed.
+export const neonRoot = Object.freeze({
+ issuer:"https://ep-calm-bonus-bgaq7yss.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth",
+ resource:"https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp",
+ client:"https://chatgpt.com/oauth/client.json",
+ get jwks(){return this.issuer+"/.well-known/jwks.json";}
+});
+async function signedNeon(token,{fetchImpl=globalThis.fetch,now=Date.now()}={}){
+  if(typeof token!=="string"||token.length>16384)throw fail();
+  const parts=token.split(".");
+  if(parts.length!==3||parts.some(s=>!s||Buffer.from(s,"base64url").toString("base64url")!==s))throw fail();
+  const [header,payload,signature]=parts,h=part(header),c=part(payload),t=Math.floor(now/1000);
+  if(h.alg!=="EdDSA"||typeof h.kid!=="string"||!h.kid||h.kid.length>128||h.crit!==undefined||h.jku!==undefined||h.x5u!==undefined)throw fail();
+  const matches=(await keys(neonRoot,fetchImpl,now,h.kid)).filter(k=>k.kid===h.kid);
+  const k=matches[0];
+  if(matches.length!==1||k.kty!=="OKP"||k.crv!=="Ed25519"||k.alg!=="EdDSA"||k.d||
+   (k.use&&k.use!=="sig")||(k.key_ops&&(!Array.isArray(k.key_ops)||!k.key_ops.includes("verify"))))throw fail();
+  if(!verify(null,Buffer.from(header+"."+payload),createPublicKey({key:k,format:"jwk"}),Buffer.from(signature,"base64url")))throw fail();
+  return {h,c,t};
+}
+
+// Diagnostic only. No raw fields, identifiers, email, fingerprints or token-derived strings.
+// Signature and resource are pinned even for the compatibility probe.
+export async function probeNeonRoot(token,options){
+ try{
+  const {h,c,t}=await signedNeon(token,options);
+  const aud=[c.aud].flat();
+  if(c.iss!==neonRoot.issuer||aud.length!==1||aud[0]!==neonRoot.resource||
+   !Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.exp<=t||c.iat>t+30||c.iat>=c.exp)return null;
+  const scopes=new Set(typeof c.scope==="string"?c.scope.split(" "):[]);
+  return {verified:true,alg:"EdDSA",type:h.typ==="at+jwt"?"at+jwt":h.typ==="JWT"?"JWT":"other",
+   clientIdMatch:c.client_id===neonRoot.client,azpMatch:c.azp===neonRoot.client,
+   subjectPresent:typeof c.sub==="string"&&!!c.sub.trim(),ttlSeconds:c.exp-c.iat,
+   scopes:["openid","profile","email","offline_access"].filter(s=>scopes.has(s))};
+ }catch{return null;}
+}
+
+export async function verifyNeonRoot(token,config,options){
+ try{
+  if(!config||["issuer","resource","client","jwks"].some(k=>config[k]!==neonRoot[k]))throw fail();
+  const {h,c,t}=await signedNeon(token,options);
+  if(h.typ!=="at+jwt"||Object.keys(h).some(k=>!["kid","typ","alg"].includes(k)))throw fail();
+  const aud=[c.aud].flat(),scopes=typeof c.scope==="string"?c.scope.split(" "):[];
+  if(c.iss!==config.issuer||aud.length!==1||aud[0]!==config.resource||
+   c.client_id!==config.client||(c.azp!==undefined&&c.azp!==config.client)||
+   typeof c.sub!=="string"||!c.sub.trim()||c.sub.length>512||c.sub.endsWith("@clients")||
+   c.nonce!==undefined||c.at_hash!==undefined||c.cnf!==undefined||c.gty==="client-credentials"||
+   !Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.iat>t+30||c.exp<=t||c.exp<=c.iat||c.exp-c.iat>3600||
+   (c.nbf!==undefined&&(!Number.isSafeInteger(c.nbf)||c.nbf>t))||!scopes.includes("openid")||
+   scopes.some(s=>!["openid","profile","email","offline_access"].includes(s)))throw fail();
+  return Object.freeze({identity:digest(JSON.stringify([c.iss,c.client_id,c.sub,config.resource])),expiresAt:c.exp*1000});
+ }catch{throw fail();}
+}

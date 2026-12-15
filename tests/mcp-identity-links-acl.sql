@@ -26,3 +26,31 @@ BEGIN
  IF dumich_business.mcp_link_resolve(i) IS NOT NULL THEN RAISE EXCEPTION 'revocation failed';END IF;
 END $$;
 ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+DO $$ DECLARE c text:=repeat('1',64); i text:=repeat('2',64); n text:=repeat('c',32);
+ ts bigint:=extract(epoch FROM now()); r jsonb;
+BEGIN
+ IF has_table_privilege(current_user,'dumich_business.gateway_nonces','SELECT') OR
+    NOT dumich_business.consume_gateway_nonce(n,ts) OR dumich_business.consume_gateway_nonce(n,ts)
+    OR dumich_business.consume_gateway_nonce(repeat('e',32),ts-90) THEN RAISE EXCEPTION 'nonce failed'; END IF;
+ PERFORM dumich_business.mcp_link_admin('issue',c);
+ PERFORM dumich_business.mcp_link_claim(c,i);
+ BEGIN
+  PERFORM dumich_business.mcp_consent('confirm',i,false,true);
+  RAISE EXCEPTION 'implicit business consent';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM dumich_business.mcp_consent('confirm',i,true,false);
+ r:=dumich_business.mcp_consent_resolve(i);
+ IF r IS NULL OR NOT (r @> '{"businessRead":true,"telegramRead":false}') THEN RAISE EXCEPTION 'business only';END IF;
+ PERFORM dumich_business.mcp_link_admin('revoke',NULL);
+ IF dumich_business.mcp_consent_resolve(i) IS NOT NULL THEN RAISE EXCEPTION 'revoke failed'; END IF;
+ PERFORM dumich_business.mcp_link_admin('issue',c);
+ PERFORM dumich_business.mcp_link_claim(c,i);
+ PERFORM dumich_business.mcp_link_admin('confirm',i);
+ r:=dumich_business.mcp_consent_resolve(i);
+ IF r IS NULL OR NOT (r @> '{"businessRead":false,"telegramRead":false}') THEN RAISE EXCEPTION 'stale consent';END IF;
+END $$;
+ROLLBACK;
