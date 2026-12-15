@@ -86,6 +86,8 @@ BEGIN
  IF op='list' THEN
   RETURN jsonb_build_object('admin',r IN ('owner','admin'),
     'routes',CASE WHEN r IN ('owner','admin') THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('connectionId',x.connection_id,'chatId',x.chat_id,'objectName',x.object_name,'groupId',p.id,'retentionDays',p.retention_days,'expiresAt',p.consent_until,'enabled',coalesce(p.consent_until>now() AND p.connection_revision=x.revision AND p.object_id=x.object_id,false)) ORDER BY x.object_name,x.chat_id),'[]') FROM dumich_telegram.reply_routes() x LEFT JOIN dumich_telegram.reply_groups p ON p.tenant_id=t AND p.connection_id=x.connection_id AND p.chat_id=x.chat_id) ELSE '[]'::jsonb END,
+    'revocableGroups',CASE WHEN r IN ('owner','admin') THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('connectionId',p.connection_id,'chatId',p.chat_id,'objectName',o.name,'expiresAt',p.consent_until) ORDER BY p.id),'[]') FROM dumich_telegram.reply_groups p LEFT JOIN dumich_org.objects o ON o.tenant_id=p.tenant_id AND o.object_id=p.object_id WHERE p.tenant_id=t AND NOT EXISTS(SELECT 1 FROM dumich_telegram.reply_routes() x WHERE x.connection_id=p.connection_id AND x.chat_id=p.chat_id)) ELSE '[]'::jsonb END,
+    'revocableOptins',(SELECT coalesce(jsonb_agg(jsonb_build_object('groupId',p.id,'objectName',o.name,'chatLabel','…'||right(p.chat_id,4)) ORDER BY p.id),'[]') FROM dumich_telegram.reply_optins v JOIN dumich_telegram.reply_groups p ON p.tenant_id=v.tenant_id AND p.id=v.group_id LEFT JOIN dumich_org.objects o ON o.tenant_id=p.tenant_id AND o.object_id=p.object_id WHERE v.tenant_id=t AND v.actor_id=a),
     'groups',(SELECT coalesce(jsonb_agg(jsonb_build_object('groupId',p.id,'objectName',x.object_name,'chatLabel','…'||right(p.chat_id,4),'retentionDays',p.retention_days,'expiresAt',p.consent_until,'optedIn',coalesce(v.consent_until>now() AND v.recipient_revision=n.revision,false)) ORDER BY x.object_name,p.id),'[]')
     FROM dumich_telegram.reply_groups p JOIN dumich_telegram.reply_routes() x ON x.connection_id=p.connection_id AND x.chat_id=p.chat_id AND x.object_id=p.object_id AND x.revision=p.connection_revision
     JOIN dumich_connect.notify_recipients n ON n.tenant_id=t AND n.connection_id=p.connection_id AND n.actor_id=a AND n.opted_in AND n.bot_id=x.bot_id
@@ -127,7 +129,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $fn$
  SELECT jsonb_build_object('tenantId',q.tenant_id,'objectId',q.object_id,'connectionId',q.connection_id,'connectionRevision',q.connection_revision,
  'chatId',q.chat_id,'boardId',b,'taskId',k,'assigneeId',d.assignee_id,'assigneeTelegramId',n.chat_id,'botId',x.bot_id,'cardMessageId',q.telegram_message_id,
  'assignmentEpoch',d.notify_assignment_epoch,'consentId',v.id,'consentRevision',1,'retentionDays',p.retention_days,
- 'consentFrom',greatest(p.consent_from,v.consent_from),'consentUntil',least(p.consent_until,v.consent_until),'sentAt',q.sent_at,'taskStatus',d.status,
+ 'consentFrom',date_trunc('milliseconds',greatest(p.consent_from,v.consent_from)),'consentUntil',date_trunc('milliseconds',least(p.consent_until,v.consent_until)),'sentAt',date_trunc('milliseconds',q.sent_at),'taskStatus',d.status,
  'webhookVerified',true,'connectionActive',true,'bindingCurrent',true,'objectActive',true,'groupNoticeConfirmed',true,'groupReplyCollectionAllowed',true,
  'assigneeActive',true,'assigneeOnBoard',true,'assigneeReplyOptIn',true,'recipientBindingCurrent',true,'dispatchCurrent',true)
  FROM dumich_connect.telegram_task_dispatch q JOIN dumich_tasks.tasks d USING(tenant_id,board_id,task_id)
@@ -162,8 +164,8 @@ BEGIN
  IF v IS NULL OR v IS DISTINCT FROM ctx THEN RETURN false; END IF;
  t:=v->>'tenantId';s:=(e->>'receivedAt')::timestamptz;expiry:=(e->>'expiresAt')::timestamptz;
  IF e IS NULL OR jsonb_typeof(e)<>'object' OR (SELECT count(*) FROM jsonb_object_keys(e))<>7 OR NOT e ?& ARRAY['messageId','receivedAt','expiresAt','keyVersion','iv','ciphertext','tag'] OR
- s IS NULL OR expiry IS NULL OR s<greatest((v->>'consentFrom')::timestamptz,(v->>'sentAt')::timestamptz,now()-interval '1 day') OR s>now() OR
- expiry IS DISTINCT FROM least(s+make_interval(days=>(v->>'retentionDays')::int),(v->>'consentUntil')::timestamptz) OR expiry<=now() THEN RETURN false; END IF;
+ s IS NULL OR expiry IS NULL OR s<greatest((v->>'consentFrom')::timestamptz,(v->>'sentAt')::timestamptz,now()-interval '24 hours') OR s>now() OR
+ expiry IS DISTINCT FROM least(s+((v->>'retentionDays')::int * interval '24 hours'),(v->>'consentUntil')::timestamptz) OR expiry<=now() THEN RETURN false; END IF;
  INSERT INTO dumich_telegram.task_replies VALUES(t,(v->>'consentId')::uuid,c,ch,e->>'messageId',(v->>'boardId')::uuid,(v->>'taskId')::uuid,(v->>'assignmentEpoch')::bigint,s,expiry,e->>'keyVersion',e->>'iv',e->>'ciphertext',e->>'tag') ON CONFLICT DO NOTHING;
  RETURN FOUND;
 END $fn$;
@@ -183,7 +185,7 @@ BEGIN
  ORDER BY e.received_at DESC,e.message_id LIMIT 26
  )
  SELECT jsonb_build_object('grantExpiresAt',expiry,'truncated',(SELECT count(*)>25 FROM eligible),'rows',
- coalesce((SELECT jsonb_agg(jsonb_build_object('context',ctx,'record',jsonb_build_object('messageId',message_id,'receivedAt',received_at,'expiresAt',expires_at,'keyVersion',key_version,'iv',iv,'ciphertext',ciphertext,'tag',tag)) ORDER BY received_at DESC,message_id) FROM (SELECT * FROM eligible LIMIT 25) bounded),'[]'::jsonb)) INTO d;
+ coalesce((SELECT jsonb_agg(jsonb_build_object('context',ctx,'record',jsonb_build_object('messageId',message_id,'receivedAt',received_at,'expiresAt',expires_at,'keyVersion',key_version,'iv',iv,'ciphertext',ciphertext,'tag',tag)) ORDER BY received_at DESC,message_id) FROM (SELECT * FROM eligible ORDER BY received_at DESC,message_id LIMIT 25) bounded),'[]'::jsonb)) INTO d;
  RETURN d;
 END $fn$;
 -- Cross-tenant TTL maintenance: only expired ciphertext, only with a live autonomous engine lease.

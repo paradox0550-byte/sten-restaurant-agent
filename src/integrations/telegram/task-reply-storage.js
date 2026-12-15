@@ -4,7 +4,7 @@ export {TELEGRAM_READ_SCOPE};
 const fail=()=>Object.assign(Error("Task replies unavailable"),{code:"reply_denied"});
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 export const replyStorageEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_REPLY_STORAGE_ENABLED==="true";
-export const replyReadEnabled=e=>replyStorageEnabled(e)&&e.DUMICH_MCP_TELEGRAM_REPLY_READ_ENABLED==="true";
+export const replyReadEnabled=e=>replyStorageEnabled(e)&&e.DUMICH_TELEGRAM_REPLY_PURGE_READY==="true"&&e.DUMICH_MCP_TELEGRAM_REPLY_READ_ENABLED==="true";
 function vault(env){
  const raw=JSON.parse(env.DUMICH_TELEGRAM_REPLY_KEYS_JSON??"{}");
  if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length>4)throw fail();
@@ -27,7 +27,7 @@ async function tx(pool,actor,readonly,fn){
 }
 const result=async(c,sql,args)=>(await c.query(sql,args)).rows[0]?.result;
 export async function captureTaskReply({pool,env,id,secret,update}){
- if(!replyStorageEnabled(env))return false;
+ if(!replyStorageEnabled(env)||env.DUMICH_TELEGRAM_REPLY_PURGE_READY!=="true")return false;
  const m=update?.message,p=m?.reply_to_message;
  if(!uuid(id)||typeof secret!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(secret)||!m||!p||!["group","supergroup"].includes(m.chat?.type)||m.from?.is_bot!==false||p.from?.is_bot!==true||typeof m.text!=="string"||!m.text.trim()||Buffer.byteLength(m.text,"utf8")>2048||!Number.isSafeInteger(m.chat.id)||m.chat.id>=0||!Number.isSafeInteger(p.message_id)||p.message_id<=0||!Number.isSafeInteger(m.from.id)||m.from.id<=0)return false;
  const args=[id,createHash("sha256").update(secret).digest("hex"),String(m.chat.id),String(p.message_id),String(m.from.id)];
@@ -51,6 +51,7 @@ export async function handleReplyConsent({request,pool,actor,env,json,readJson})
    const allowed=group?["op","confirm","connectionId","chatId",...(enable?["retentionDays"]:[])]:["op","confirm","groupId"];
    if(Object.keys(b).some(k=>!allowed.includes(k))||(group?(!uuid(b.connectionId)||typeof b.chatId!=="string"||!/^-[1-9][0-9]{0,19}$/.test(b.chatId)||(enable&&(!Number.isInteger(b.retentionDays)||b.retentionDays<1||b.retentionDays>7))):!uuid(b.groupId)))return json({error:"invalid_consent"},400);
    if(group&&!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
+   if(["enable","opt_in"].includes(b.op)&&env.DUMICH_TELEGRAM_REPLY_PURGE_READY!=="true")return json({error:"retention_unavailable"},503);
    args=[b.op,b.connectionId??null,b.chatId??null,b.groupId??null,b.retentionDays??null];
   }else if(request.method!=="GET")return json({error:"method_not_allowed"},405);
   const r=await tx(pool,actor,request.method==="GET",c=>result(c,"SELECT dumich_telegram.reply_consent($1,$2::uuid,$3,$4::uuid,$5::integer) AS result",args));

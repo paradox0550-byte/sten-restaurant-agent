@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {replyStorageEnabled,replyReadEnabled,captureTaskReply,handleReplyConsent,readTaskResponses} from "../src/integrations/telegram/task-reply-storage.js";
 import {handleDumichMcp} from "../src/api/dumich-mcp-handler.js";
-const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_TELEGRAM_REPLY_STORAGE_ENABLED:"true",DUMICH_MCP_TELEGRAM_REPLY_READ_ENABLED:"true"};
+const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_TELEGRAM_REPLY_STORAGE_ENABLED:"true",DUMICH_TELEGRAM_REPLY_PURGE_READY:"true",DUMICH_MCP_TELEGRAM_REPLY_READ_ENABLED:"true"};
 const actor={id:"fixture",tenantId:"tenant-fixture",role:"owner"},uuid="10000000-0000-4000-8000-000000000001";
 test("reply features default off, only Dev, no reads without signed scope and linked identity",async()=>{
  assert.equal(replyStorageEnabled({}),false);assert.equal(replyReadEnabled({...env,DUMICH_DEPLOYMENT_ENV:"production"}),false);
@@ -25,6 +25,7 @@ test("task response tool is visible only with paired explicit Telegram scope and
  };
  assert.equal(await list(false),undefined);
  assert.equal(await list(true,{...base,DUMICH_TELEGRAM_REPLY_STORAGE_ENABLED:"false"}),undefined);
+ assert.equal(await list(true,{...base,DUMICH_TELEGRAM_REPLY_PURGE_READY:"false"}),undefined);
  assert.equal(await list(true,base,null),undefined);
  const t=await list(true);assert.ok(t.annotations.readOnlyHint);assert.ok(t.securitySchemes[0].scopes.includes("dumich.telegram.read"));
 });
