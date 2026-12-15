@@ -1,5 +1,6 @@
 // OAuth resource discovery and browser UI; Neon issues and validates authorization requests.
 import {delegatedConfig} from "./mcp-delegated-auth.js";
+import {replyReadEnabled,TELEGRAM_READ_SCOPE} from "../integrations/telegram/task-reply-storage.js";
 function httpsUrl(value) {
   try {
     const url = new URL(value);
@@ -25,7 +26,7 @@ export function createMcpOAuthResource(env = process.env) {
       if (url.origin !== resource.origin || !["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"].includes(url.pathname)) return null;
       const headers = { "cache-control": "no-store", "content-type": "application/json" };
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { ...headers, allow: "GET" } });
-      return new Response(JSON.stringify({ resource: resource.href, authorization_servers: [external?config.issuer:issuer.href], bearer_methods_supported: ["header"],...(external?{scopes_supported:["openid","dumich.business.read"]}:{}) }), { headers });
+      return new Response(JSON.stringify({ resource: resource.href, authorization_servers: [external?config.issuer:issuer.href], bearer_methods_supported: ["header"],...(external?{scopes_supported:["openid","dumich.business.read",...(replyReadEnabled(env)?[TELEGRAM_READ_SCOPE]:[])]}:{}) }), { headers });
     },
     challenge(request, response) {
       const url = new URL(request.url);

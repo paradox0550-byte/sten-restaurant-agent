@@ -1,5 +1,6 @@
 import {createConnectRuntime} from "../integrations/connect-runtime.js";
 import {handleChatgptAccess} from "./chatgpt-access.js";
+import {handleReplyConsent} from "../integrations/telegram/task-reply-storage.js";
 import {handleDelegatedMcp,handleMcpLinkAdmin} from "./mcp-delegated-link.js";
 import {hasBusinessReadScope} from "./dumich-mcp-business.js";
 import {handleBusinessRequest} from "./business-handler.js";
@@ -198,6 +199,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if(chatgptAccessPath)return await handleChatgptAccess({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(businessPath)return await handleBusinessRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(iikoPath)return await handleIikoFinance({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
+      if(path==="/v1/telegram/reply-consent")return await handleReplyConsent({request,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(telegramPath&&(path==="/v1/telegram/notifications"||path.startsWith("/v1/telegram/notifications/")))return await handleNotifyRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(telegramPath){if(env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);return await telegramAdmin({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},json,readJson,connected:env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true",dispatch:env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true"&&env.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"});}
       if(hubPath){

@@ -68,6 +68,7 @@ export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPoo
    if(!schedulerPool||schedulerPool===pool||schedulerPool===enginePool)throw Error("separate_sync_identity_required");
    return syncRunner({schedulerPool,pool,env,limit:1,filteredDue:true});
   },["success","error","skipped"],["error"]);
+  if(env.DUMICH_TELEGRAM_REPLY_PURGE_ENABLED==="true")await phase("replyRetention",true,async()=>({deleted:await queryResult(enginePool,"SELECT dumich_telegram.purge_expired_replies($1::uuid) AS result",[runId])}),["deleted"],[]);
   await phase("health",env.DUMICH_AUTONOMOUS_HEALTH_ENABLED==="true"&&flags(env).some(Boolean),()=>healthRunner({enginePool,pool,runId,env}),["healthy","error","unverified","skipped"],["error","unverified"]);
  }catch{failed++;summary.engine={status:"error",code:lost?"LEASE_LOST":"ENGINE_UNAVAILABLE"};}
  const status=failed?(completed?"partial":"failed"):"success";
@@ -77,7 +78,7 @@ export async function runAutonomousSync({enginePool,pool,schedulerPool,notifyPoo
 
 /** Real scheduler smoke: no application pool, provider adapters, credentials or external I/O. */
 export async function runAutonomousSmoke({enginePool,env=process.env}){
- if(!enabled(env)||env.DUMICH_AUTONOMOUS_SMOKE_ONLY!=="true"||env.DUMICH_CONNECT_SCHEDULER_ENABLED==="true"||env.DUMICH_AUTONOMOUS_HEALTH_ENABLED==="true"||env.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true"||env.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"||flags(env).some(Boolean))throw Error("smoke_requires_disabled_providers");
+ if(env.DUMICH_TELEGRAM_REPLY_PURGE_ENABLED==="true"||!enabled(env)||env.DUMICH_AUTONOMOUS_SMOKE_ONLY!=="true"||env.DUMICH_CONNECT_SCHEDULER_ENABLED==="true"||env.DUMICH_AUTONOMOUS_HEALTH_ENABLED==="true"||env.DUMICH_CONNECT_NOTIFY_WORKER_ENABLED==="true"||env.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"||flags(env).some(Boolean))throw Error("smoke_requires_disabled_providers");
  if(!enginePool)throw Error("separate_engine_identity_required");
  const runId=randomUUID();
  const lease=(op,status=null,summary={})=>queryResult(enginePool,"SELECT dumich_connect.engine_lease($1,$2::uuid,$3,$4::jsonb) AS result",[op,runId,status,JSON.stringify(summary)]);

@@ -186,6 +186,7 @@ function clearPrivateState() {
  businessUI.reset();marketingUI.reset();currentRole=null;chatgptAccessState={epoch:-1,data:null,busy:false,error:"",link:null,code:null};
  premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
  notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
+ replyConsentState={epoch:-1,data:null,error:"",busy:false};
  engineState={epoch:-1,data:null,error:"",busy:false};
  googleCallback=null;googleOAuthMessage="";googleView={epoch:-1};guestSource="remarked";
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""};
@@ -1694,7 +1695,41 @@ document.addEventListener("click",e=>{
  const b=e.target.closest("[data-chatgpt-access-revoke]");
  if(b&&confirm("Отозвать весь доступ ChatGPT к этому предприятию?"))void refreshChatgptAccess({objectId:b.dataset.chatgptAccessRevoke,sections:[],days:1,confirm:true});
 });
-function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}${["owner","admin","manager"].includes(currentRole)?notificationPanel():""}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
+
+let replyConsentState={epoch:-1,data:null,error:"",busy:false};
+async function replyConsentAction(body=null){
+ if(LOCAL_FIXTURE||replyConsentState.busy)return;
+ const epoch=sessionEpoch;
+ if(replyConsentState.epoch!==epoch)replyConsentState={epoch,data:null,error:"",busy:false};
+ const s=replyConsentState;s.busy=true;s.error="";render();
+ try{if(body)await apiRequest("/v1/telegram/reply-consent",{method:"POST",body:JSON.stringify(body)});
+  if(epoch!==sessionEpoch)return;
+  s.data=await apiRequest("/v1/telegram/reply-consent");
+ }catch{if(epoch===sessionEpoch)s.error="Настройки ответов недоступны. Проверьте разрешения и подключение.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/settings")render();}}
+}
+function replyConsentPanel(){
+ if(LOCAL_FIXTURE||!["owner","admin","manager"].includes(currentRole))return "";
+ const s=replyConsentState.epoch===sessionEpoch?replyConsentState:{data:null,error:"",busy:false};
+ const disabled=s.busy?"disabled":"";
+ return `<section class="card"><h2>Telegram · согласие на обработку ответов</h2><p>Только прямые текстовые ответы на рабочие карточки задач. Не история чата, не личные сообщения. Согласие группы и личное согласие сотрудника действуют не более 7 дней. Отзыв удаляет сохранённые ответы из рабочей таблицы. Не отправляйте пароли или личные сведения.</p><button data-reply-consent-load ${disabled}>Загрузить настройки</button><p role="status">${escapeHtml(s.error)}</p>
+ ${s.data?.admin?(s.data.routes||[]).map(r=>`<form data-reply-group="${escapeHtml(r.connectionId)}" data-chat="${escapeHtml(r.chatId)}"><h3>${escapeHtml(r.objectName)} · группа …${escapeHtml(r.chatId.slice(-4))}</h3><p>${r.enabled?"Согласование действует до "+escapeHtml(r.expiresAt):"Не разрешено"}</p><label>Срок хранения (дней)<input type="number" name="retentionDays" min="1" max="7" value="${escapeHtml(r.retentionDays||1)}" required></label><label><input type="checkbox" name="notice" required> Сотрудники уведомлены о цели, ограничениях, хранении и праве отзыва; администратор группы согласовал этот режим</label><button ${disabled||r.enabled?"disabled":""}>Разрешить на 7 дней</button><button type="button" data-reply-disable ${disabled}>Отозвать и удалить ответы группы</button></form>`).join(""):""}
+ ${(s.data?.groups||[]).map(g=>`<section class="card"><h3>${escapeHtml(g.objectName)} · ${escapeHtml(g.chatLabel)}</h3><p>${g.optedIn?"Мои ответы разрешены":"Личного согласия нет"}</p><button data-reply-opt-in="${escapeHtml(g.groupId)}" ${disabled||g.optedIn?"disabled":""}>Согласен на обработку моих ответов</button><button data-reply-stop="${escapeHtml(g.groupId)}" ${disabled}>Отозвать моё согласие</button></section>`).join("")}</section>`;
+}
+document.addEventListener("submit",e=>{
+ const f=e.target;if(!f.matches("[data-reply-group]"))return;e.preventDefault();
+ const d=new FormData(f);if(!d.has("notice")||!confirm("Разрешить только прямые рабочие ответы после личного согласия каждого сотрудника?"))return;
+ void replyConsentAction({op:"enable",connectionId:f.dataset.replyGroup,chatId:f.dataset.chat,retentionDays:Number(d.get("retentionDays")),confirm:true});
+});
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-reply-consent-load]"))void replyConsentAction();
+ const b=e.target.closest("[data-reply-disable]"),f=b?.closest("[data-reply-group]");
+ if(f&&confirm("Отозвать согласование и удалить сохранённые ответы этой группы?"))void replyConsentAction({op:"disable",connectionId:f.dataset.replyGroup,chatId:f.dataset.chat,confirm:true});
+ const a=e.target.closest("[data-reply-opt-in]");if(a&&confirm("Разрешаю хранение моих прямых рабочих ответов и их чтение уполномоченным руководителем через DUMICH/ChatGPT. Могу отозвать согласие."))void replyConsentAction({op:"opt_in",groupId:a.dataset.replyOptIn,confirm:true});
+ const s=e.target.closest("[data-reply-stop]");if(s&&confirm("Удалить мои сохранённые ответы этой группы и отозвать согласие?"))void replyConsentAction({op:"stop",groupId:s.dataset.replyStop,confirm:true});
+});
+
+function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}${["owner","admin","manager"].includes(currentRole)?notificationPanel():""}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${replyConsentPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">'+PRODUCT.workspace+' <span>Проверка защищённой сессии…</span></div>';

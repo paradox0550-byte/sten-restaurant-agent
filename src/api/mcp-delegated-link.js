@@ -55,7 +55,7 @@ export async function handleDelegatedMcp({request,pool,env,clock,verifyToken=ver
   const tenantPool=createTenantScopedPool({pool,getTenantId:()=>actor.tenantId});
   const audit=new PostgresAuditSink({pool:tenantPool});
   const stillLinked=async()=>{if(identity.expiresAt<=Date.now())return false;const a=await resolve(pool,identity.identity);return a?.id===actor.id&&a?.tenantId===actor.tenantId&&a?.role===actor.role;};
-  return handleDumichMcp({request,tenantId:actor.tenantId,actorId:actor.id,role:actor.role,businessAuthorized:true,env,pool:tenantPool,rawPool:pool,audit,clock,stillLinked});
+  return handleDumichMcp({request,tenantId:actor.tenantId,actorId:actor.id,role:actor.role,businessAuthorized:true,telegramAuthorized:identity.telegramRead===true,env,pool:tenantPool,rawPool:pool,audit,clock,stillLinked});
  }
  if(request.method!=="POST")return new Response(null,{status:405,headers:{allow:"POST","cache-control":"no-store"}});
  if(Number(request.headers.get("content-length"))>4096)return json({error:"body_too_large"},413);

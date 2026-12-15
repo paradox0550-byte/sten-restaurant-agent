@@ -2,6 +2,7 @@ import {parsePrivateCommand,notificationsEnabled} from "./connect-notifications.
 import {createHash,randomBytes} from "node:crypto";
 import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
 import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
+import {captureTaskReply,replyStorageEnabled} from "./telegram/task-reply-storage.js";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const cardsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_CARDS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
 const digest=s=>createHash("sha256").update(s).digest("hex");
@@ -105,6 +106,7 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
   if(cmd)await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);
   return json({ok:true});
  }
+ if(replyStorageEnabled(env)){try{await captureTaskReply({pool,env,id,secret,update});}catch{outcome("reply_capture_failed");return json({error:"reply_capture_unavailable"},503);}}
  const chat=String(update?.message?.chat?.id??"");
  const item=normalizeTelegramUpdate(update,new Set([chat]));
  if(!item){

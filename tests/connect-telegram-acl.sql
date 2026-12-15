@@ -67,6 +67,31 @@ BEGIN
 END $fn$;
 ROLLBACK;
 
+
+-- Reply consent/storage candidate. No actual user messages or external calls.
+BEGIN;
+RESET ROLE;
+INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) VALUES('tenant-a','60000000-0000-4000-8000-000000000001','alice',1,'owner');
+INSERT INTO dumich_connect.notify_recipients(tenant_id,connection_id,actor_id,chat_id,bot_id,opted_in) VALUES('tenant-a','70000000-0000-4000-8000-000000000001','alice','12345','12345',true);
+SET ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+DO $fn$ DECLARE c uuid:='70000000-0000-4000-8000-000000000001'; g uuid; d jsonb;BEGIN
+ IF has_table_privilege(current_user,'dumich_telegram.task_replies','SELECT') OR has_table_privilege(current_user,'dumich_telegram.task_replies','INSERT') THEN RAISE EXCEPTION 'direct ciphertext access'; END IF;
+ IF dumich_telegram.reply_capture(c,repeat('b',64),'-123','999','12345') IS NOT NULL THEN RAISE EXCEPTION 'wrong secret'; END IF;
+ PERFORM dumich_telegram.reply_consent('enable',c,'-123',NULL,2);
+ d:=dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL);
+ g:=(d#>>'{groups,0,groupId}')::uuid;
+ IF g IS NULL OR d#>>'{groups,0,optedIn}' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'consent auto granted or missing'; END IF;
+ PERFORM dumich_telegram.reply_consent('opt_in',NULL,NULL,g,NULL);
+ IF dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL)#>>'{groups,0,optedIn}' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'opt in missing'; END IF;
+ PERFORM dumich_telegram.reply_consent('stop',NULL,NULL,g,NULL);
+ IF dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL)#>>'{groups,0,optedIn}' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'stop failed'; END IF;
+ PERFORM dumich_telegram.reply_consent('disable',c,'-123',NULL,NULL);
+ IF jsonb_array_length(dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL)->'groups')<>0 THEN RAISE EXCEPTION 'group revoke failed'; END IF;
+ BEGIN PERFORM dumich_telegram.reply_read('10000000-0000-4000-8000-000000000001',gen_random_uuid());RAISE EXCEPTION 'read bypass';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $fn$;
+ROLLBACK;
+
 -- Explicit board delivery: same object, verified recipient, duplicate-safe queue; no external send.
 BEGIN;
 RESET ROLE;
