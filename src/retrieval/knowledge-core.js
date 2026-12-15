@@ -10,13 +10,14 @@ export function selectKnowledge(core,query,{profile={},limit=7}={}){
  if(!core||core.schemaVersion!==1||!Array.isArray(core.documents)||typeof query!=="string"||!query.trim())return {status:"unavailable",revision:core?.revision??null,counts:core?.counts??null,sources:[],context:""};
  const q=query.trim().slice(0,maxQuery);
  const exact=core.documents.filter(d=>q.toLocaleLowerCase("ru-RU")===d.id.toLocaleLowerCase("ru-RU")||q.toLocaleLowerCase("ru-RU")===d.title.toLocaleLowerCase("ru-RU"));
- const ranked=buildExpertContext({query:q,profile,knowledge:exact.length?exact:core.documents,limit:core.documents.length}).knowledge??[];
+ const result=buildExpertContext({query:q,profile,knowledge:exact.length?exact:core.documents,registry:core.registry,limit:core.documents.length});
+ const ranked=result.knowledge??[];
  const byId=new Map(ranked.map(r=>[r.document.id,r]));
  const selected=[];
  const add=r=>{if(r&&!selected.some(s=>s.document.id===r.document.id)&&selected.length<Math.min(7,Math.max(1,limit)))selected.push(r);};
  for(const d of exact)add(byId.get(d.id));
  for(const kind of kinds)for(const r of ranked.filter(r=>r.document.kind===kind).slice(0,limits[kind]))add(r);
- const sources=[];const blocks=[];let remaining=maxContext-rules.length;
+ const sources=[];const blocks=[];let remaining=maxContext-rules.length-1600;
  for(const {document:d,applicability} of selected){
   const header="\n\n["+d.id+"] "+d.title+" | maturity="+d.maturity+" | applicability="+(applicability?.status??"requires_context")+" | source="+d.sourcePath+"\n";
   const cap=Math.min(1800,remaining-header.length-64);
@@ -29,7 +30,9 @@ export function selectKnowledge(core,query,{profile={},limit=7}={}){
   remaining-=block.length;blocks.push(block);
   sources.push({id:d.id,title:d.title,kind:d.kind,sourcePath:d.sourcePath,maturity:d.maturity,applicability:applicability?.status??"requires_context",contentHash:d.contentHash,excerpt:clipped});
  }
- return {status:sources.length?"ok":"no_match",revision:core.revision,counts:core.counts,sources,context:sources.length?rules+"\n"+blocks.join(""):""};
+ const evidence=(result.evidence??[]).filter(r=>r.adaptedEvidence&&!r.hasExplicitConflict&&r.adaptedEvidence.effectiveStatus==="in_force").slice(0,3).map(r=>({id:r.adaptedEvidence.id,source:String(r.adaptedEvidence.source).slice(0,280),class:r.adaptedEvidence.class,date:r.adaptedEvidence.date,scope:r.adaptedEvidence.scope,jurisdiction:r.adaptedEvidence.jurisdiction}));
+ const evidenceText=evidence.length?"\n\nRegistry source leads (verify exact claim, applicability and current edition; not proof by itself):\n"+JSON.stringify(evidence).slice(0,1450):"";
+ return {status:sources.length?"ok":"no_match",revision:core.revision,counts:core.counts,sources,evidence,context:sources.length?rules+"\n"+blocks.join("")+evidenceText:""};
 }
 export function knowledgeSummary(selection){
  const {context,...summary}=selection;

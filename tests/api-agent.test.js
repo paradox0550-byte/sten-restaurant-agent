@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDumraufApiHandler } from "../src/api/handler.js";
+import {buildKnowledgeCore} from "../scripts/knowledge-core-source.js";
 
 function makePool() {
   const calls = [];
@@ -82,4 +83,20 @@ test("agent route does not call provider when OpenAI secret is absent", async ()
   const response = await handler(request("/v1/agent/run", { conversation_id: "00000000-0000-4000-8000-000000000001", message: "hello" }));
   assert.equal(response.status, 503);
   assert.equal(called, false);
+});
+
+test("ALEX receives canonical bounded knowledge; response and audit expose source IDs, not corpus", async()=>{
+ const pool=makePool(),knowledgeCore=buildKnowledgeCore();
+ let captured;
+ const handler=createDumraufApiHandler({pool,env,knowledgeCore,openAIProviderFactory:()=>({complete:async input=>{captured=input;return {text:"Методика требует подтверждения.",toolCalls:[]};}})});
+ const response=await handler(request("/v1/agent/run",{conversation_id:"00000000-0000-4000-8000-000000000001",message:"process:horeca.a.3-1",knowledgeCore:{documents:[]}}));
+ assert.equal(response.status,200);
+ const payload=await response.json();
+ assert.equal(payload.knowledge.revision,knowledgeCore.revision);
+ assert.equal(payload.knowledge.sources[0].id,"process:horeca.a.3-1");
+ assert.equal(payload.knowledge.sources[0].maturity,"C");
+ assert.equal(Object.hasOwn(payload.knowledge,"context"),false);
+ assert.ok(captured.messages.some(m=>m.role==="system"&&m.content.includes("[process:horeca.a.3-1]")&&m.content.includes("not approved SOP")));
+ const audit=pool.calls.find(c=>c.sql.includes("INSERT INTO dumrauf_runtime_audit")&&JSON.stringify(c.values).includes("knowledge_source_ids"));
+ assert.ok(audit);
 });

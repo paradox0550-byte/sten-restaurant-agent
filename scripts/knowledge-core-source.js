@@ -27,8 +27,9 @@ export function buildKnowledgeCore(root=defaultRoot){
    if(!raw.trim())fail("empty source "+p);
    const filename=path.basename(p,".md");
    const title=raw.match(/^#\s+(.+)$/m)?.[1]?.trim()||filename;
-   const sourceId=kind==="process"?raw.match(/\*\*ID процесса:\*\*\s*\x60([^\x60]+)\x60/)?.[1]:kind==="skill"?path.basename(path.dirname(p)):filename;
+   const sourceId=kind==="process"?raw.match(/\*\*ID(?: процесса)?:\*\*\s*\x60([^\x60]+)\x60/)?.[1]:kind==="skill"?path.basename(path.dirname(p)):filename;
    if(!sourceId)fail("missing ID in "+p);
+   if(kind==="process"&&filename.slice(3)!==sourceId)fail("process ID mismatch in "+p);
    // Stage 11 is explicitly non-approved; retain the unknown definition block.
    // Historical client examples are not needed in a shared methodology.
    const content=kind==="process"&&sourceId==="horeca.a.1-4"?raw.split(/^### Дополнительная проверка исходных материалов/m)[0].trimEnd()+"\n":raw;
@@ -49,11 +50,14 @@ export function buildKnowledgeCore(root=defaultRoot){
  }
  if(new Set(docs.map(d=>d.id)).size!==docs.length)fail("duplicate record IDs");
  const counts=Object.fromEntries([...specs.map(s=>s.kind),"domain"].map(k=>[k,docs.filter(d=>d.kind===k).length]));
- const revision=digest(JSON.stringify(docs.map(({id,sourceHash,contentHash,maturity})=>({id,sourceHash,contentHash,maturity}))));
- return {schemaVersion:1,revision,counts,documents:docs};
+ const registryPath="knowledge/evidence/registry.json",registryText=read(registryPath),registry=JSON.parse(registryText);
+ if(!Array.isArray(registry.records)||new Set(registry.records.map(r=>r.id)).size!==registry.records.length)fail("invalid evidence registry");
+ const registryHash=digest(registryText);
+ const revision=digest(JSON.stringify({records:docs.map(({id,sourceHash,contentHash,maturity})=>({id,sourceHash,contentHash,maturity})),registryHash}));
+ return {schemaVersion:1,revision,counts,documents:docs,registry,registryHash};
 }
 export function knowledgeCoreManifest(core){
- return {schemaVersion:core.schemaVersion,revision:core.revision,counts:core.counts,records:core.documents.map(({content,applicability,...d})=>d),methodologyApproval:false};
+ return {schemaVersion:core.schemaVersion,revision:core.revision,counts:core.counts,records:core.documents.map(({content,applicability,...d})=>d),evidenceRegistry:{path:"knowledge/evidence/registry.json",sha256:core.registryHash,records:core.registry.records.length},methodologyApproval:false};
 }
 export function writeKnowledgeCore(root=defaultRoot){
  const core=buildKnowledgeCore(root);

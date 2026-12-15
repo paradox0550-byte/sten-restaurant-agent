@@ -16,6 +16,7 @@ import {handleDocumentRequest} from "./document-handler.js";
 import { timingSafeEqual, randomUUID } from "node:crypto";
 import { verifyNeonAuthToken, resolveNeonAuthMembership } from "./neon-auth.js";
 import { buildExpertAnalysis } from "../intelligence/engine.js";
+import { selectKnowledge, knowledgeSummary } from "../retrieval/knowledge-core.js";
 import { PostgresTenantMemory } from "../runtime/postgres-memory.js";
 import { PostgresAuditSink } from "../runtime/postgres-audit.js";
 import { ProviderRegistry, ToolRegistry, createPostgresStenRuntime, createOpenAIProvider } from "../runtime/index.js";
@@ -90,7 +91,7 @@ function validateAnalysisInput(body) {
   return null;
 }
 
-export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString(), openAIProviderFactory = createOpenAIProvider } = {}) {
+export function createDumraufApiHandler({ pool, env = process.env, clock = () => new Date().toISOString(), openAIProviderFactory = createOpenAIProvider, knowledgeCore = null } = {}) {
   return async function handler(request) {
     let activeTraceId = null;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
@@ -285,7 +286,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       if (request.method === "GET" && path === "/v1/health") {
         const result = await tenantPool.query("SELECT current_database() AS database, current_timestamp AS checked_at");
         const secureRuntime=env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_SECURE_RUNTIME_HEALTH==="true"?await secureDevHealth({pool:tenantPool,env}):undefined;
-        return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock(),...(secureRuntime?{secureRuntime}:{}) });
+        return json({ status: "ok", service: "dumrauf-api", core: "available", database: result.rows[0]?.database ?? null, checkedAt: result.rows[0]?.checked_at ?? clock(),...(secureRuntime?{secureRuntime}:{}),knowledgeCore:knowledgeCore?{status:"loaded",revision:knowledgeCore.revision,counts:knowledgeCore.counts}:{status:"unavailable"} });
       }
 
       if (request.method === "GET" && path === "/v1/memory") {
@@ -384,6 +385,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
           list: args => audit.list(args)
         };
         const runtime = createPostgresStenRuntime({ providers, tools, pool: tenantPool, audit: traceAudit, clock });
+        const expertKnowledge = selectKnowledge(knowledgeCore,body.message);
         const systemMessage = {
           role: "system",
           content: [
@@ -400,7 +402,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         const result = await runtime.runAgent({
           tenantId,
           providerId: "openai",
-          messages: [systemMessage, ...conversationMessages],
+          messages: [systemMessage, ...(expertKnowledge.context?[{role:"system",content:expertKnowledge.context}]:[]), ...conversationMessages],
           permissions,
           actor,
           traceId,
@@ -417,7 +419,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
         await audit.write({
           tenantId, type: "agent.request", at: clock(), actor,
           outcome: result.status,
-          metadata: { provider: "openai", model: result.response?.model ?? "gpt-5.4-mini", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0, prompt_tokens: result.response?.usage?.promptTokens ?? null, completion_tokens: result.response?.usage?.completionTokens ?? null, total_tokens: result.response?.usage?.totalTokens ?? null, trace_id: traceId, organization_id: tenantId }
+          metadata: { provider: "openai", model: result.response?.model ?? "gpt-5.4-mini", steps: result.steps ?? 0, toolCount: result.toolResults?.length ?? 0, knowledge_revision:expertKnowledge.revision, knowledge_source_ids:expertKnowledge.sources.map(s=>s.id), prompt_tokens: result.response?.usage?.promptTokens ?? null, completion_tokens: result.response?.usage?.completionTokens ?? null, total_tokens: result.response?.usage?.totalTokens ?? null, trace_id: traceId, organization_id: tenantId }
         });
         return json({
           status: result.status,
@@ -426,6 +428,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
           toolResults: result.toolResults,
           steps: result.steps,
           usage: result.response?.usage ?? null,
+          knowledge:knowledgeSummary(expertKnowledge),
           model: result.response?.model ?? "gpt-5.4-mini"
         });
       }
