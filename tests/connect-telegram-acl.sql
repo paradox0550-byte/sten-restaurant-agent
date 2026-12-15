@@ -155,7 +155,39 @@ BEGIN
  PERFORM dumich_connect.card_work(run,'confirm','tenant-a',(v->>'boardId')::uuid,(v->>'taskId')::uuid,NULL,'photo',1,false);
  IF dumich_connect.card_work(run,'edit') IS NOT NULL THEN RAISE EXCEPTION 'duplicate edit'; END IF;
 END $$;
+
+-- Complete database-side reply lifecycle with synthetic envelope only.
 RESET ROLE;
+SET ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+DO $fn$
+DECLARE c uuid:='70000000-0000-4000-8000-000000000001'; k uuid:='90000000-0000-4000-8000-000000000099'; o uuid:='10000000-0000-4000-8000-000000000001'; g uuid; v jsonb; e jsonb; d jsonb; s timestamptz;
+BEGIN
+ PERFORM dumich_telegram.reply_consent('enable',c,'-123',NULL,2);
+ g:=(dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL)#>>'{groups,0,groupId}')::uuid;
+ IF dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','12345') IS NOT NULL THEN RAISE EXCEPTION 'missing individual consent';END IF;
+ PERFORM dumich_telegram.reply_consent('opt_in',NULL,NULL,g,NULL);
+ IF dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','99999') IS NOT NULL OR dumich_telegram.reply_capture(c,repeat('a',64),'-999','399','12345') IS NOT NULL THEN RAISE EXCEPTION 'sender or chat bypass';END IF;
+ v:=dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','12345');
+ IF v->>'taskId' IS DISTINCT FROM k::text THEN RAISE EXCEPTION 'missing verified context';END IF;
+ s:=date_trunc('milliseconds',now());
+ e:=jsonb_build_object('messageId','400','receivedAt',s,'expiresAt',least(s+interval '48 hours',(v->>'consentUntil')::timestamptz),'keyVersion','fixture-v1','iv',repeat('A',16),'ciphertext','YQ==','tag',repeat('A',22)||'==');
+ IF NOT dumich_telegram.reply_store(c,repeat('a',64),'-123','399','12345',v,e) THEN RAISE EXCEPTION 'reply not stored';END IF;
+ IF dumich_telegram.reply_store(c,repeat('a',64),'-123','399','12345',v,e) THEN RAISE EXCEPTION 'duplicate reply';END IF;
+ PERFORM set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+ PERFORM dumich_business.chatgpt_set_access(o,ARRAY['tasks','communications'],1);
+ d:=dumich_telegram.reply_read(o,k);
+ IF jsonb_array_length(d->'rows')<>1 OR d#>>'{rows,0,record,ciphertext}' IS DISTINCT FROM 'YQ==' THEN RAISE EXCEPTION 'missing stored envelope';END IF;
+ BEGIN PERFORM dumich_telegram.reply_read('10000000-0000-4000-8000-000000000002',k);RAISE EXCEPTION 'foreign object';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM dumich_telegram.reply_consent('stop',NULL,NULL,g,NULL);
+ IF jsonb_array_length(dumich_telegram.reply_read(o,k)->'rows')<>0 THEN RAISE EXCEPTION 'revoked reply visible';END IF;
+ IF dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','12345') IS NOT NULL THEN RAISE EXCEPTION 'revoked capture';END IF;
+ PERFORM set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+ PERFORM dumich_telegram.reply_consent('disable',c,'-123',NULL,NULL);
+END $fn$;
+RESET ROLE;
+DO $fn$ BEGIN IF EXISTS(SELECT 1 FROM dumich_telegram.task_replies WHERE tenant_id='tenant-a') THEN RAISE EXCEPTION 'revocation did not delete ciphertext';END IF;END $fn$;
+
 UPDATE dumich_connect.notify_recipients SET opted_in=false WHERE tenant_id='tenant-a';
 SET ROLE dumich_app_dev;
 DO $$ BEGIN

@@ -29,3 +29,12 @@ test("task response tool is visible only with paired explicit Telegram scope and
  assert.equal(await list(true,base,null),undefined);
  const t=await list(true);assert.ok(t.annotations.readOnlyHint);assert.ok(t.securitySchemes[0].scopes.includes("dumich.telegram.read"));
 });
+
+test("consent revocation stays available when collection is paused",async()=>{
+ const calls=[];const pool={connect:async()=>({release(){},query:async(sql,args)=>{calls.push({sql,args});return {rows:[{result:{ok:true}}]};}})};
+ const flags={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_TELEGRAM_REPLY_CONSENT_ENABLED:"true"};
+ const run=b=>handleReplyConsent({request:new Request("https://example.test/v1/telegram/reply-consent",{method:"POST",body:JSON.stringify(b)}),actor,env:flags,pool,json:(b,s=200)=>new Response(JSON.stringify(b),{status:s}),readJson:r=>r.json()});
+ assert.equal((await run({op:"opt_in",groupId:uuid,confirm:true})).status,503);
+ assert.equal((await run({op:"stop",groupId:uuid,confirm:true})).status,200);
+ assert.ok(calls.some(c=>c.args?.[0]==="stop"));
+});
