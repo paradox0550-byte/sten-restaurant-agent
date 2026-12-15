@@ -29,7 +29,7 @@ export const businessSpecs=[
  ["dumich_business_list","Список доступных предприятий организации.",{},[]],
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
- ["dumich_tasks","Доски, статусы, сроки и просрочки выбранного объекта, только с действующим членством на доске.",{objectId:id},["objectId"]],
+ ["dumich_tasks","Доски, открытые поручения, сроки, просрочки, явные приоритеты и обезличенная загрузка по количеству задач выбранного объекта. Только доски с действующим членством; это срез, не оценка производительности или отчёт за прошлые сутки.",{objectId:id},["objectId"]],
  ["dumich_documents","Метаданные доступных документов выбранного объекта. Без содержимого и персональных данных.",{objectId:id},["objectId"]],
  ["dumich_integrations","Сохранённое состояние, свежесть, покрытие истории и факты обмена выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
  ["dumich_business_audit","Сводка доступных журналов по объекту и периоду, без выдуманных данных и без заключения о соответствии законодательству.",period,periodKeys]
@@ -73,6 +73,48 @@ function safeTask(t,asOf){
   overdue:status==="done"?false:status&&dueAt&&asOf?Date.parse(dueAt)<Date.parse(asOf):null,
   priority:choice(t.auditData?.priority,["normal","high","critical"]),
   reportedComplete:t.auditData?.sourceStatus==="✅ Выполнена"};
+}
+// Current-state accountability summary. Request-local aliases only; no employee
+// IDs, names, task text or cross-request staff identifiers leave this function.
+export function summarizeTaskExecution(rows,asOf,possiblyTruncated=false){
+ const now=asOf?Date.parse(asOf):NaN;
+ const validClock=Number.isFinite(now);
+ const known=rows.filter(({task})=>["new","in_progress","review","done"].includes(task.status));
+ const active=known.filter(({task})=>task.status!=="done");
+ const counters=items=>({
+  open:items.length,
+  new:items.filter(({task})=>task.status==="new").length,
+  inProgress:items.filter(({task})=>task.status==="in_progress").length,
+  awaitingReview:items.filter(({task})=>task.status==="review").length,
+  overdue:validClock?items.filter(({task})=>task.overdue===true).length:null,
+  withoutDeadline:items.filter(({task})=>task.dueAt===null).length,
+  dueWithin24h:validClock?items.filter(({task})=>task.dueAt!==null&&Date.parse(task.dueAt)>=now&&Date.parse(task.dueAt)<=now+86400000).length:null,
+  critical:items.filter(({task})=>task.priority==="critical").length,
+  high:items.filter(({task})=>task.priority==="high").length,
+  priorityUnknown:items.filter(({task})=>task.priority===null).length
+ });
+ const groups=new Map();
+ let unassigned=0,unresolvedAssignee=0;
+ for(const row of active){
+  if(typeof row.assigneeId!=="string"||!row.assigneeId.trim()){
+   if(row.task.assigned)unresolvedAssignee++;else unassigned++;
+   continue;
+  }
+  if(!groups.has(row.assigneeId))groups.set(row.assigneeId,[]);
+  groups.get(row.assigneeId).push(row);
+ }
+ const workload=[...groups.values()].map((items,i)=>({assigneeAlias:"Исполнитель "+(i+1),...counters(items)}));
+ const ranks={critical:0,high:1,normal:2};
+ const ranked=active.filter(({task})=>task.priority==="critical"||task.priority==="high"||task.overdue===true)
+  .sort((a,b)=>(ranks[a.task.priority]??3)-(ranks[b.task.priority]??3)||
+   Number(b.task.overdue===true)-Number(a.task.overdue===true)||
+   (a.task.dueAt?Date.parse(a.task.dueAt):Infinity)-(b.task.dueAt?Date.parse(b.task.dueAt):Infinity)||
+   String(a.task.id).localeCompare(String(b.task.id)));
+ return {asOf,possiblyTruncated,coverage:rows.length?"returned_tasks_only":"no_returned_tasks",...counters(active),
+  doneAtSnapshot:known.filter(({task})=>task.status==="done").length,
+  unknownStatus:rows.length-known.length,unassigned,unresolvedAssignee,assignedPeopleAmongReturned:groups.size,
+  workload,priorityCandidatesAmongReturned:ranked.length,priorityList:ranked.slice(0,20).map(({boardId,task})=>({boardId,...task})),
+  limitations:["Текущий срез возвращённых задач, не отчёт о завершениях за день.","Псевдонимы исполнителей действуют только в данном ответе; имена и идентификаторы не передаются.","Количество задач не является оценкой трудозатрат, эффективности или дисциплинарным рейтингом.","Приоритет только явно указанный; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."]};
 }
 const cleanRecord=(module,r)=>{
  // Only structured aggregate values and validated fixed choices cross the MCP boundary.
@@ -140,16 +182,18 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     const boards=await repo.list();
     const matched=boards.filter(b=>b.objectId===object.id);
     const selected=matched.slice(0,10);
-    const out=[],asOf=stamp(clock());
+    const out=[],executionRows=[],asOf=stamp(clock());
     for(const b of selected){
      const d=await repo.detail({boardId:b.id,includeMembers:false});
      if(d.objectId!==object.id)continue;
      // Task titles are deliberately omitted: they may contain private staff information.
      const tasks=d.tasks.map(t=>safeTask(t,asOf));
+     for(let i=0;i<tasks.length;i++)executionRows.push({boardId:d.id,task:tasks[i],assigneeId:d.tasks[i].assigneeId});
      out.push({id:d.id,title:d.title,role:d.role,returned:tasks.length,possiblyTruncated:tasks.length===500,
       summary:{overdueAmongReturned:tasks.filter(t=>t.overdue===true).length,withoutDeadlineAmongReturned:tasks.filter(t=>t.dueAt===null).length,reviewAmongReturned:tasks.filter(t=>t.status==="review").length,doneAmongReturned:tasks.filter(t=>t.status==="done").length},tasks});
     }
-    value={status:out.length?"available":"no_data",asOf,boards:out,possiblyTruncated:boards.length===100||matched.length>selected.length||out.some(b=>b.possiblyTruncated),limitations:"Только доски с членством пользователя и точной привязкой к выбранному объекту. Сводка только по возвращённым задачам; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."};
+    const possiblyTruncated=boards.length===100||matched.length>selected.length||out.some(b=>b.possiblyTruncated);
+    value={status:out.length?"available":"no_data",asOf,boards:out,possiblyTruncated,executionSummary:summarizeTaskExecution(executionRows,asOf,possiblyTruncated),limitations:"Только доски с членством пользователя и точной привязкой к выбранному объекту. Сводка только по возвращённым задачам; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."};
    }
   }else if(name==="dumich_documents"){
    const documents=(await createPostgresDocumentRepository({pool:tenantPool,actor}).list()).filter(d=>d.objectId===object.id);

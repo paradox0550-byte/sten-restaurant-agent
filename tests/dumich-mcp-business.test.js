@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {handleDumichMcp} from "../src/api/dumich-mcp-handler.js";
 import {createDumraufApiHandler} from "../src/api/handler.js";
-import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs} from "../src/api/dumich-mcp-business.js";
+import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs,summarizeTaskExecution} from "../src/api/dumich-mcp-business.js";
 const a="10000000-0000-4000-8000-000000000001",b="20000000-0000-4000-8000-000000000001";
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
 const actor={tenantId:"tenant-a",actorId:"alice",role:"owner",businessAuthorized:true};
@@ -134,4 +134,34 @@ test("integration MCP returns current-revision sanitized facts; missing facts st
  const r=unwrap(await call(f,"dumich_integrations",{objectId:a},{env:{...env,DUMICH_CONNECT_ENABLED:"true"}}));
  assert.equal(r.connections.length,2);assert.equal(r.connections[0].history.recentDays,30);assert.equal(r.connections[0].lastSyncAt,"2026-12-14T20:00:00.000Z");assert.equal(r.connections[1].factsAvailable,false);assert.equal(r.connections[1].telegram,null);assert.ok(!JSON.stringify(r).includes("PRIVATE_"));
  assert.equal((await call(f,"dumich_integrations",{objectId:b},{env:{...env,DUMICH_CONNECT_ENABLED:"true"}})).result.isError,true);
+});
+
+
+test("task execution summary includes current workload, priorities, unknown deadlines and safe review status",async()=>{
+ const f=fixture({sections:["tasks"],taskRows:[
+ {id:"task-a",title:"PRIVATE_TITLE",status:"review",assigneeId:"PRIVATE_EMPLOYEE_A",dueAt:"2026-12-14T20:00:00Z",auditData:{priority:"high",sourceStatus:"✅ Выполнена"}},
+ {id:"task-b",status:"new",assigneeId:"PRIVATE_EMPLOYEE_A",dueAt:null,auditData:{priority:"critical"}},
+ {id:"task-c",status:"in_progress",assigneeId:"PRIVATE_EMPLOYEE_B",dueAt:"2026-12-15T12:00:00Z",auditData:{priority:"normal"}},
+ {id:"task-d",status:"new",assigneeId:null,dueAt:null},
+ {id:"task-e",status:"done",assigneeId:"PRIVATE_EMPLOYEE_B",dueAt:"2026-12-14T12:00:00Z",auditData:{priority:"critical"}},
+ {id:"task-f",status:"unknown",assigneeId:"PRIVATE_EMPLOYEE_C"}
+ ]});
+ const r=unwrap(await call(f,"dumich_tasks",{objectId:a},{env:{...env,DUMICH_TASK_BOARDS_ENABLED:"true"},clock:()=>"2026-12-15T00:00:00Z"}));
+ const s=r.executionSummary;
+ assert.equal(s.open,4);assert.equal(s.overdue,1);assert.equal(s.awaitingReview,1);assert.equal(s.withoutDeadline,2);
+ assert.equal(s.dueWithin24h,1);assert.equal(s.unassigned,1);assert.equal(s.doneAtSnapshot,1);assert.equal(s.unknownStatus,1);
+ assert.equal(s.assignedPeopleAmongReturned,2);assert.deepEqual(s.workload.map(w=>w.open),[2,1]);
+ assert.deepEqual(s.priorityList.map(t=>t.id),["task-b","task-a"]);
+ assert.equal(JSON.stringify(r).includes("PRIVATE_"),false);
+ assert.equal(JSON.stringify(f.events).includes("PRIVATE_"),false);
+ assert.equal(f.events.length,1);
+});
+test("task execution summary handles empty, truncated, unknown clock and same assignee across boards",()=>{
+ const row=(id,boardId,assigneeId)=>({boardId,assigneeId,task:{id,status:"new",assigned:true,dueAt:null,priority:null,overdue:null}});
+ const s=summarizeTaskExecution([row("one","board-a","PRIVATE_A"),row("two","board-b","PRIVATE_A"),row("three","board-b","")],null,true);
+ assert.equal(s.possiblyTruncated,true);assert.equal(s.open,3);assert.equal(s.overdue,null);assert.equal(s.dueWithin24h,null);
+ assert.equal(s.assignedPeopleAmongReturned,1);assert.equal(s.workload[0].open,2);assert.equal(s.unresolvedAssignee,1);
+ assert.equal(JSON.stringify(s).includes("PRIVATE_A"),false);
+ const empty=summarizeTaskExecution([],"2026-12-15T00:00:00Z");
+ assert.equal(empty.coverage,"no_returned_tasks");assert.equal(empty.open,0);assert.deepEqual(empty.priorityList,[]);
 });

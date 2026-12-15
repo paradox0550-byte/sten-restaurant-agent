@@ -150,3 +150,8 @@ Dev: checked that migration 030 (object/section grants) was missing although the
 ### R12 — защищённый логический backup рабочего контура
 
 Подготовлены manual/scheduled workflow с выключенными live gates, шифрование до upload, проверка SHA-256, отдельный synthetic restore CI и [инструкция COO Backup](COO_BACKUP_RU.md). Реальная роль и внешнее хранилище ещё не настроены; live backup/restore не выполнены. Не активировать до отдельной приёмки, stable gate остаётся NO-GO.
+
+
+### R01/R02/R03 — исполнительская дисциплина Plugin 2.0
+
+Расширен текущий read-only dumich_tasks (срез, обезличенная нагрузка и приоритетные задачи), дополнительные scopes/Telegram text ingestion/approved writes/daily report описаны в docs/chatgpt-mcp-connector-setup-ru.md. Не менялись база, OAuth grants, текущий runtime или рабочие чаты. Live acceptance остаётся BLOCKED.
