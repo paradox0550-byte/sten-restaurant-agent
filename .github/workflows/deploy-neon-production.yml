@@ -55,6 +55,8 @@ jobs:
           test -n "$NEON_AUTH_ISSUER" || (echo "Missing NEON_AUTH_ISSUER repository secret" && exit 1)
           test -n "$NEON_AUTH_JWKS_URL" || (echo "Missing NEON_AUTH_JWKS_URL repository secret" && exit 1)
 
+      - name: Assemble canonical expert core
+        run: npm run build:knowledge-core
       - name: Deploy to Neon production
         env:
           DUMICH_MCP_CLIENT_ID: XAfBjaYvKlmvLcjjVdQbLZNwMAwLFiXE

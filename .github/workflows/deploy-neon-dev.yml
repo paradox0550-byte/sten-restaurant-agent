@@ -46,6 +46,8 @@ jobs:
       - name: Scan tracked source for secrets
         run: npm run scan:secrets
 
+      - name: Assemble canonical expert core
+        run: npm run build:knowledge-core
       - name: Deploy only to Neon dev branch
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}

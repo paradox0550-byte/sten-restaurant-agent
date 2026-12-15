@@ -26,6 +26,7 @@ jobs:
       - run: npm run validate:package
       - run: npm run scan:secrets
       - run: bash scripts/build-graphite-pages.sh
+      - run: npm run build:knowledge-core
       - name: Deploy accepted Dev source only
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}

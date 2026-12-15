@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import {buildKnowledgeCore,knowledgeCoreManifest} from "./knowledge-core-source.js";
+import {createHash} from "node:crypto";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = path.join(root, "providers/chatgpt/plugin-source");
@@ -85,6 +87,39 @@ for (const [relativeSource, outputName] of extraReferences) {
   if (!fs.existsSync(canonical)) fail("missing canonical adapter reference: " + relativeSource);
   fs.copyFileSync(canonical, path.join(referenceOutput, outputName));
 }
+// Assemble the full expert coverage from the same canonical source as ALEX.
+const core=buildKnowledgeCore(root);
+const refRelative="skills/dumrauf-core-knowledge/references/";
+const manifestCore=knowledgeCoreManifest(core);
+const safeOutput=(relative,content)=>{
+ const target=path.resolve(packageDir,relative);
+ if(!target.startsWith(packageDir+path.sep))fail("invalid knowledge destination");
+ fs.mkdirSync(path.dirname(target),{recursive:true});
+ fs.writeFileSync(target,content);
+};
+const canonicalCopy=(relative,destination)=>safeOutput(destination,fs.readFileSync(path.join(root,relative),"utf8"));
+for(const record of manifestCore.records){
+ const doc=core.documents.find(d=>d.id===record.id);
+ const basename=path.basename(doc.sourcePath);
+ let relative;
+ if(doc.kind==="skill")relative=doc.sourcePath.replace("providers/chatgpt/plugin-source/","");
+ else if(doc.kind==="knowledge")relative=refRelative+basename;
+ else if(doc.kind==="process")relative=refRelative+"STAGE_11/PROCESS_CARDS/"+basename;
+ else if(doc.kind==="project")relative=refRelative+"project-skills/"+basename;
+ else if(doc.kind==="domain")relative=refRelative+"restaurant-management-domains.json";
+ if(!relative)fail("unknown knowledge kind");
+ if(doc.kind==="process"||doc.kind==="project")safeOutput(relative,doc.content);
+ else if(doc.kind==="domain")canonicalCopy(doc.sourcePath,relative);
+ record.pluginPath=relative;
+ const assembled=fs.readFileSync(path.join(packageDir,relative),"utf8");
+ if(doc.kind!=="domain"&&createHash("sha256").update(assembled).digest("hex")!==doc.contentHash)fail("assembled content mismatch: "+record.id);
+ if(doc.kind==="domain"&&createHash("sha256").update(assembled).digest("hex")!==doc.sourceHash)fail("taxonomy hash mismatch");
+}
+for(const name of ["MASTER_REGISTER_77.md","FINAL_ARCHITECTURE_AND_QUALITY_GATE_RU.md"])canonicalCopy("docs/STAGE_11/"+name,refRelative+"STAGE_11/"+name);
+canonicalCopy("docs/STAGE_11_77_INDIVIDUAL_EVIDENCE_CARDS_RU.md",refRelative+"STAGE_11/STAGE_11_77_INDIVIDUAL_EVIDENCE_CARDS_RU.md");
+canonicalCopy("knowledge/evidence/registry.json",refRelative+"evidence-registry.json");
+safeOutput(refRelative+"knowledge-core-manifest.json",JSON.stringify(manifestCore,null,2)+"\n");
+console.log("Shared knowledge revision "+core.revision+"; "+JSON.stringify(core.counts));
 let revision = process.env.GITHUB_SHA || "unknown";
 if (revision === "unknown") {
   try { revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(); }

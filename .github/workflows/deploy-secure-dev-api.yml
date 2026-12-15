@@ -32,6 +32,7 @@ jobs:
           name: graphite-company-dev-preview
           path: _site
           retention-days: 14
+      - run: npm run build:knowledge-core
       - name: Deploy company registry API to confirmed Dev branch only
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}

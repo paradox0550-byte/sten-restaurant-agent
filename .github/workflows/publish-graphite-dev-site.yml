@@ -76,6 +76,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - run: npm run build:knowledge-core
       - name: Deploy accepted Dev API source, retain existing environment
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
@@ -91,7 +92,7 @@ jobs:
           test -n "$DUMRAUF_API_TOKEN"
           url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
           curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" -o /tmp/health.json
-          jq -e '.status=="ok" and .database=="neondb" and .secureRuntime.ready==true and .secureRuntime.features.organization==true and .secureRuntime.features.connect==true' /tmp/health.json
+          jq -e '.status=="ok" and .database=="neondb" and .secureRuntime.ready==true and .secureRuntime.features.organization==true and .secureRuntime.features.connect==true and .knowledgeCore.status=="loaded" and .knowledgeCore.counts.process==77 and .knowledgeCore.counts.skill==28 and .knowledgeCore.counts.project==11 and .knowledgeCore.counts.knowledge==9 and .knowledgeCore.counts.domain==36' /tmp/health.json
           test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
   publish:
     needs: [build,api]
