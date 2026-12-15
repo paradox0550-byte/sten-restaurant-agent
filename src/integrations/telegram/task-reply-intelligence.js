@@ -22,7 +22,7 @@ function current(c,now){
  if(!Number.isFinite(now)||c.webhookVerified!==true||c.connectionActive!==true||c.bindingCurrent!==true||c.objectActive!==true||
  c.groupNoticeConfirmed!==true||c.groupReplyCollectionAllowed!==true||c.assigneeActive!==true||c.assigneeOnBoard!==true||
  c.assigneeReplyOptIn!==true||c.recipientBindingCurrent!==true||c.dispatchCurrent!==true||
- !["new","in_progress","review","done"].includes(c.taskStatus)||!Number.isInteger(c.retentionDays)||c.retentionDays<1||c.retentionDays>7||
+ !["new","in_progress","review","done"].includes(c.taskStatus)||!Number.isInteger(c.retentionDays)||c.retentionDays<1||c.retentionDays>30||
  !Number.isFinite(date(c.consentFrom))||!Number.isFinite(date(c.consentUntil))||date(c.consentFrom)>now||date(c.consentUntil)<=now||
  !Number.isFinite(date(c.sentAt))||date(c.sentAt)>now)throw fail();
 }

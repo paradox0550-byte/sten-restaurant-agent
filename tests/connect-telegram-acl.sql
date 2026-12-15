@@ -163,15 +163,18 @@ SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','al
 DO $fn$
 DECLARE c uuid:='70000000-0000-4000-8000-000000000001'; k uuid:='90000000-0000-4000-8000-000000000099'; o uuid:='10000000-0000-4000-8000-000000000001'; g uuid; v jsonb; e jsonb; d jsonb; s timestamptz;
 BEGIN
- PERFORM dumich_telegram.reply_consent('enable',c,'-123',NULL,2);
+ BEGIN PERFORM dumich_telegram.reply_consent('enable',c,'-123',NULL,31);RAISE EXCEPTION '31-day retention allowed';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ PERFORM dumich_telegram.reply_consent('enable',c,'-123',NULL,30);
  g:=(dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL)#>>'{groups,0,groupId}')::uuid;
  IF dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','12345') IS NOT NULL THEN RAISE EXCEPTION 'missing individual consent';END IF;
+ -- Webhook intentionally clears actor context; user operations start a fresh authenticated lease.
+ PERFORM set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
  PERFORM dumich_telegram.reply_consent('opt_in',NULL,NULL,g,NULL);
  IF dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','99999') IS NOT NULL OR dumich_telegram.reply_capture(c,repeat('a',64),'-999','399','12345') IS NOT NULL THEN RAISE EXCEPTION 'sender or chat bypass';END IF;
  v:=dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','12345');
  IF v->>'taskId' IS DISTINCT FROM k::text THEN RAISE EXCEPTION 'missing verified context';END IF;
  s:=date_trunc('milliseconds',now());
- e:=jsonb_build_object('messageId','400','receivedAt',s,'expiresAt',least(s+interval '48 hours',(v->>'consentUntil')::timestamptz),'keyVersion','fixture-v1','iv',repeat('A',16),'ciphertext','YQ==','tag',repeat('A',22)||'==');
+ e:=jsonb_build_object('messageId','400','receivedAt',s,'expiresAt',least(s+interval '720 hours',(v->>'consentUntil')::timestamptz),'keyVersion','fixture-v1','iv',repeat('A',16),'ciphertext','YQ==','tag',repeat('A',22)||'==');
  IF NOT dumich_telegram.reply_store(c,repeat('a',64),'-123','399','12345',v,e) THEN RAISE EXCEPTION 'reply not stored';END IF;
  IF dumich_telegram.reply_store(c,repeat('a',64),'-123','399','12345',v,e) THEN RAISE EXCEPTION 'duplicate reply';END IF;
  PERFORM set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
@@ -179,6 +182,27 @@ BEGIN
  d:=dumich_telegram.reply_read(o,k);
  IF jsonb_array_length(d->'rows')<>1 OR d#>>'{rows,0,record,ciphertext}' IS DISTINCT FROM 'YQ==' THEN RAISE EXCEPTION 'missing stored envelope';END IF;
  BEGIN PERFORM dumich_telegram.reply_read('10000000-0000-4000-8000-000000000002',k);RAISE EXCEPTION 'foreign object';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $fn$;
+-- Only in the disposable fixture: add one expired envelope and assert lease-gated deletion.
+RESET ROLE;
+INSERT INTO dumich_telegram.task_replies(tenant_id,consent_id,connection_id,chat_id,message_id,board_id,task_id,assignment_epoch,received_at,expires_at,key_version,iv,ciphertext,tag)
+ SELECT tenant_id,consent_id,connection_id,chat_id,'401',board_id,task_id,assignment_epoch,now()-interval '720 hours',now()-interval '1 hour',key_version,iv,ciphertext,tag
+ FROM dumich_telegram.task_replies WHERE tenant_id='tenant-a' AND message_id='400';
+SET ROLE dumich_engine_worker;
+DO $fn$ BEGIN
+ BEGIN PERFORM dumich_telegram.purge_expired_replies(gen_random_uuid());RAISE EXCEPTION 'purge without lease';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ IF dumich_telegram.purge_expired_replies('40000000-0000-4000-8000-000000000001')<>1 THEN RAISE EXCEPTION 'expired reply not purged';END IF;
+END $fn$;
+RESET ROLE;
+DO $fn$ BEGIN
+ IF (SELECT count(*) FROM dumich_telegram.task_replies WHERE tenant_id='tenant-a')<>1 OR NOT EXISTS(SELECT 1 FROM dumich_telegram.task_replies WHERE tenant_id='tenant-a' AND message_id='400') THEN RAISE EXCEPTION 'purge removed active reply';END IF;
+END $fn$;
+SET ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+DO $fn$
+DECLARE c uuid:='70000000-0000-4000-8000-000000000001'; k uuid:='90000000-0000-4000-8000-000000000099'; o uuid:='10000000-0000-4000-8000-000000000001'; g uuid;
+BEGIN
+ g:=(dumich_telegram.reply_consent('list',NULL,NULL,NULL,NULL)#>>'{groups,0,groupId}')::uuid;
  PERFORM dumich_telegram.reply_consent('stop',NULL,NULL,g,NULL);
  IF jsonb_array_length(dumich_telegram.reply_read(o,k)->'rows')<>0 THEN RAISE EXCEPTION 'revoked reply visible';END IF;
  IF dumich_telegram.reply_capture(c,repeat('a',64),'-123','399','12345') IS NOT NULL THEN RAISE EXCEPTION 'revoked capture';END IF;

@@ -11,16 +11,16 @@ GRANT CREATE ON SCHEMA dumich_telegram TO dumich_reply_acl,dumich_reply_purge;
 GRANT USAGE ON SCHEMA dumich_telegram TO dumich_engine_worker;
 CREATE TABLE dumich_telegram.reply_groups(
  tenant_id text NOT NULL,id uuid NOT NULL DEFAULT gen_random_uuid(),connection_id uuid NOT NULL,chat_id text NOT NULL,object_id uuid NOT NULL,
- connection_revision bigint NOT NULL,retention_days integer NOT NULL CHECK(retention_days BETWEEN 1 AND 7),
+ connection_revision bigint NOT NULL,retention_days integer NOT NULL CHECK(retention_days BETWEEN 1 AND 30),
  consent_from timestamptz NOT NULL DEFAULT now(),consent_until timestamptz NOT NULL,approved_by text NOT NULL,
  PRIMARY KEY(tenant_id,id),UNIQUE(tenant_id,connection_id,chat_id),
- CHECK(consent_until>consent_from AND consent_until<=consent_from+interval '7 days'));
+ CHECK(consent_until>consent_from AND consent_until<=consent_from+interval '720 hours'));
 CREATE TABLE dumich_telegram.reply_optins(
  tenant_id text NOT NULL,id uuid NOT NULL DEFAULT gen_random_uuid(),group_id uuid NOT NULL,actor_id text NOT NULL,recipient_revision bigint NOT NULL,
  consent_from timestamptz NOT NULL DEFAULT now(),consent_until timestamptz NOT NULL,
  PRIMARY KEY(tenant_id,id),UNIQUE(tenant_id,group_id,actor_id),
  FOREIGN KEY(tenant_id,group_id) REFERENCES dumich_telegram.reply_groups(tenant_id,id) ON DELETE CASCADE,
- CHECK(consent_until>consent_from AND consent_until<=consent_from+interval '7 days'));
+ CHECK(consent_until>consent_from AND consent_until<=consent_from+interval '720 hours'));
 CREATE TABLE dumich_telegram.task_replies(
  tenant_id text NOT NULL,consent_id uuid NOT NULL,connection_id uuid NOT NULL,chat_id text NOT NULL,message_id text NOT NULL CHECK(message_id ~ '^[1-9][0-9]{0,19}$'),
  board_id uuid NOT NULL,task_id uuid NOT NULL,assignment_epoch bigint NOT NULL,received_at timestamptz NOT NULL,expires_at timestamptz NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE dumich_telegram.task_replies(
  PRIMARY KEY(tenant_id,connection_id,chat_id,message_id),
  FOREIGN KEY(tenant_id,consent_id) REFERENCES dumich_telegram.reply_optins(tenant_id,id) ON DELETE CASCADE,
  FOREIGN KEY(tenant_id,board_id,task_id) REFERENCES dumich_tasks.tasks(tenant_id,board_id,task_id) ON DELETE CASCADE,
- CHECK(expires_at>received_at AND expires_at<=received_at+interval '7 days'));
+ CHECK(expires_at>received_at AND expires_at<=received_at+interval '720 hours'));
 CREATE INDEX task_replies_expiry ON dumich_telegram.task_replies(expires_at);
 CREATE INDEX task_replies_task ON dumich_telegram.task_replies(tenant_id,board_id,task_id,received_at DESC);
 DO $fn$ DECLARE tab regclass;BEGIN
@@ -98,12 +98,12 @@ BEGIN
   IF r NOT IN ('owner','admin') OR k IS NULL OR ch IS NULL THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(t||':'||k::text||':'||ch,0));
   IF op='enable' THEN
-   IF days IS NULL OR days NOT BETWEEN 1 AND 7 THEN RAISE EXCEPTION 'Invalid retention' USING ERRCODE='22023'; END IF;
+   IF days IS NULL OR days NOT BETWEEN 1 AND 30 THEN RAISE EXCEPTION 'Invalid retention' USING ERRCODE='22023'; END IF;
    SELECT * INTO route FROM dumich_telegram.reply_routes() x WHERE x.connection_id=k AND x.chat_id=ch;
    IF NOT FOUND THEN RAISE EXCEPTION 'Group unavailable' USING ERRCODE='42501'; END IF;
    IF EXISTS(SELECT 1 FROM dumich_telegram.reply_groups WHERE tenant_id=t AND connection_id=k AND chat_id=ch AND consent_until>now()) THEN RAISE EXCEPTION 'Revoke previous policy first' USING ERRCODE='22023'; END IF;
    DELETE FROM dumich_telegram.reply_groups WHERE tenant_id=t AND connection_id=k AND chat_id=ch;
-   INSERT INTO dumich_telegram.reply_groups(tenant_id,connection_id,chat_id,object_id,connection_revision,retention_days,consent_until,approved_by) VALUES(t,k,ch,route.object_id,route.revision,days,now()+interval '7 days',a);
+   INSERT INTO dumich_telegram.reply_groups(tenant_id,connection_id,chat_id,object_id,connection_revision,retention_days,consent_until,approved_by) VALUES(t,k,ch,route.object_id,route.revision,days,now()+interval '720 hours',a);
   ELSE DELETE FROM dumich_telegram.reply_groups WHERE tenant_id=t AND connection_id=k AND chat_id=ch;
   END IF;
  ELSIF op IN ('opt_in','stop') THEN

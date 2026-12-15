@@ -42,3 +42,13 @@ test("ciphertext is bound to consent revision, assignment, task, chat, identity,
  for(const patch of [{taskId:uid(9)},{chatId:"-321"},{connectionRevision:4},{assignmentEpoch:2},{consentRevision:2},{assigneeId:"different"},{consentId:uid(10)},{assigneeTelegramId:"999"}])assert.throws(()=>v.open(r,{...c,...patch},access,{now}));
  for(const patch of [{messageId:"102"},{receivedAt:"2026-12-15T11:59:58Z"},{expiresAt:"2026-12-17T00:00:00Z"},{keyVersion:"fixture-v2"},{tag:Buffer.alloc(16).toString("base64")}])assert.throws(()=>v.open({...r,...patch},c,access,{now}));
 });
+
+test("30-day maximum with exact elapsed hours and consent cutoff",()=>{
+ const long={...c,retentionDays:30,consentUntil:new Date(now+30*86400000).toISOString()};
+ const r=v.seal(update(),long,{now});
+ assert.equal(Date.parse(r.expiresAt)-Date.parse(r.receivedAt),30*86400000);
+ assert.throws(()=>v.seal(update(),{...long,retentionDays:31},{now}));
+ const cutoff={...long,consentUntil:new Date(now+10*86400000).toISOString()};
+ assert.equal(v.seal(update(),cutoff,{now}).expiresAt,cutoff.consentUntil);
+ assert.throws(()=>v.open(r,long,{...access,grantExpiresAt:new Date(now+31*86400000).toISOString()},{now:Date.parse(r.expiresAt)}));
+});

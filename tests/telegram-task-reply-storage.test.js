@@ -14,7 +14,7 @@ test("reply features default off, only Dev, no reads without signed scope and li
 test("consent endpoint rejects unknown fields, missing confirmation and manager group enable",async()=>{
  const json=(b,s=200)=>new Response(JSON.stringify(b),{status:s});
  const run=(b,a=actor)=>handleReplyConsent({request:new Request("https://example.test/v1/telegram/reply-consent",{method:"POST",body:JSON.stringify(b)}),actor:a,env,json,readJson:r=>r.json()});
- for(const b of [{op:"opt_in",groupId:uuid,confirm:false},{op:"opt_in",groupId:uuid,confirm:true,actorId:"other"},{op:"enable",connectionId:uuid,chatId:"-123",retentionDays:8,confirm:true}])assert.equal((await run(b)).status,400);
+ for(const b of [{op:"opt_in",groupId:uuid,confirm:false},{op:"opt_in",groupId:uuid,confirm:true,actorId:"other"},{op:"enable",connectionId:uuid,chatId:"-123",retentionDays:31,confirm:true}])assert.equal((await run(b)).status,400);
  assert.equal((await run({op:"enable",connectionId:uuid,chatId:"-123",retentionDays:1,confirm:true},{...actor,role:"manager"})).status,403);
 });
 test("task response tool is visible only with paired explicit Telegram scope and both flags",async()=>{

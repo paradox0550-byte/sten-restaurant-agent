@@ -140,8 +140,12 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/backup-working-db.sh scripts/backup-encrypt.sh
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age
+          if ! command -v age >/dev/null || ! command -v age-keygen >/dev/null; then
+            # Use only the runner's signed Ubuntu sources, not unrelated third-party repositories.
+            test -f /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update -qq
+            sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y --no-install-recommends age
+          fi
           tmp=$(mktemp -d)
           trap 'docker rm -f coo-backup-fixture >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
           age-keygen -o "$tmp/fixture.key" 2>/dev/null
