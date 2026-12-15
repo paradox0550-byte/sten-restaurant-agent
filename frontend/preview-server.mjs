@@ -42,7 +42,7 @@ createServer(async (req, res) => {
     const isRoute=/^\/(?:home|analytics|objects|tasks|integrations|finance|knowledge|guests|alex|settings|operations|people|marketing|audits|communications)\/?$/.test(pathname);
     const routeShell=isRoute&&built?pathname.replace(/\/$/,"")+"/index.html":null;
     if(pathname==="/"||isRoute)pathname="/index.html";
-    if(!/^\/(?:index\.html|app\.js|styles\.css|task-boards\.css|graphite-v2\.css|vendor\/exceljs\.min\.js|design-system\/(?:tokens|components|responsive)\.css|frontend\/(?:finance-input|management-overview|guest-analytics|premium-bonus-import|business-ui|business-workspaces)\.js|src\/integrations\/loyalty\/historical-analytics\.js|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js)$/.test(pathname)){res.writeHead(404).end();return;}
+    if(!/^\/(?:index\.html|app\.js|styles\.css|task-boards\.css|graphite-v2\.css|vendor\/exceljs\.min\.js|design-system\/(?:tokens|components|responsive)\.css|frontend\/(?:finance-input|management-overview|guest-analytics|premium-bonus-import|business-ui|business-workspaces|marketing-ui)\.js|src\/integrations\/loyalty\/(?:historical-analytics|marketing-planner)\.js|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js)$/.test(pathname)){res.writeHead(404).end();return;}
     const isIndex=pathname==="/index.html";
     if(!built){
       if(pathname==="/vendor/exceljs.min.js")pathname="/node_modules/exceljs/dist/exceljs.min.js";
