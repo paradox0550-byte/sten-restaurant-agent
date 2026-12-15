@@ -38,3 +38,14 @@ test("decision references require own assistant message and are deduplicated acr
  allowed=false;await assert.rejects(createOne("Report"));
  assert.equal(writes,1);
 });
+
+test("confirmed task and Telegram queue are committed atomically, failures roll back",async()=>{
+ const calls=[];let failure=false;
+ const pool={connect:async()=>({release(){},async query(q,args){calls.push(q);if(q.startsWith("SELECT 1"))return {rowCount:1};if(q.includes("source_key=$3"))return {rows:[]};if(q.includes("enqueue_board_delivery")){if(failure)throw Error("recipient unavailable");return {rows:[{state:"pending"}]};}return {rows:[]};}})};
+ const repo=create({pool,actor:{id:"a",tenantId:"t",role:"owner"}});
+ const input={title:"Report",boardId:"board",assigneeId:"chef",plan:{source:{kind:"manual",id:"request"},objectId:"object",dueDate:"2026-12-15",criterion:"signed",priority:"high",dispatch:{connectionId:"connection",chatId:"-123",revision:3}}};
+ assert.equal((await repo.createTask(input)).delivery,"pending");
+ assert.ok(calls.findIndex(q=>q.includes("create_task"))<calls.findIndex(q=>q.includes("enqueue_board_delivery")));
+ assert.ok(calls.findIndex(q=>q.includes("enqueue_board_delivery"))<calls.indexOf("COMMIT"));
+ calls.length=0;failure=true;await assert.rejects(repo.createTask(input));assert.ok(calls.includes("ROLLBACK"));assert.ok(!calls.includes("COMMIT"));
+});

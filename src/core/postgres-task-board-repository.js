@@ -38,13 +38,15 @@ export function createPostgresTaskBoardRepository({pool,actor}){
      if(found.rowCount!==1)throw Error("Доступ запрещён");
     }
     const key="decision."+digest([tenantId,id,boardId.toLowerCase(),source]);
-    const fingerprint=digest([title,assigneeId,dueDate,criterion,priority,plan.objectId]);
+    const fingerprint=digest([title,assigneeId,dueDate,criterion,priority,plan.objectId,...(plan.dispatch?[plan.dispatch.connectionId,plan.dispatch.chatId,plan.dispatch.revision]:[])]);
     await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[key]);
     const previous=(await c.query("SELECT task_id AS id,title,status,audit_data->>'digest' AS digest FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 AND source_key=$3",[tenantId,boardId,key])).rows[0];
     if(previous)return {id:previous.id,status:previous.status,duplicate:true,conflict:previous.digest!==fingerprint};
     await c.query("SELECT set_config('app.task_plan',$1,true)",[JSON.stringify({task:taskId,board:boardId.toLowerCase(),key,digest:fingerprint,source:source.kind,dueDate,criterion,priority})]);
    }
-   await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[boardId,taskId,title,assigneeId]);return {id:taskId,title,status:"new"};
+   await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[boardId,taskId,title,assigneeId]);
+   const delivery=plan?.dispatch?(await c.query("SELECT dumich_connect.enqueue_board_delivery($1::uuid,$2::uuid,$3::uuid,$4,$5::bigint) AS state",[boardId,taskId,plan.dispatch.connectionId,plan.dispatch.chatId,plan.dispatch.revision])).rows[0].state:null;
+   return {id:taskId,title,status:"new",...(delivery?{delivery}:{})};
   });},
   addMember:({boardId,actorId,memberRole})=>{writable();if(typeof actorId!=="string"||!actorId.trim()||!["editor","viewer"].includes(memberRole))throw Error("Некорректный участник");return transaction(async c=>{
    await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,\'add\',$3)",[boardId,actorId,memberRole]);return {actorId,role:memberRole};
@@ -61,6 +63,7 @@ export function createPostgresTaskBoardRepository({pool,actor}){
   reviewAudit:({boardId,taskId,revision,decision,evidence})=>{writable();return transaction(async c=>{
    const r=await c.query("SELECT dumich_tasks.accept_audit_task($1::uuid,$2::uuid,$3::bigint,$4,$5) AS revision",[boardId,taskId,revision,decision,evidence]);return {id:taskId,revision:r.rows[0].revision,status:decision==="accept"?"done":"in_progress"};
   });},
+  telegram:({boardId})=>transaction(async c=>{const r=await c.query("SELECT dumich_connect.board_delivery_status($1::uuid) AS result",[boardId]);return r.rows[0].result;}),
   detail:({boardId})=>transaction(async c=>{
    const b=await c.query("SELECT b.board_id AS id,b.title,b.object_id AS \"objectId\",m.role FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id) WHERE b.tenant_id=$1 AND b.board_id=$2 AND m.actor_id=$3",[tenantId,boardId,id]);
    if(b.rowCount!==1)throw Error("Доска недоступна");

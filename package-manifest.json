@@ -524,6 +524,7 @@
     "migrations/036_dev_telegram_recheck.sql",
     "migrations/037_dev_connection_facts.sql",
     "migrations/038_dev_task_decisions.sql",
+    "migrations/039_dev_board_telegram_delivery.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",

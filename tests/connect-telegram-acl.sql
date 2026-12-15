@@ -36,6 +36,29 @@ DO $$ BEGIN
  IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','4','4','kitchen','normal') THEN RAISE EXCEPTION 'failed recheck accepted';END IF;
 END $$;
 ROLLBACK;
+-- Explicit board delivery: same object, verified recipient, duplicate-safe queue; no external send.
+BEGIN;
+RESET ROLE;
+INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) VALUES('tenant-a','60000000-0000-4000-8000-000000000001','alice',1,'owner');
+INSERT INTO dumich_tasks.tasks(tenant_id,board_id,task_id,title,assignee_id,due_at) VALUES('tenant-a','60000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000099','Delivery fixture','alice',now()+interval '1 day');
+SET ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',false),set_config('app.actor_id','alice',false);
+DO $fn$ BEGIN
+ IF jsonb_array_length(dumich_connect.board_delivery_status('60000000-0000-4000-8000-000000000001')->'routes')<>1 THEN RAISE EXCEPTION 'route missing'; END IF;
+ BEGIN PERFORM dumich_connect.enqueue_board_delivery('60000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000099','70000000-0000-4000-8000-000000000001','-123',3);RAISE EXCEPTION 'recipient consent bypass'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM dumich_connect.board_delivery_status('60000000-0000-4000-8000-000000000002');RAISE EXCEPTION 'board access bypass'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF has_table_privilege(current_user,'dumich_connect.telegram_task_dispatch','INSERT') THEN RAISE EXCEPTION 'direct queue write'; END IF;
+END $fn$;
+RESET ROLE;
+INSERT INTO dumich_connect.notify_recipients(tenant_id,connection_id,actor_id,chat_id,bot_id,opted_in) VALUES('tenant-a','70000000-0000-4000-8000-000000000001','alice','12345','12345',true);
+SET ROLE dumich_app_dev;
+DO $fn$ BEGIN
+ BEGIN PERFORM dumich_connect.enqueue_board_delivery('60000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000099','70000000-0000-4000-8000-000000000001','-999',3);RAISE EXCEPTION 'wrong route accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF dumich_connect.enqueue_board_delivery('60000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000099','70000000-0000-4000-8000-000000000001','-123',3)<>'pending' THEN RAISE EXCEPTION 'queue not created'; END IF;
+ IF dumich_connect.enqueue_board_delivery('60000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000099','70000000-0000-4000-8000-000000000001','-123',3)<>'pending' THEN RAISE EXCEPTION 'queue not idempotent'; END IF;
+ IF jsonb_array_length(dumich_connect.board_delivery_status('60000000-0000-4000-8000-000000000001')->'deliveries')<>1 THEN RAISE EXCEPTION 'duplicate queue'; END IF;
+END $fn$;
+ROLLBACK;
 SELECT dumich_connect.manage('pause','70000000-0000-4000-8000-000000000001','{"revision":3}');
 DO $$ BEGIN
  IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','2','2','kitchen','normal') THEN RAISE EXCEPTION 'paused webhook accepted';END IF;

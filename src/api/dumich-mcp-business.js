@@ -58,13 +58,13 @@ function safeConnection(c){
  const f=c.facts;
  const t=f?.telegram,h=f?.coverage;
  return {provider:c.provider,configured:bool(c.configured),enabled:bool(c.enabled),
-  state:choice(c.state,["draft","configured","verified","error","disconnected","paused","unverified","pending"]),
+  state:choice(c.state,["draft","configured","verified","error","disconnected","paused","unverified","pending","disabled"]),
   checkedAt:stamp(c.checked_at),factsAvailable:!!f,lastSyncAt:stamp(f?.syncAt),
   dataThrough:validBusinessDate(f?.through)?f.through:null,syncing:bool(f?.syncing),
   schedule:c.schedule?{enabled:bool(c.schedule.enabled),intervalMinutes:count(c.schedule.interval_minutes),nextAt:stamp(c.schedule.next_at),failures:count(c.schedule.failures)}:null,
   history:h?{recentDays:count(h.recent),coveredDays:count(h.archive),expectedDays:count(h.expected)}:null,
   telegram:t?{webhookRegistered:bool(t.registered),boundGroupCount:Array.isArray(t.groups)?t.groups.length:null,
-    receivedAt:stamp(t.receivedAt),sentAt:stamp(t.sentAt),delivery:choice(t.delivery,["queued","claimed","sent","failed","cancelled","uncertain","pending"])}:null,
+    receivedAt:stamp(t.receivedAt),sentAt:stamp(t.sentAt),delivery:choice(t.delivery,["queued","claimed","sent","failed","cancelled","uncertain","pending","sending"])}:null,
   lastEvent:f?.lastEvent?{at:stamp(f.lastEvent.at),outcome:choice(f.lastEvent.outcome,["success","error","cancelled"])}:null};
 }
 function safeTask(t,asOf){

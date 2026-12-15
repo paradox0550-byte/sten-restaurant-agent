@@ -225,7 +225,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
       }
       if (boardPath) {
         if (env.DUMICH_TASK_BOARDS_ENABLED !== "true") return json({error:"feature_disabled"},503);
-        return await handleTaskBoardRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool,json});
+        return await handleTaskBoardRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool,json,dispatchEnabled:env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&env.DUMICH_TELEGRAM_ENABLED==="true"&&env.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true"&&env.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"});
       }
       if (documentPath) return await handleDocumentRequest({request,path,actor:{id:actor,tenantId,role:authContext.role},pool:tenantPool,audit,clock,json});
       if (path === "/mcp") return await handleDumichMcp({ request, tenantId, actorId: actor, role:authContext.role,businessAuthorized:mcpBusinessAuthorized, env, pool: tenantPool, rawPool:pool,audit,clock });

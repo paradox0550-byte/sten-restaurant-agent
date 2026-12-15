@@ -13,13 +13,24 @@ function decisionPlan(p){
  else if(kind==="deviation"&&[s.metric,s.scope,s.unit,s.period].every(x=>text(x,200))&&[s.actual,s.target].every(Number.isFinite))
   source={kind,metric:s.metric.trim(),scope:s.scope.trim(),unit:s.unit.trim(),period:s.period.trim(),actual:s.actual,target:s.target};
  else return null;
- return {source,objectId:p.objectId,dueDate:p.dueDate,priority:p.priority,criterion:p.criterion.trim()};
+ let dispatch;
+ if("dispatch" in p){
+  const d=p.dispatch;
+  if(!p.objectId||!d||d.confirm!==true||!uuid.test(d.connectionId??"")||!/^-[0-9]{1,20}$/.test(d.chatId??"")||!Number.isSafeInteger(d.revision)||d.revision<0||Object.keys(d).some(k=>!["confirm","connectionId","chatId","revision"].includes(k)))return null;
+  dispatch={connectionId:d.connectionId.toLowerCase(),chatId:d.chatId,revision:d.revision};
+ }
+ return {source,objectId:p.objectId,dueDate:p.dueDate,priority:p.priority,criterion:p.criterion.trim(),...(dispatch?{dispatch}:{})};
 }
-export async function handleTaskBoardRequest({request,path,actor,pool,json}){
+export async function handleTaskBoardRequest({request,path,actor,pool,json,dispatchEnabled=false}){
  const parts=path.split("/").slice(3);
  const repo=createPostgresTaskBoardRepository({pool,actor});
  if(request.method==="GET"&&parts.length===0)return json({boards:await repo.list()});
  if(request.method==="GET"&&parts.length===1&&uuid.test(parts[0]))return json({board:await repo.detail({boardId:parts[0]})});
+ if(request.method==="GET"&&parts.length===2&&uuid.test(parts[0])&&parts[1]==="telegram"){
+  if(!dispatchEnabled)return json({error:"feature_disabled"},503);
+  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
+  return json(await repo.telegram({boardId:parts[0]}));
+ }
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  if(!["owner","admin","manager"].includes(actor.role))return json({error:"forbidden"},403);
  let body;try{const raw=await request.text();if(raw.length>(parts.length===2&&parts[1]==="action-plan"?240000:16384))return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
@@ -38,6 +49,7 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json}){
  if(parts.length===2&&kind==="tasks"&&title&&(body.assigneeId==null||typeof body.assigneeId==="string")){
   const plan=decisionPlan(body.plan);
   if("plan" in body&&(!plan||!body.assigneeId?.trim()))return json({error:"invalid_decision"},400);
+  if(plan?.dispatch&&(!dispatchEnabled||!["owner","admin"].includes(actor.role)))return json({error:"telegram_delivery_unavailable"},403);
   const task=await repo.createTask({boardId,title:body.title,assigneeId:body.assigneeId,plan});
   if(task.conflict)return json({error:"recommendation_already_used"},409);
   return json({task},task.duplicate?200:201);
