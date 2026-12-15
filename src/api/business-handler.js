@@ -1,4 +1,6 @@
 import {randomUUID} from "node:crypto";
+import {checkMarketingTransition} from "../integrations/loyalty/marketing-planner.js";
+import {createConnectRuntime} from "../integrations/connect-runtime.js";
 import {BUSINESS_MODULES,validBusinessId,validBusinessDate,validateBusinessRecord} from "../../frontend/business-workspaces.js";
 export async function handleBusinessRequest({request,path,pool,actor,env,json,readJson}){
  if(env.DUMICH_DEPLOYMENT_ENV!=="dev"||env.DUMICH_BUSINESS_ENABLED!=="true")return json({error:"feature_disabled"},503);
@@ -13,6 +15,13 @@ export async function handleBusinessRequest({request,path,pool,actor,env,json,re
  }else if(request.method==="POST"){
   try{record=validateBusinessRecord(module,await readJson(request,16000));}catch{return json({error:"invalid_record"},400);}
  }else return json({error:"method_not_allowed"},405);
+ const plan=record?.payload?.plan;
+ if(plan?.source&&["draft","approved"].includes(plan.state)){
+  try{
+   const report=await createConnectRuntime({pool,actor,env}).historicalGuestAnalytics(record.objectId,{start:plan.source.start,end:plan.source.end});
+   if(report.objectId!==record.objectId||String(report.sourceRevision)!==plan.source.revision)return json({error:"marketing_source_changed"},409);
+  }catch(e){return json({error:"marketing_source_unavailable"},e?.status===403?403:503);}
+ }
  const c=await pool.connect();let discard;
  try{
   await c.query(request.method==="GET"?"BEGIN READ ONLY":"BEGIN");
@@ -22,6 +31,16 @@ export async function handleBusinessRequest({request,path,pool,actor,env,json,re
    const r=await c.query("SELECT dumich_business.list_records($1,$2::uuid,$3::date,$4::date) AS result",filter);
    result=r.rows[0].result;
   }else{
+   if(module==="marketing"&&record.payload.plan){
+    let previous=null;
+    if(record.revision>0){
+     const prior=await c.query("SELECT dumich_business.list_records($1,$2::uuid,$3::date,$3::date) AS result",[module,record.objectId,record.workDate]);
+     const row=prior.rows[0]?.result?.records?.find(r=>r.id===record.id&&r.revision===record.revision);
+     if(!row?.payload?.plan)throw Object.assign(Error("marketing_record_changed"),{code:"40001"});
+     previous=row.payload.plan;
+    }
+    try{checkMarketingTransition(previous,record.payload.plan);}catch{throw Object.assign(Error("invalid_marketing_transition"),{code:"22023"});}
+   }
    const id=record.id??randomUUID();
    const r=await c.query("SELECT dumich_business.save_record($1::uuid,$2,$3::uuid,$4,$5::date,$6,$7::jsonb,$8) AS revision",[id,module,record.objectId,record.title,record.workDate,record.status,JSON.stringify(record.payload),record.revision]);
    result={id,revision:r.rows[0].revision};status=record.revision===0?201:200;

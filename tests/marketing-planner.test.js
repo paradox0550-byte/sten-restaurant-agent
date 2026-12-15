@@ -33,3 +33,15 @@ test("journal stores plans without granting dispatch or accepting foreign fields
  assert.throws(()=>validateMarketingPlan({...plan,recipientIds:["x"]}));assert.throws(()=>validateMarketingPlan({...plan,state:"handoff"}));assert.throws(()=>validateBusinessRecord("marketing",{...entry,status:"done"}));assert.equal(journalStatus("evaluated"),"done");
  assert.throws(()=>validateMarketingPlan({...plan,source:{...plan.source,end:plan.start}}));
 });
+
+import {checkMarketingTransition} from "../src/integrations/loyalty/marketing-planner.js";
+test("campaign states require explicit order and approved plan cannot silently change",()=>{
+ checkMarketingTransition(null,plan);
+ assert.throws(()=>checkMarketingTransition(null,{...plan,state:"approved"}));
+ const approved={...plan,state:"approved"};
+ checkMarketingTransition(plan,approved);
+ assert.throws(()=>checkMarketingTransition(approved,{...approved,state:"handoff",externalRef:"manual",offer:"different"}));
+ const handed={...approved,state:"handoff",externalRef:"manual"};
+ checkMarketingTransition(approved,handed);
+ assert.throws(()=>checkMarketingTransition(handed,{...handed,state:"draft"}));
+});

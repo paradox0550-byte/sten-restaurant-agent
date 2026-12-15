@@ -86,3 +86,17 @@ export function validateMarketingPlan(plan){
  return {method:MARKETING_METHOD,goal:plan.goal,state:plan.state,start:plan.start,end:plan.end,channel,offer,message,criterion,ownerRole,frequencyCap:plan.frequencyCap,source,assumptions,externalRef,result:result?.input??null};
 }
 export const journalStatus=state=>({draft:"open",approved:"in_progress",handoff:"in_progress",evaluated:"done",cancelled:"archived"})[state];
+
+export function allowedMarketingTransitions(state){
+ return ({draft:["draft","approved","cancelled"],approved:["handoff","cancelled"],handoff:["evaluated","cancelled"],evaluated:["evaluated"],cancelled:[]})[state]??[];
+}
+export function checkMarketingTransition(previous,next){
+ if(!previous){if(next.state!=="draft")throw Error("marketing_draft_required");return;}
+ if(!allowedMarketingTransitions(previous.state).includes(next.state))throw Error("invalid_marketing_transition");
+ if(previous.start!==next.start)throw Error("marketing_start_immutable");
+ if(previous.state!=="draft"){
+ const stable=p=>JSON.stringify(validateMarketingPlan({...p,state:"draft",externalRef:"",result:null}));
+ if(stable(previous)!==stable(next))throw Error("approved_plan_immutable");
+ if(["handoff","evaluated"].includes(previous.state)&&previous.externalRef!==next.externalRef)throw Error("external_reference_immutable");
+ }
+}
