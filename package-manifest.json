@@ -205,6 +205,7 @@
     ".github/workflows/integration-ci.yml",
     ".github/workflows/mcp-auth0-preflight.yml",
     ".github/workflows/neon-preview-branches.yml",
+    ".github/workflows/provision-coo-reply-key.yml",
     ".github/workflows/publish-coo-retention-worker.yml",
     ".github/workflows/publish-graphite-dev-site.yml",
     ".github/workflows/publish-release-assets.yml",

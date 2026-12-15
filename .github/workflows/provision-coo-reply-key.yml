@@ -1,0 +1,80 @@
+name: Dumich COO — Provision reply encryption key
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Enter PROVISION REPLY KEY to create the dedicated encryption secret; no collection is enabled'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dumich-graphite-pages
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 952db048c6ff85a94cbfd7469722ace3002a77e3
+          persist-credentials: false
+      - name: Check accepted revisions and operator approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = "PROVISION REPLY KEY"
+          test "$(git rev-parse HEAD)" = 952db048c6ff85a94cbfd7469722ace3002a77e3
+          for run in 49570927841 49571635099 49573346736; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e '.status=="completed" and .conclusion=="success"' >/dev/null
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:knowledge-core
+      - name: Generate once and provision dedicated key without revealing it
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          project=rough-cherry-52252655
+          branch=br-icy-union-bg1psn45
+          get_api(){ npx --yes neon@latest functions get dumraufapi --project-id "$project" --branch "$branch" --output json | jq -ce '(.data // .).active_deployment'; }
+          before=$(get_api)
+          jq -e '.id==82 and .status=="completed" and .config.DUMICH_MCP_BUSINESS_READ_ENABLED=="false"' <<<"$before" >/dev/null
+          names=$(jq -ce '.secrets | select(type=="array")' <<<"$before")
+          for name in DUMICH_TELEGRAM_REPLY_KEYS_JSON DUMICH_TELEGRAM_REPLY_ACTIVE_KEY; do
+            jq -e --arg n "$name" 'index($n)==null' <<<"$names" >/dev/null
+            jq -e --arg n "$name" '(.config // {})|has($n)|not' <<<"$before" >/dev/null
+          done
+          # Fresh 256-bit key; no artifacts, no plaintext logs or repo secrets.
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          keyring=$(jq -cn --arg k "$key" '{"v1":$k}')
+          echo "::add-mask::$keyring"
+          npx --yes neon@latest functions deploy dumraufapi --project-id "$project" --branch "$branch" --src functions/dumrauf-api.mjs --env "DUMICH_TELEGRAM_REPLY_KEYS_JSON=$keyring" --env DUMICH_TELEGRAM_REPLY_ACTIVE_KEY=v1
+          unset key keyring
+          for i in $(seq 1 12); do
+            after=$(get_api)
+            if jq -e '.id!=82 and .status=="completed"' <<<"$after" >/dev/null; then break; fi
+            sleep 5
+          done
+          jq -e '.id!=82 and .status=="completed" and (.secrets|index("DUMICH_TELEGRAM_REPLY_KEYS_JSON")!=null and index("DUMICH_TELEGRAM_REPLY_ACTIVE_KEY")!=null)' <<<"$after" >/dev/null
+          jq -e --argjson old "$names" '($old - .secrets | length)==0' <<<"$after" >/dev/null
+          test "$(jq -cS '.config // {}' <<<"$before")" = "$(jq -cS '.config // {}' <<<"$after")"
+          echo 'Dedicated key provisioned; existing secret names and config preserved. Collection remains disabled.'
+      - name: Verify existing API and unauthorized access denial
+        env:
+          DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech
+          curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" "$url/v1/health" | jq -e '.status=="ok" and .secureRuntime.ready==true' >/dev/null
+          test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
