@@ -31,6 +31,7 @@ export const businessSpecs=[
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
  ["dumich_tasks","Доски, открытые поручения, сроки, просрочки, явные приоритеты и обезличенная загрузка по количеству задач выбранного объекта. Только доски с действующим членством; это срез, не оценка производительности или отчёт за прошлые сутки.",{objectId:id},["objectId"]],
  ["dumich_daily_report","Предварительный отчёт директору на текущую дату объекта: открытые задачи, просрочки, приёмка, приоритеты, обезличенная загрузка. Дневные события и Telegram не подтверждены этим источником. Не отправляет сообщения.",{objectId:id},["objectId"]],
+ ["dumich_telegram_issues","Только классифицированные операционные сигналы разрешённых и действующих рабочих групп, связанные с доступными досками выбранного предприятия; период UTC до 31 дня. Не является чтением переписки или ответов.",period,periodKeys],
  ["dumich_documents","Метаданные доступных документов выбранного объекта. Без содержимого и персональных данных.",{objectId:id},["objectId"]],
  ["dumich_integrations","Сохранённое состояние, свежесть, покрытие истории и факты обмена выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
  ["dumich_business_audit","Сводка доступных журналов по объекту и периоду, без выдуманных данных и без заключения о соответствии законодательству.",period,periodKeys]
@@ -43,6 +44,7 @@ export function validateBusinessToolArgs(name,args){
  if(!spec||!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).some(k=>!spec[3].includes(k))||spec[3].some(k=>!Object.hasOwn(args,k)))throw fail("invalid_arguments","Укажите только предусмотренные параметры.");
  if(spec[3].includes("objectId")&&!validBusinessId(args.objectId))throw fail("invalid_arguments","Выберите объект из списка предприятий.");
  if(spec[3].includes("start")&&(!validBusinessDate(args.start)||!validBusinessDate(args.end)||args.end<args.start||(Date.parse(args.end)-Date.parse(args.start))/86400000>366))throw fail("invalid_arguments","Укажите корректный период не более 366 дней.");
+ if(name==="dumich_telegram_issues"&&(Date.parse(args.end)-Date.parse(args.start))/86400000>30)throw fail("invalid_arguments","Период до 31 дня включительно (UTC).");
  return {...args,...(args.objectId?{objectId:args.objectId.toLowerCase()}:{})};
 }
 const num=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
@@ -68,12 +70,29 @@ function safeConnection(c){
     receivedAt:stamp(t.receivedAt),sentAt:stamp(t.sentAt),delivery:choice(t.delivery,["queued","claimed","sent","failed","cancelled","uncertain","pending","sending"])}:null,
   lastEvent:f?.lastEvent?{at:stamp(f.lastEvent.at),outcome:choice(f.lastEvent.outcome,["success","error","cancelled"])}:null};
 }
+// Evidence is metadata of existing native task reports/manager review only.
+// A status or a text assertion is never sufficient to prove acceptance.
+export function safeTaskEvidence(t){
+ const a=t.auditData;
+ const reports=Array.isArray(a?.reports)?a.reports.filter(r=>r&&typeof r.actor==="string"&&r.actor.trim()&&stamp(r.at)&&Number.isSafeInteger(r.revision)&&r.revision>=0):[];
+ const latest=reports.slice().sort((x,y)=>y.revision-x.revision)[0];
+ const review=a?.acceptance;
+ const at=stamp(review?.at);
+ const decision=choice(review?.decision,["accept","return"]);
+ const validReview=!!(at&&decision&&typeof review.actorId==="string"&&review.actorId.trim()&&typeof review.evidence==="string"&&review.evidence.trim());
+ const accepted=t.status==="done"&&validReview&&decision==="accept"&&(!latest||Date.parse(at)>=Date.parse(stamp(latest.at)));
+ const returned=t.status==="in_progress"&&validReview&&decision==="return"&&(!latest||Date.parse(at)>=Date.parse(stamp(latest.at)));
+ return {reportCount:reports.length,latestReportAt:latest?stamp(latest.at):null,photoReported:latest?bool(latest.photo):null,
+  state:accepted?"accepted":returned?"returned":t.status==="review"?(latest?"submitted_for_review":"review_without_report_metadata"):t.status==="done"?"done_without_verified_acceptance":latest?"report_on_record":"no_report_metadata",
+  acceptanceAt:accepted?at:null,returnedAt:returned?at:null,
+  limitations:"Метаданные сохранённых отчётов и решения о приёмке; качество результата, снимок и текст не проверяются."};
+}
 function safeTask(t,asOf){
  const dueAt=stamp(t.dueAt),status=choice(t.status,["new","in_progress","review","done"]);
  return {id:t.id,status,assigned:!!t.assigneeId,dueAt,
   overdue:status==="done"?false:status&&dueAt&&asOf?Date.parse(dueAt)<Date.parse(asOf):null,
   priority:choice(t.auditData?.priority,["normal","high","critical"]),
-  reportedComplete:t.auditData?.sourceStatus==="✅ Выполнена"};
+  reportedComplete:t.auditData?.sourceStatus==="✅ Выполнена",evidence:safeTaskEvidence(t)};
 }
 // Current-state accountability summary. Request-local aliases only; no employee
 // IDs, names, task text or cross-request staff identifiers leave this function.
@@ -113,6 +132,9 @@ export function summarizeTaskExecution(rows,asOf,possiblyTruncated=false){
    String(a.task.id).localeCompare(String(b.task.id)));
  return {asOf,possiblyTruncated,coverage:rows.length?"returned_tasks_only":"no_returned_tasks",...counters(active),
   doneAtSnapshot:known.filter(({task})=>task.status==="done").length,
+  acceptedWithReviewAmongReturned:known.filter(({task})=>task.evidence?.state==="accepted").length,
+  doneWithoutVerifiedAcceptanceAmongReturned:known.filter(({task})=>task.evidence?.state==="done_without_verified_acceptance").length,
+  reviewWithReportAmongReturned:active.filter(({task})=>task.evidence?.state==="submitted_for_review").length,
   unknownStatus:rows.length-known.length,unassigned,unresolvedAssignee,assignedPeopleAmongReturned:groups.size,
   workload,priorityCandidatesAmongReturned:ranked.length,priorityList:ranked.slice(0,20).map(({boardId,task})=>({boardId,...task})),
   limitations:["Текущий срез возвращённых задач, не отчёт о завершениях за день.","Псевдонимы исполнителей действуют только в данном ответе; имена и идентификаторы не передаются.","Количество задач не является оценкой трудозатрат, эффективности или дисциплинарным рейтингом.","Приоритет только явно указанный; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."]};
@@ -171,14 +193,34 @@ async function readJournal(pool,actor,module,args){
   return {status:Number(d.total)?"available":"no_data",source:"Рабочий журнал Dumich COO",period:{start:args.start,end:args.end},total:Number(d.total),returned:rows.length,truncated:Number(d.total)>rows.length,records:rows.map(r=>cleanRecord(module,r))};
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
 }
+async function readTelegramIssues(pool,actor,args){
+ const c=await pool.connect();let discard;
+ try{
+  await c.query("BEGIN READ ONLY");
+  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+  const d=(await c.query("SELECT dumich_telegram.mcp_issue_snapshot($1::uuid,$2::date,$3::date) AS result",[args.objectId,args.start,args.end])).rows[0]?.result;
+  if(!d||!Array.isArray(d.items)||d.items.length>100||typeof d.truncated!=="boolean"||!Number.isSafeInteger(d.activeGroups)||d.activeGroups<0)throw Error("Invalid Telegram snapshot");
+  const items=d.items.map(i=>{
+   const receivedAt=stamp(i.receivedAt),department=choice(i.department,["safety","engineering","kitchen","service","warehouse","people","bar"]),priority=choice(i.priority,["urgent","normal"]),reviewStatus=choice(i.reviewStatus,["pending","accepted","dismissed"]);
+   if(!receivedAt||!department||!priority||!reviewStatus||!validBusinessId(i.boardId)||(reviewStatus==="accepted"?(!validBusinessId(i.taskId)||!["new","in_progress","review","done"].includes(i.taskStatus)):(i.taskId!==null||i.taskStatus!==null)))throw Error("Invalid Telegram item");
+   return {receivedAt,department,priority,reviewStatus,boardId:i.boardId,taskId:i.taskId,taskStatus:i.taskStatus};
+  });
+  await c.query("COMMIT");
+  return {status:d.activeGroups===0?"no_verified_groups":items.length?"available":"no_data",source:"Классифицированный Telegram inbox",period:{start:args.start,end:args.end,timezone:"UTC"},activeGroups:d.activeGroups,returned:items.length,possiblyTruncated:d.truncated,items,
+    summary:{pending:items.filter(i=>i.reviewStatus==="pending").length,linkedTasks:items.filter(i=>i.reviewStatus==="accepted").length,dismissed:items.filter(i=>i.reviewStatus==="dismissed").length,urgent:items.filter(i=>i.priority==="urgent").length},
+    coverage:"Только сигналы с действующей однозначной привязкой к объекту и доступной доской, после текущей активации webhook; до 100 последних записей. Полнота истории не подтверждена.",
+    messageTextAvailable:false,employeeRepliesAvailable:false,limitations:"Тексты, отправители, идентификаторы Telegram и личные чаты не возвращаются. Связь с задачей не является доказательством выполнения или ответом сотрудника."};
+ }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
+}
 export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit,clock=()=>new Date().toISOString()}){
  if(env.DUMICH_DEPLOYMENT_ENV!=="dev"||env.DUMICH_MCP_BUSINESS_READ_ENABLED!=="true"||!actor?.id||!actor.tenantId||!["owner","admin"].includes(actor.role))throw fail("forbidden","Доступ к рабочим данным не предоставлен.");
  args=validateBusinessToolArgs(name,args);
  if(env.DUMICH_MCP_ACCESS_ENABLED!=="true")throw fail("forbidden","Доступ не настроен.");
  const grants=await readChatgptAccess(pool,actor);
  const allowed=new Map(grants.map(g=>[g.objectId,new Set(g.sections)]));
- const allowedSection=name==="dumich_remarked_analytics"?"marketing":name==="dumich_daily_report"?"tasks":name.slice("dumich_".length);
+ const allowedSection=name==="dumich_remarked_analytics"?"marketing":name==="dumich_daily_report"?"tasks":name==="dumich_telegram_issues"?"communications":name.slice("dumich_".length);
  if(args.objectId&&(!allowed.has(args.objectId)||(!["business_profile","business_audit"].includes(allowedSection)&&!allowed.get(args.objectId).has(allowedSection))))throw fail("forbidden","Разрешение на объект или раздел отсутствует.");
+ if(name==="dumich_telegram_issues"&&!allowed.get(args.objectId)?.has("tasks"))throw fail("forbidden","Для связи Telegram с задачами нужны разрешения communications и tasks.");
  const registry=await createOrganizationRepository({pool,actor}).list();
  if(!registry.organization||registry.organization.id!==actor.tenantId)throw fail("forbidden","Организация недоступна.");
  const objects=registry.objects.filter(o=>o.active===true&&allowed.has(o.id));
@@ -226,6 +268,8 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     value={status:out.length?"available":"no_data",asOf,boards:out,possiblyTruncated,executionSummary:summarizeTaskExecution(executionRows,asOf,possiblyTruncated),limitations:"Только доски с членством пользователя и точной привязкой к выбранному объекту. Сводка только по возвращённым задачам; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."};
     if(name==="dumich_daily_report")value=buildDirectorReport(value,object.timezone);
    }
+  }else if(name==="dumich_telegram_issues"){
+   value=env.DUMICH_MCP_TELEGRAM_METADATA_ENABLED==="true"&&env.DUMICH_CONNECT_ENABLED==="true"&&env.DUMICH_CONNECT_TELEGRAM_ENABLED==="true"&&env.DUMICH_TELEGRAM_ENABLED==="true"?await readTelegramIssues(pool,actor,args):unavailable();
   }else if(name==="dumich_documents"){
    const documents=(await createPostgresDocumentRepository({pool:tenantPool,actor}).list()).filter(d=>d.objectId===object.id);
    value={status:documents.length?"available":"no_accessible_metadata",documents,limit:100,limitations:"Только разрешённые метаданные; содержимое документов не передаётся."};
@@ -236,7 +280,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     value={status:"available",connections:data.connections.filter(c=>c.object_id===object.id).map(safeConnection),limitations:"Сохранённое состояние и факты текущей ревизии. Внешние сервисы не проверялись; отсутствие факта не означает сбой или нулевой показатель."};
    }
   }else throw fail("unknown_tool","Инструмент недоступен.");
-  const route=({dumich_tasks:"tasks",dumich_daily_report:"tasks",dumich_integrations:"integrations",dumich_documents:"knowledge",dumich_remarked_analytics:"guests",dumich_finance:"finance"})[name]||"analytics";
+  const route=({dumich_tasks:"tasks",dumich_daily_report:"tasks",dumich_telegram_issues:"tasks",dumich_integrations:"integrations",dumich_documents:"knowledge",dumich_remarked_analytics:"guests",dumich_finance:"finance"})[name]||"analytics";
   value={object:profile(object),...value,openInDumich:"https://app.dumrauf.online/"+route};
  }
  // Recheck grants after reading, before emitting any data (revocation/expiry during query).

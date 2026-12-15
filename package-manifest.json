@@ -536,6 +536,7 @@
     "migrations/042_dev_decision_measurement.sql",
     "migrations/043_dev_board_invitations.sql",
     "migrations/044_dev_mcp_identity_links.sql",
+    "migrations/045_dev_mcp_telegram_issues.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",

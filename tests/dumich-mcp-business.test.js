@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {handleDumichMcp} from "../src/api/dumich-mcp-handler.js";
 import {createDumraufApiHandler} from "../src/api/handler.js";
-import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs,summarizeTaskExecution,buildDirectorReport} from "../src/api/dumich-mcp-business.js";
+import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs,summarizeTaskExecution,buildDirectorReport,safeTaskEvidence} from "../src/api/dumich-mcp-business.js";
 const a="10000000-0000-4000-8000-000000000001",b="20000000-0000-4000-8000-000000000001";
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
 const actor={tenantId:"tenant-a",actorId:"alice",role:"owner",businessAuthorized:true};
 const args={objectId:a,start:"2026-12-01",end:"2026-12-14"};
-const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false,taskRows=[],connections=[],facts=null}={})=>{
+const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false,taskRows=[],connections=[],facts=null,telegram=null}={})=>{
  const calls=[],events=[];let reads=0;
  const pool={query:async()=>({rows:[{connectivity_check:1}]}),connect:async()=>({release(){},async query(sql,values=[]){
  calls.push({sql,values});
@@ -25,6 +25,7 @@ const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],
  if(sql.includes("FROM dumich_tasks.members"))return {rows:[]};
  if(sql.includes("dumich_connect.manage")){assert.equal(values[0],"list");return {rows:[{result:{objects:[{id:a},{id:b}],connections,events:[]}}]};}
  if(sql.includes("dumich_connect.connection_facts"))return {rows:[{result:facts}]};
+ if(sql.includes("dumich_telegram.mcp_issue_snapshot"))return {rows:[{result:telegram}]};
  if(sql.includes("dumich_business.list_records"))return {rows:[{result:{total:1,records:[{id:"record-1",objectId:foreign?b:a,workDate:"2026-12-14",status:"done",title:"PRIVATE_TITLE",payload:{revenue:6500000,cost:2100000,labor:2000000,rent:650000,other:850000,currency:"RUB",taxBasis:"Без НДС",source:"PRIVATE_NOTE",password:"PRIVATE_SECRET"}}]}}]};
  throw Error("Unexpected SQL");
  }})};
@@ -196,4 +197,41 @@ test("director preview does not guess date, fabricate activity or treat unavaila
  const r=buildDirectorReport({status:"no_data",asOf:"2026-12-15T00:00:00Z",boards:[]},"invalid/timezone");
  assert.equal(r.reportDate,null);assert.equal(r.timezone,null);assert.equal(r.executionSummary,null);
  assert.equal(r.dailyFlow.created,null);assert.deepEqual(r.recommendedChecks,[]);
+});
+
+
+test("task result evidence separates submitted, accepted, returned, status-only and hides content",()=>{
+ const report={actor:"PRIVATE_EMPLOYEE",note:"PRIVATE_NOTE",at:"2026-12-14T10:00:00Z",revision:2,photo:true};
+ const acceptance={actorId:"PRIVATE_MANAGER",decision:"accept",at:"2026-12-14T11:00:00Z",evidence:"PRIVATE_REVIEW"};
+ const row={status:"review",auditData:{reports:[report]}};
+ assert.equal(safeTaskEvidence(row).state,"submitted_for_review");
+ assert.equal(safeTaskEvidence(row).photoReported,true);
+ assert.equal(safeTaskEvidence({status:"review",auditData:{sourceStatus:"✅ Выполнена"}}).state,"review_without_report_metadata");
+ assert.equal(safeTaskEvidence({status:"done"}).state,"done_without_verified_acceptance");
+ const accepted=safeTaskEvidence({status:"done",auditData:{reports:[report],acceptance}});
+ assert.equal(accepted.state,"accepted");assert.equal(accepted.reportCount,1);assert.equal(JSON.stringify(accepted).includes("PRIVATE_"),false);
+ assert.equal(safeTaskEvidence({status:"done",auditData:{reports:[report],acceptance:{...acceptance,at:"2026-12-13T10:00:00Z"}}}).state,"done_without_verified_acceptance");
+ assert.equal(safeTaskEvidence({status:"in_progress",auditData:{reports:[report],acceptance:{...acceptance,decision:"return"}}}).state,"returned");
+});
+test("Telegram issue metadata requires both object sections, enabled feature and audit; no raw chat information",async()=>{
+ const board="60000000-0000-4000-8000-000000000001",task="90000000-0000-4000-8000-000000000001";
+ const data={activeGroups:1,truncated:false,items:[{receivedAt:"2026-12-14T10:00:00Z",department:"kitchen",priority:"urgent",reviewStatus:"accepted",boardId:board,taskId:task,taskStatus:"review",messageText:"PRIVATE_TEXT",chatId:"PRIVATE_CHAT"}]};
+ const over={env:{...env,DUMICH_MCP_TELEGRAM_METADATA_ENABLED:"true",DUMICH_CONNECT_ENABLED:"true",DUMICH_CONNECT_TELEGRAM_ENABLED:"true",DUMICH_TELEGRAM_ENABLED:"true"}};
+ const f=fixture({sections:["tasks","communications"],telegram:data});
+ const r=unwrap(await call(f,"dumich_telegram_issues",args,over));
+ assert.equal(r.status,"available");assert.equal(r.summary.linkedTasks,1);assert.equal(r.items[0].taskId,task);
+ assert.equal(r.messageTextAvailable,false);assert.equal(r.employeeRepliesAvailable,false);assert.equal(JSON.stringify(r).includes("PRIVATE_"),false);
+ assert.equal(f.events[0].metadata.tool,"dumich_telegram_issues");
+ for(const sections of [["tasks"],["communications"],[]]){
+  const denied=fixture({sections,telegram:data});assert.equal((await call(denied,"dumich_telegram_issues",args,over)).result.isError,true);
+  assert.ok(!denied.calls.some(c=>c.sql.includes("mcp_issue_snapshot")));
+ }
+ const off=fixture({sections:["tasks","communications"],telegram:data});
+ assert.equal(unwrap(await call(off,"dumich_telegram_issues",args)).status,"unavailable");
+ assert.ok(!off.calls.some(c=>c.sql.includes("mcp_issue_snapshot")));
+ for(const bad of [{...args,objectId:b},{...args,end:"2027-01-15"}])assert.equal((await call(f,"dumich_telegram_issues",bad,over)).result.isError,true);
+ const revoked=fixture({sections:["tasks","communications"],telegram:data,revoked:true});
+ assert.equal((await call(revoked,"dumich_telegram_issues",args,over)).result.isError,true);
+ const corrupt=fixture({sections:["tasks","communications"],telegram:{...data,items:[{...data.items[0],taskId:null}]}});
+ assert.equal((await call(corrupt,"dumich_telegram_issues",args,over)).result.isError,true);
 });

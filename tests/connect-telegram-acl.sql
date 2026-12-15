@@ -36,6 +36,37 @@ DO $$ BEGIN
  IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','4','4','kitchen','normal') THEN RAISE EXCEPTION 'failed recheck accepted';END IF;
 END $$;
 ROLLBACK;
+
+-- MCP classified issue metadata, using current chat binding and actual task_links.
+BEGIN;
+RESET ROLE;
+INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) VALUES('tenant-a','60000000-0000-4000-8000-000000000001','alice',1,'owner');
+SET ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+DO $fn$
+DECLARE o uuid:='10000000-0000-4000-8000-000000000001'; b uuid:='60000000-0000-4000-8000-000000000001'; k uuid:=gen_random_uuid(); r jsonb;
+BEGIN
+ BEGIN PERFORM dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);RAISE EXCEPTION 'missing grant';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM dumich_business.chatgpt_set_access(o,ARRAY['communications'],7);
+ BEGIN PERFORM dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);RAISE EXCEPTION 'single section';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM dumich_business.chatgpt_set_access(o,ARRAY['communications','tasks'],7);
+ PERFORM dumich_telegram.configure_route('-123','kitchen',b,'alice');
+ r:=dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);
+ IF r->>'activeGroups' IS DISTINCT FROM '1' OR jsonb_array_length(r->'items')<>1 OR r#>>'{items,0,reviewStatus}' IS DISTINCT FROM 'pending' THEN RAISE EXCEPTION 'missing pending';END IF;
+ PERFORM dumich_telegram.approve_message('-123','1',k,'Fixture task');
+ r:=dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);
+ IF r#>>'{items,0,taskId}' IS DISTINCT FROM k::text OR r#>>'{items,0,reviewStatus}' IS DISTINCT FROM 'accepted' OR r#>>'{items,0,taskStatus}' IS DISTINCT FROM 'new' OR (r->'items'->0) ?| ARRAY['chatId','messageId','sender','text'] THEN RAISE EXCEPTION 'invalid link or private field';END IF;
+ IF has_table_privilege(current_user,'dumich_telegram.task_links','SELECT') THEN RAISE EXCEPTION 'direct links read';END IF;
+ PERFORM dumich_telegram.configure_chat('-123',false,true);
+ r:=dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);
+ IF r->>'activeGroups' IS DISTINCT FROM '0' OR jsonb_array_length(r->'items')<>0 THEN RAISE EXCEPTION 'disabled chat leaked';END IF;
+ PERFORM dumich_business.chatgpt_set_access(o,ARRAY[]::text[],1);
+ BEGIN PERFORM dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);RAISE EXCEPTION 'revoked access';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM set_config('app.tenant_id','tenant-b',true);PERFORM set_config('app.actor_id','bob',true);
+ BEGIN PERFORM dumich_telegram.mcp_issue_snapshot(o,current_date-1,current_date+1);RAISE EXCEPTION 'foreign object';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $fn$;
+ROLLBACK;
+
 -- Explicit board delivery: same object, verified recipient, duplicate-safe queue; no external send.
 BEGIN;
 RESET ROLE;
