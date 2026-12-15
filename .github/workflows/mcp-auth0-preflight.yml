@@ -45,3 +45,29 @@ jobs:
           requireCheck(jwks.keys.some(k=>{try{return k.kty==='RSA'&&typeof k.kid==='string'&&k.kid.length>0&&(!k.use||k.use==='sig')&&(!k.alg||k.alg==='RS256')&&createPublicKey({key:k,format:'jwk'}).asymmetricKeyDetails.modulusLength>=2048;}catch{return false;}}),'RSA signing key >= 2048 bits');
           console.log('PUBLIC METADATA PASS; no user login, token issuance, client grant, API deployment or data access tested.');
           NODE
+
+  working-resource:
+    needs: public-metadata
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RESOURCE: https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp
+      ISSUER: https://dev-6a437yq7qgocmjgs.us.auth0.com/
+    steps:
+      - name: Confirm OAuth challenge and reject unauthorized business reads
+        run: |
+          set -euo pipefail
+          base="${RESOURCE%/mcp}"
+          metadata="$base/.well-known/oauth-protected-resource/mcp"
+          curl --retry 2 --max-time 20 --fail --silent --show-error "$metadata" | jq -e --arg resource "$RESOURCE" --arg issuer "$ISSUER" '.resource==$resource and .authorization_servers==[$issuer] and (.scopes_supported|index("dumich.business.read")!=null) and (.scopes_supported|index("openid")!=null)' >/dev/null
+          for authorization in "" "Bearer invalid.fixture.token"; do
+            args=()
+            if [ -n "$authorization" ]; then args+=(-H "Authorization: $authorization"); fi
+            status=$(curl --silent --show-error --max-time 20 -D "$RUNNER_TEMP/mcp.headers" -o "$RUNNER_TEMP/mcp.body" -w '%{http_code}' "${args[@]}" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$RESOURCE")
+            test "$status" = 401
+            grep -i '^www-authenticate:' "$RUNNER_TEMP/mcp.headers" | grep -F "$metadata" >/dev/null
+            jq -e '.error=="invalid_token"' "$RUNNER_TEMP/mcp.body" >/dev/null
+          done
+          test "$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$base/v1/organization")" = 401
+          echo 'WORKING RESOURCE PASS: correct issuer and challenge; unauthenticated/invalid tokens denied. No authenticated user or business read tested.'
