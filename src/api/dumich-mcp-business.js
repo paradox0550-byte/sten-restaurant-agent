@@ -30,6 +30,7 @@ export const businessSpecs=[
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
  ["dumich_tasks","Доски, открытые поручения, сроки, просрочки, явные приоритеты и обезличенная загрузка по количеству задач выбранного объекта. Только доски с действующим членством; это срез, не оценка производительности или отчёт за прошлые сутки.",{objectId:id},["objectId"]],
+ ["dumich_daily_report","Предварительный отчёт директору на текущую дату объекта: открытые задачи, просрочки, приёмка, приоритеты, обезличенная загрузка. Дневные события и Telegram не подтверждены этим источником. Не отправляет сообщения.",{objectId:id},["objectId"]],
  ["dumich_documents","Метаданные доступных документов выбранного объекта. Без содержимого и персональных данных.",{objectId:id},["objectId"]],
  ["dumich_integrations","Сохранённое состояние, свежесть, покрытие истории и факты обмена выбранного объекта. Не выполняет внешних запросов.",{objectId:id},["objectId"]],
  ["dumich_business_audit","Сводка доступных журналов по объекту и периоду, без выдуманных данных и без заключения о соответствии законодательству.",period,periodKeys]
@@ -116,6 +117,35 @@ export function summarizeTaskExecution(rows,asOf,possiblyTruncated=false){
   workload,priorityCandidatesAmongReturned:ranked.length,priorityList:ranked.slice(0,20).map(({boardId,task})=>({boardId,...task})),
   limitations:["Текущий срез возвращённых задач, не отчёт о завершениях за день.","Псевдонимы исполнителей действуют только в данном ответе; имена и идентификаторы не передаются.","Количество задач не является оценкой трудозатрат, эффективности или дисциплинарным рейтингом.","Приоритет только явно указанный; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."]};
 }
+// Current-day preview, not a reconstruction of past activity. Never substitute
+// the runner timezone or count all completed tasks as today's accepted results.
+export function buildDirectorReport(snapshot,timezone){
+ let date=null;
+ if(typeof timezone==="string"&&snapshot.asOf){
+  try{
+   const p=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(snapshot.asOf));
+   const parts=Object.fromEntries(p.map(v=>[v.type,v.value]));
+   const d=parts.year+"-"+parts.month+"-"+parts.day;
+   if(validBusinessDate(d))date=d;
+  }catch{}
+ }
+ const s=snapshot.executionSummary;
+ const available=snapshot.status==="available"&&!!s;
+ const actions=[];
+ if(available){
+  if(s.critical>0)actions.push({kind:"critical",count:s.critical,recommendation:"Проверить критические поручения."});
+  if(s.overdue>0)actions.push({kind:"overdue",count:s.overdue,recommendation:"Уточнить причины просрочки и согласовать дальнейшие действия."});
+  if(s.awaitingReview>0)actions.push({kind:"review",count:s.awaitingReview,recommendation:"Проверить доказательства результата и провести приёмку."});
+  if(s.unassigned>0)actions.push({kind:"unassigned",count:s.unassigned,recommendation:"Назначить ответственных в COO."});
+  if(s.withoutDeadline>0)actions.push({kind:"deadline",count:s.withoutDeadline,recommendation:"Уточнить сроки в COO."});
+ }
+ return {status:snapshot.status,kind:"director_current_snapshot",reportDate:date,timezone:date?timezone:null,asOf:snapshot.asOf??null,
+  source:"Dumich COO / разрешённые доски",coverage:{availableBoards:available?snapshot.boards.length:0,possiblyTruncated:snapshot.possiblyTruncated??null,completeObjectCoverageConfirmed:false},
+  executionSummary:available?s:null,recommendedChecks:actions,
+  dailyFlow:{created:null,completed:null,accepted:null,status:"event_history_not_verified"},
+  telegram:{status:"not_read",messages:null,responses:null,issues:null},delivery:{status:"not_sent"},
+  limitations:["Предварительный отчёт по текущему состоянию доступных задач, не полная суточная история.","Доступ к объекту и членство на доске обязательны; нет данных не означает нет проблем.","Рекомендации основаны на счётчиках, причины задержек и качество результата требуют проверки.","Сообщения Telegram и фактические дневные переходы не прочитаны; отчёт не отправлялся."]};
+}
 const cleanRecord=(module,r)=>{
  // Only structured aggregate values and validated fixed choices cross the MCP boundary.
  // No free-form notes, employee IDs, guest IDs, document bodies or secret material.
@@ -147,7 +177,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
  if(env.DUMICH_MCP_ACCESS_ENABLED!=="true")throw fail("forbidden","Доступ не настроен.");
  const grants=await readChatgptAccess(pool,actor);
  const allowed=new Map(grants.map(g=>[g.objectId,new Set(g.sections)]));
- const allowedSection=name==="dumich_remarked_analytics"?"marketing":name.slice("dumich_".length);
+ const allowedSection=name==="dumich_remarked_analytics"?"marketing":name==="dumich_daily_report"?"tasks":name.slice("dumich_".length);
  if(args.objectId&&(!allowed.has(args.objectId)||(!["business_profile","business_audit"].includes(allowedSection)&&!allowed.get(args.objectId).has(allowedSection))))throw fail("forbidden","Разрешение на объект или раздел отсутствует.");
  const registry=await createOrganizationRepository({pool,actor}).list();
  if(!registry.organization||registry.organization.id!==actor.tenantId)throw fail("forbidden","Организация недоступна.");
@@ -175,8 +205,8 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     }catch{sections[m]=unavailable();}
    }
    value={period:{start:args.start,end:args.end},sections,limitations:["Только сохранённые журналы, без внешних запросов.","Не является полной проверкой предприятия; отсутствие записи не означает отсутствие проблемы.","Для полного финансового расчёта запросите финансовый журнал отдельно."]};
-  }else if(name==="dumich_tasks"){
-   if(env.DUMICH_TASK_BOARDS_ENABLED!=="true")value=unavailable();
+  }else if(name==="dumich_tasks"||name==="dumich_daily_report"){
+   if(env.DUMICH_TASK_BOARDS_ENABLED!=="true")value=name==="dumich_daily_report"?buildDirectorReport({...unavailable(),asOf:stamp(clock())},object.timezone):unavailable();
    else{
     const repo=createPostgresTaskBoardRepository({pool,actor});
     const boards=await repo.list();
@@ -194,6 +224,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     }
     const possiblyTruncated=boards.length===100||matched.length>selected.length||out.some(b=>b.possiblyTruncated);
     value={status:out.length?"available":"no_data",asOf,boards:out,possiblyTruncated,executionSummary:summarizeTaskExecution(executionRows,asOf,possiblyTruncated),limitations:"Только доски с членством пользователя и точной привязкой к выбранному объекту. Сводка только по возвращённым задачам; без срока просрочка неизвестна. Отчёт о выполнении не равен приёмке."};
+    if(name==="dumich_daily_report")value=buildDirectorReport(value,object.timezone);
    }
   }else if(name==="dumich_documents"){
    const documents=(await createPostgresDocumentRepository({pool:tenantPool,actor}).list()).filter(d=>d.objectId===object.id);
@@ -205,7 +236,7 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
     value={status:"available",connections:data.connections.filter(c=>c.object_id===object.id).map(safeConnection),limitations:"Сохранённое состояние и факты текущей ревизии. Внешние сервисы не проверялись; отсутствие факта не означает сбой или нулевой показатель."};
    }
   }else throw fail("unknown_tool","Инструмент недоступен.");
-  const route=({dumich_tasks:"tasks",dumich_integrations:"integrations",dumich_documents:"knowledge",dumich_remarked_analytics:"guests",dumich_finance:"finance"})[name]||"analytics";
+  const route=({dumich_tasks:"tasks",dumich_daily_report:"tasks",dumich_integrations:"integrations",dumich_documents:"knowledge",dumich_remarked_analytics:"guests",dumich_finance:"finance"})[name]||"analytics";
   value={object:profile(object),...value,openInDumich:"https://app.dumrauf.online/"+route};
  }
  // Recheck grants after reading, before emitting any data (revocation/expiry during query).

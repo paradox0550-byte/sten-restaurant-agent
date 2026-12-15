@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {handleDumichMcp} from "../src/api/dumich-mcp-handler.js";
 import {createDumraufApiHandler} from "../src/api/handler.js";
-import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs,summarizeTaskExecution} from "../src/api/dumich-mcp-business.js";
+import {BUSINESS_READ_SCOPE,hasBusinessReadScope,businessSpecs,summarizeTaskExecution,buildDirectorReport} from "../src/api/dumich-mcp-business.js";
 const a="10000000-0000-4000-8000-000000000001",b="20000000-0000-4000-8000-000000000001";
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
 const actor={tenantId:"tenant-a",actorId:"alice",role:"owner",businessAuthorized:true};
@@ -164,4 +164,36 @@ test("task execution summary handles empty, truncated, unknown clock and same as
  assert.equal(JSON.stringify(s).includes("PRIVATE_A"),false);
  const empty=summarizeTaskExecution([],"2026-12-15T00:00:00Z");
  assert.equal(empty.coverage,"no_returned_tasks");assert.equal(empty.open,0);assert.deepEqual(empty.priorityList,[]);
+});
+
+
+test("director current-day report uses same task ACL and local date, never fabricates daily flow or Telegram",async()=>{
+ const f=fixture({sections:["tasks"],taskRows:[
+ {id:"task-a",title:"PRIVATE_TITLE",status:"review",assigneeId:"PRIVATE_EMPLOYEE",dueAt:"2026-12-14T20:00:00Z",auditData:{priority:"critical"}},
+ {id:"task-b",status:"done",dueAt:"2026-12-14T20:00:00Z"}]});
+ const over={env:{...env,DUMICH_TASK_BOARDS_ENABLED:"true"},clock:()=>"2026-12-14T22:00:00Z"};
+ const r=unwrap(await call(f,"dumich_daily_report",{objectId:a},over));
+ assert.equal(r.kind,"director_current_snapshot");assert.equal(r.reportDate,"2026-12-15");
+ assert.equal(r.executionSummary.open,1);assert.equal(r.executionSummary.overdue,1);
+ assert.equal(r.executionSummary.doneAtSnapshot,1);assert.equal(r.dailyFlow.accepted,null);
+ assert.equal(r.telegram.messages,null);assert.equal(r.delivery.status,"not_sent");
+ assert.equal(r.coverage.completeObjectCoverageConfirmed,false);
+ assert.deepEqual(r.recommendedChecks.map(x=>x.kind),["critical","overdue","review"]);
+ assert.equal(JSON.stringify(r).includes("PRIVATE_"),false);
+ assert.equal(f.events[0].metadata.tool,"dumich_daily_report");
+ assert.equal((await call(f,"dumich_daily_report",{objectId:b},over)).result.isError,true);
+ const denied=fixture({sections:["operations"]});
+ assert.equal((await call(denied,"dumich_daily_report",{objectId:a},over)).result.isError,true);
+ assert.ok(!denied.calls.some(c=>c.sql.includes("FROM dumich_tasks.tasks")));
+ const revoked=fixture({sections:["tasks"],revoked:true});
+ assert.equal((await call(revoked,"dumich_daily_report",{objectId:a},over)).result.isError,true);
+ const auditFail=fixture({sections:["tasks"],auditFail:true});
+ assert.equal((await call(auditFail,"dumich_daily_report",{objectId:a},over)).result.isError,true);
+ const disabled=unwrap(await call(f,"dumich_daily_report",{objectId:a},{env,clock:over.clock}));
+ assert.equal(disabled.status,"unavailable");assert.equal(disabled.executionSummary,null);
+});
+test("director preview does not guess date, fabricate activity or treat unavailable boards as zero tasks",()=>{
+ const r=buildDirectorReport({status:"no_data",asOf:"2026-12-15T00:00:00Z",boards:[]},"invalid/timezone");
+ assert.equal(r.reportDate,null);assert.equal(r.timezone,null);assert.equal(r.executionSummary,null);
+ assert.equal(r.dailyFlow.created,null);assert.deepEqual(r.recommendedChecks,[]);
 });

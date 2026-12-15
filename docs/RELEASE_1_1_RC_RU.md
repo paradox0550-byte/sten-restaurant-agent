@@ -155,3 +155,8 @@ Dev: checked that migration 030 (object/section grants) was missing although the
 ### R01/R02/R03 — исполнительская дисциплина Plugin 2.0
 
 Расширен текущий read-only dumich_tasks (срез, обезличенная нагрузка и приоритетные задачи), дополнительные scopes/Telegram text ingestion/approved writes/daily report описаны в docs/chatgpt-mcp-connector-setup-ru.md. Не менялись база, OAuth grants, текущий runtime или рабочие чаты. Live acceptance остаётся BLOCKED.
+
+
+### AI COO Assistant — текущий отчёт директору (R01)
+
+Целевая цепочка: выявление проблемы → поручение → контроль → доказательство результата → приёмка → отчёт. Реализован `dumich_daily_report(objectId)` как read-only предварительный отчёт на текущую локальную дату объекта, на базе общей выборки `dumich_tasks`. Сохраняются business scope, grant tasks, object/board ACL, повторная проверка разрешения, отзыв и аудит; никаких дополнительных персональных полей или Telegram текстов. Отображаются приоритеты, просрочка, нагрузка, приёмка, задачи без срока/ответственного и рекомендуемые проверки. Суточные события created/completed/accepted, Telegram messages/replies и доставка — явно unknown/not_read/not_sent, пока не принят источник. Это не исторический отчёт и не автоматическая отправка. При отсутствии разрешённых досок или отключённом модуле показатели null; время только по зоне объекта. Новый инструмент добавлен к 14 ранее реализованным business tools (теперь 15), но не активирован в Neon/ChatGPT. Полный stable gate остаётся NO-GO. Следующие работы: детальный доступ и Telegram read по отдельному согласию; write approval; реальный журнал переходов и доставка отчёта. Предыдущий коммит 40474a9 CI 49561509565 PASS 455/455.
