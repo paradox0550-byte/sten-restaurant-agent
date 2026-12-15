@@ -1,0 +1,75 @@
+name: Dumich COO — Publish retention worker
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Enter PUBLISH RETENTION to deploy the accepted worker revision'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dumich-autonomous-dev-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ACCEPTED_SHA: 952db048c6ff85a94cbfd7469722ace3002a77e3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 952db048c6ff85a94cbfd7469722ace3002a77e3
+          persist-credentials: false
+      - name: Check accepted source and completed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = "PUBLISH RETENTION"
+          test "$(git rev-parse HEAD)" = "$ACCEPTED_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49570927841" | jq -e --arg sha "$ACCEPTED_SHA" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49571635099" | jq -e --arg sha "$ACCEPTED_SHA" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run validate:package
+      - name: Deploy only the retention worker, preserving existing environment
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          project=rough-cherry-52252655
+          branch=br-icy-union-bg1psn45
+          get_worker(){ npx --yes neon@latest functions get dumichautonomous --project-id "$project" --branch "$branch" --output json | jq -ce '(.data // .).active_deployment'; }
+          before=$(get_worker)
+          test "$(jq -r .status <<<"$before")" = completed
+          test "$(jq -r .id <<<"$before")" = 15
+          names=$(jq -ce '.secrets | select(type=="array")' <<<"$before")
+          for name in DUMICH_SYNC_EXEC_DATABASE_URL DUMICH_ENGINE_DATABASE_URL DUMICH_CONNECT_SCHEDULER_DATABASE_URL DUMICH_NOTIFY_DATABASE_URL DUMICH_CONNECT_KEYS_JSON DUMICH_REMARKED_HISTORY_KEY; do
+            jq -e --arg n "$name" 'index($n)!=null' <<<"$names" >/dev/null
+          done
+          jq -e 'index("DUMICH_TELEGRAM_REPLY_PURGE_ENABLED")==null' <<<"$names" >/dev/null
+          jq -e '(.config // {})|has("DUMICH_TELEGRAM_REPLY_PURGE_ENABLED")|not' <<<"$before" >/dev/null
+          npx --yes neon@latest functions deploy dumichautonomous --project-id "$project" --branch "$branch" --src functions/dumich-autonomous.mjs --env DUMICH_TELEGRAM_REPLY_PURGE_ENABLED=true
+          for i in $(seq 1 12); do
+            after=$(get_worker)
+            if jq -e '.id!=15 and .status=="completed"' <<<"$after" >/dev/null; then break; fi
+            sleep 5
+          done
+          jq -e '.id!=15 and .status=="completed" and (.secrets|index("DUMICH_TELEGRAM_REPLY_PURGE_ENABLED")!=null)' <<<"$after" >/dev/null
+          jq -e --argjson old "$names" '($old - .secrets | length)==0' <<<"$after" >/dev/null
+          test "$(jq -cS '.config // {}' <<<"$before")" = "$(jq -cS '.config // {}' <<<"$after")"
+          echo 'Retention worker deployed; existing secret names and readable config retained.'
+      - name: Reject unauthenticated worker execution
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech/tick -H 'Content-Type: application/json' -d '{}')
+          test "$status" = 401
