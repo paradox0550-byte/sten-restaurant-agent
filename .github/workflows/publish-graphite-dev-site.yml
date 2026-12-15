@@ -48,6 +48,7 @@ jobs:
           grep -Fq 'card_transition' src/integrations/connect-telegram.js
           grep -Fq 'data-alex-task-confirm' _site/app.js
           grep -Fq 'data-alex-knowledge' _site/app.js
+          grep -Fq 'data-marketing-workspace' _site/frontend/marketing-ui.js
           grep -Fq 'app.dumrauf.online' _site/CNAME
       - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
       - run: npx playwright install --with-deps chromium

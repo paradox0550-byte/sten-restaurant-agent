@@ -3,7 +3,7 @@ set -euo pipefail
 rm -rf _site
 mkdir -p _site/{frontend,vendor,src/finance,src/integrations/loyalty,design-system}
 cp frontend/{index.html,app.js,styles.css,task-boards.css,graphite-v2.css,404.html} _site/
-cp frontend/{finance-input,management-overview,guest-analytics,premium-bonus-import,business-ui,business-workspaces}.js _site/frontend/
+cp frontend/{finance-input,management-overview,guest-analytics,premium-bonus-import,business-ui,business-workspaces,marketing-ui}.js _site/frontend/
 cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
 cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
 cp src/integrations/loyalty/{historical-analytics,marketing-planner}.js _site/src/integrations/loyalty/

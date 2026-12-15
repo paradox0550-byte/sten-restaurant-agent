@@ -285,3 +285,21 @@ test("Direct Graphite routes, private invitations and bounded calendar views",as
  await expect(invites.locator('[data-invite-op="confirm"]')).toHaveCount(0);
  expect(errors).toEqual([]);
 });
+
+test("Marketing workspace prepares local strategy and campaign economics without dispatch",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ const external=[],errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",r=>{if(new URL(r.request().url()).origin==="http://127.0.0.1:4173")return r.continue();if(!["fonts.googleapis.com","fonts.gstatic.com"].includes(new URL(r.request().url()).hostname))external.push(r.request().url());return r.abort();});
+ await page.goto("http://127.0.0.1:4173/marketing?fixture=1");
+ const panel=page.locator("[data-marketing-workspace]");
+ await expect(panel).toBeVisible();await expect(panel.getByText("Автоматическая отправка отключена.",{exact:false})).toBeVisible();
+ await panel.locator('[data-marketing-tab="strategy"]').click();await panel.locator('[name="horizon"]').selectOption("90");await panel.getByRole("button",{name:"Сформировать план"}).click();
+ await expect(panel.locator("[data-marketing-goal]")).toHaveCount(9);
+ await panel.locator('[data-marketing-goal="second"]').click();
+ const f=panel.locator("[data-marketing-draft]");
+ for(const [k,v] of Object.entries({audience:200,deliveryPct:80,baselinePct:2,campaignPct:8,netCheck:3500,variableCostPct:35,budget:2500}))await f.locator('[name="'+k+'"]').fill(String(v));
+ await f.getByRole("button",{name:"Рассчитать экономику"}).click();
+ await expect(panel.locator("[data-marketing-forecast]")).toContainText("19");
+ await expect(f.getByRole("button",{name:"Сохранить черновик"})).toBeDisabled();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();expect(external).toEqual([]);expect(errors).toEqual([]);
+});

@@ -199,3 +199,6 @@ body{font-family:Manrope,Inter,system-ui,sans-serif}
  .center-filters button{flex:1 0 auto}
  .task-toolbar,.task-toolbar label,.task-board__card form{max-width:100%;min-width:0;flex-wrap:wrap}
 }
+
+/* Marketing Intelligence uses the existing Graphite surface tokens. */
+.marketing-workspace {display:grid;gap:14px;min-width:0}.marketing-workspace form{display:grid;gap:10px;min-width:0}.marketing-workspace fieldset{display:grid;gap:10px;min-width:0}.marketing-workspace input,.marketing-workspace select,.marketing-workspace textarea{width:100%;min-width:0;box-sizing:border-box}.marketing-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;min-width:0}.marketing-grid article{min-width:0;overflow-wrap:anywhere;display:grid;gap:8px;align-content:start}.marketing-number{font-size:1.55rem;font-weight:700;color:#13C8BE}.marketing-actions{display:flex;flex-wrap:wrap;gap:8px}.marketing-workspace .center-tabs{display:flex;flex-wrap:wrap;gap:6px}.marketing-workspace .center-tabs button[aria-pressed=true]{border-color:#13C8BE;color:#13C8BE}.marketing-workspace textarea{resize:vertical}.marketing-workspace .business-metrics{min-width:0;overflow-wrap:anywhere}
