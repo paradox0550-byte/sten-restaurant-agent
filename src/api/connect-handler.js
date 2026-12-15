@@ -45,9 +45,17 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
   try{
    await client.query("BEGIN");
    await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+   if(b.enabled&&b.notice===true)await client.query("SELECT dumich_telegram.configure_chat($1,true,true)",[b.chatId]);
    await client.query("SELECT dumich_connect.set_telegram_chat($1::uuid,$2::bigint,$3,$4,$5::uuid)",[binding[1],b.revision,b.chatId,b.enabled,b.objectId]);
    await client.query("COMMIT");return json({ok:true});
   }catch(e){try{await client.query("ROLLBACK");}catch(err){discard=err;}throw e;}finally{client.release(discard);}
+ }
+ const workspace=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/google\/workspace$/.exec(path);
+ if(workspace&&request.method==="POST"){
+  const input=await readJson(request,24576);
+  if(!input||Object.keys(input).some(k=>!["provider","revision","alias","confirm","cursor"].includes(k)))return json({error:"invalid_selection"},400);
+  try{return json(await createGoogleConnect({pool,actor,env}).workspace(runtime,workspace[1],input));}
+  catch(e){if(e.upstreamStatus)return json({error:"google_unavailable"},e.upstreamStatus===429?429:[400,401,403,404].includes(e.upstreamStatus)?403:503);throw e;}
  }
  const googlePath=path==="/v1/integrations/connections/google/begin"||path==="/v1/integrations/connections/google/finish";
  const googleCheck=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/google\/check$/.exec(path);

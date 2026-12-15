@@ -45,5 +45,14 @@ if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(v
 const marker = '<div id="build-identity" style="display:none">Версия '+version+' · '+sha.slice(0,12)+'</div>';
 html = html.replace(/(href="\.\/[^"\s]+\.css)"/g, (_,url)=>url+'?v='+sha+'"').replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
 fs.writeFileSync('_site/index.html',html);
+// Pages serves a static shell per known route, including task links with fragments.
+// Use the existing navigation registry and the same versioned JS/CSS everywhere.
+const routes=[...fs.readFileSync('_site/app.js','utf8').matchAll(/"path"\s*:\s*"\/([a-z-]+)"/g)].map(m=>m[1]);
+if(!['home','alex','tasks','integrations','settings'].every(r=>routes.includes(r)))throw Error('Missing Graphite route');
+const shell=html.replace(/((?:href|src)=")\.\//g,'$1/');
+for(const route of new Set(routes)){
+ fs.mkdirSync('_site/'+route,{recursive:true});
+ fs.writeFileSync('_site/'+route+'/index.html',shell);
+}
 fs.writeFileSync('_site/version.json',JSON.stringify({version,sha,neonAuthBaseUrl:auth,apiBaseUrl:api},null,2)+'\n');
 NODE

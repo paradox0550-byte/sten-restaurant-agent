@@ -247,3 +247,41 @@ for(const code of [401,403,503])test("connection access "+code+" clears or retri
   expect(requests).toEqual(2);
  }
 });
+
+test("Direct Graphite routes, private invitations and bounded calendar views",async({page,context})=>{
+ await page.setViewportSize({width:375,height:812});
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ await context.route("**/*",route=>new URL(route.request().url()).origin==="http://127.0.0.1:4173"?route.continue():route.abort());
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  await route.fulfill({response,body:await response.text()+`
+ if(LOCAL_FIXTURE){
+  currentRole="owner";
+  inviteState={epoch:sessionEpoch,items:[{outgoing:false,board:"Учебная доска",role:"editor",expires:"2030-01-01T10:00:00Z"}]};
+  connectState={epoch:sessionEpoch,data:{objects:[{id:"one",name:"Тест"}],connections:[{connection_id:"calendar",provider:"google_calendar",object_id:"one",state:"verified",enabled:true,revision:1,label:"Тест"}]}};
+  googleView={epoch:sessionEpoch,provider:"google_calendar",id:"calendar",revision:1,focus:"2026-03-16",report:{asOf:"2026-03-16T08:30:00Z",items:[
+   {title:"Смена",from:"2026-03-16",to:"2026-03-17",allDay:true},
+   {title:"Диагностика оборудования",from:"2026-03-21",to:"2026-03-22",allDay:true},
+   {title:"Планёрка",from:"2026-03-29",to:"2026-03-30",allDay:true}
+  ]}};
+  render();
+ }`});
+ });
+ const res=await page.goto("http://127.0.0.1:4173/tasks/?fixture=1");
+ expect(res.status()).toBe(200);
+ const agenda=page.locator('[data-persist-panel="google-google_calendar"]');
+ await agenda.locator("summary").click();
+ await agenda.locator('[data-overview-view="day"]').click();
+ await expect(agenda).toContainText("Смена");
+ await expect(agenda).not.toContainText("Диагностика оборудования");
+ await agenda.locator('[data-overview-view="week"]').click();
+ await expect(agenda).toContainText("Диагностика оборудования");await expect(agenda).not.toContainText("Планёрка");
+ await agenda.locator('[data-overview-view="month"]').click();await expect(agenda).toContainText("Планёрка");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await page.goto("http://127.0.0.1:4173/settings/?fixture=1");
+ const invites=page.locator('[data-persist-panel="board-invites"]');
+ await invites.locator("summary").click();await expect(invites).toContainText("Учебная доска");
+ await expect(invites.locator('[data-invite-op="accept"]')).toBeVisible();
+ await expect(invites.locator('[data-invite-op="confirm"]')).toHaveCount(0);
+ expect(errors).toEqual([]);
+});

@@ -27,3 +27,14 @@ test("first observed day and complete forward days 1..30 qualify, day 31 is too 
  assert.equal(stat(rows,days.filter((_,i)=>i!==10)).retention.cohorts[0].retention30,null);
  assert.equal(stat([["a",1,5],["a",2,3]],days.slice(1)).retention.cohorts[0].retention30,100);
 });
+import {analyzeGuests} from "../frontend/guest-analytics.js";
+test("local file uses distinct days, a bounded observation period and one provider",()=>{
+ const v={guestKey:"a",visitKey:"1",date:"2026-03-01",netRevenue:5.11};
+ const source={provider:"remarked",currency:"RUB",visits:[v,v,{...v,visitKey:"2"},{...v,visitKey:"3",date:"2026-02-01"}]};
+ const input={sources:[source],currency:"RUB",start:"2026-03-01",end:"2026-03-31"};
+ const s=analyzeGuests(input);
+ assert.deepEqual([s.receipts,s.visits,s.observedLtv,s.repeatGuests],[2,1,10.22,0]);
+ assert.throws(()=>analyzeGuests({...input,sources:[source,source]}));
+ assert.throws(()=>analyzeGuests({...input,sources:[{...source,provider:"premium_bonus"}]}));
+ source.visits.push({...v,netRevenue:0});assert.throws(()=>analyzeGuests(input),/Конфликт/);
+});

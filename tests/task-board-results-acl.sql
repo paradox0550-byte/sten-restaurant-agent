@@ -3,13 +3,30 @@ INSERT INTO public.dumrauf_auth_memberships VALUES ('result-owner','sample','own
 SET LOCAL ROLE dumich_app_dev;
 SELECT set_config('app.tenant_id','sample',true),set_config('app.actor_id','result-owner',true);
 DO $$
-DECLARE b uuid:=gen_random_uuid(); k uuid:=gen_random_uuid();
+DECLARE b uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); tok uuid; grant_info jsonb;
 BEGIN
  PERFORM dumich_tasks.create_board(b,'Fixture');
  IF jsonb_array_length(dumich_tasks.people(NULL))<>2 OR jsonb_array_length(dumich_tasks.people(b))<>1 THEN RAISE EXCEPTION 'directory leak'; END IF;
- PERFORM dumich_tasks.manage_member(b,'result-manager','add','editor');
- PERFORM set_config('app.task_plan',jsonb_build_object('board',b,'task',k,'source','manual','key','decision.'||repeat('b',64),'digest',repeat('c',64),'priority','high','criterion','Signed report','dueDate','2026-12-20')::text,true);
+ BEGIN PERFORM dumich_tasks.invitation('issue',b,'result-away','viewer',NULL);RAISE EXCEPTION 'inactive'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM dumich_tasks.invitation('issue',b,'result-foreign','viewer',NULL);RAISE EXCEPTION 'tenant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM dumich_tasks.invitation('issue',b,'result-manager','editor',NULL);
+ BEGIN PERFORM dumich_tasks.invitation('issue',b,'result-manager','editor',NULL);RAISE EXCEPTION 'duplicate'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ tok:=(dumich_tasks.invitation('list',NULL,NULL,NULL,NULL)->0->>'token')::uuid;
+ BEGIN PERFORM dumich_tasks.invitation('confirm',NULL,NULL,NULL,tok);RAISE EXCEPTION 'early'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('app.actor_id','result-manager',true);
+ BEGIN PERFORM * FROM dumich_tasks.invitations; RAISE EXCEPTION 'direct'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM dumich_tasks.invitation('accept',NULL,NULL,NULL,tok);
+ BEGIN PERFORM dumich_tasks.invitation('accept',NULL,NULL,NULL,tok);RAISE EXCEPTION 'replay'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ tok:=(dumich_tasks.invitation('list',NULL,NULL,NULL,NULL)->0->>'token')::uuid;
+ BEGIN PERFORM dumich_tasks.invitation('confirm',NULL,NULL,NULL,tok);RAISE EXCEPTION 'self grant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('app.actor_id','result-owner',true);
+ grant_info:=dumich_tasks.invitation('confirm',NULL,NULL,NULL,tok);
+ PERFORM dumich_tasks.manage_member((grant_info->>'boardId')::uuid,grant_info->>'actorId','add',grant_info->>'role');
+ BEGIN PERFORM dumich_tasks.invitation('confirm',NULL,NULL,NULL,tok);RAISE EXCEPTION 'double grant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('app.task_plan',jsonb_build_object('board',b,'task',k,'source','deviation','key','decision.'||repeat('b',64),'digest',repeat('c',64),'priority','high','criterion','Signed report','dueDate','2026-12-20')::text,true);
  PERFORM dumich_tasks.create_task(b,k,'Check report','result-manager');
+ PERFORM dumich_tasks.measure(b,k,0,'{"kind":"deviation","period":"2024-01","scope":"Cafe","metric":"Waste","source":"Fixture","plan":"Budget","actual":8,"target":6,"direction":"max","unit":"%"}');
+ BEGIN PERFORM dumich_tasks.measure(b,k,0,'{"kind":"result","source":"Doc","period":"2024-02","actual":5}'); RAISE EXCEPTION 'early result'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM dumich_tasks.move_task(b,k,'in_progress',0);
  BEGIN PERFORM dumich_tasks.submit_result(b,k,1,'bad',NULL,NULL,NULL);RAISE EXCEPTION 'wrong assignee'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('app.actor_id','result-manager',true);
@@ -21,10 +38,38 @@ BEGIN
  IF dumich_tasks.result_image(b,k,2)->>'rgb' IS DISTINCT FROM 'ABEi' THEN RAISE EXCEPTION 'missing image'; END IF;
  PERFORM dumich_tasks.accept_audit_task(b,k,2,'return','more detail');
  IF NOT EXISTS(SELECT 1 FROM dumich_tasks.tasks WHERE task_id=k AND status='in_progress' AND audit_data#>>'{reports,0,note}'='evidence') THEN RAISE EXCEPTION 'missing evidence'; END IF;
+ PERFORM set_config('app.actor_id','result-manager',true);
+ PERFORM dumich_tasks.submit_result(b,k,3,'final',NULL,NULL,NULL);
+ PERFORM set_config('app.actor_id','result-owner',true);
+ PERFORM dumich_tasks.accept_audit_task(b,k,4,'accept','reviewed');
+ BEGIN PERFORM dumich_tasks.measure(b,k,5,'{"kind":"result","source":"Doc","period":"2024-01","actual":5}'); RAISE EXCEPTION 'overlapping window'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF dumich_tasks.measure(b,k,5,'{"kind":"result","source":"Doc","period":"2024-02","actual":9}')->>'improved' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'acceptance is not improvement'; END IF;
+ BEGIN PERFORM dumich_tasks.measure(b,k,5,'{"kind":"result","source":"Doc","period":"2024-02","actual":5}'); RAISE EXCEPTION 'replay'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('app.actor_id','result-foreign',true);
  PERFORM set_config('app.tenant_id','outside',true);
  IF dumich_tasks.result_image(b,k,2) IS NOT NULL THEN RAISE EXCEPTION 'image leak'; END IF;
  BEGIN PERFORM dumich_tasks.people(b); RAISE EXCEPTION 'foreign board'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM * FROM dumich_tasks.result_images; RAISE EXCEPTION 'direct image read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+ROLLBACK;
+
+BEGIN;
+INSERT INTO public.dumrauf_auth_memberships SELECT 'inv-'||n,'inv',CASE WHEN n=0 THEN 'owner' ELSE 'manager' END,'active' FROM generate_series(0,5) n;
+SET LOCAL ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','inv',true),set_config('app.actor_id','inv-0',true);
+SELECT dumich_tasks.create_board('10000000-0000-4000-8000-000000000001','Test');
+SELECT dumich_tasks.invitation('issue','10000000-0000-4000-8000-000000000001','inv-5','viewer',NULL);
+RESET ROLE;
+UPDATE dumich_tasks.invitations SET expires=now()-interval '1 minute' WHERE tenant_id='inv';
+SET LOCAL ROLE dumich_app_dev;
+DO $$
+DECLARE b uuid:='10000000-0000-4000-8000-000000000001'; tok uuid;
+BEGIN
+ IF jsonb_array_length(dumich_tasks.invitation('list',NULL,NULL,NULL,NULL))<>0 THEN RAISE EXCEPTION 'expired'; END IF;
+ PERFORM dumich_tasks.invitation('issue',b,'inv-5','viewer',NULL);
+ tok:=(dumich_tasks.invitation('list',NULL,NULL,NULL,NULL)->0->>'token')::uuid;
+ PERFORM dumich_tasks.invitation('cancel',NULL,NULL,NULL,tok);
+ FOR n IN 1..4 LOOP PERFORM dumich_tasks.manage_member(b,'inv-'||n,'add','viewer'); END LOOP;
+ BEGIN PERFORM dumich_tasks.invitation('issue',b,'inv-5','viewer',NULL);RAISE EXCEPTION 'limit'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 ROLLBACK;

@@ -25,7 +25,13 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  await c.query("SELECT dumich_telegram.configure_route($1,$2,$3::uuid,$4)",[b.chatId,b.department,b.boardId,b.managerId]);
  }
  else if(path==="/v1/telegram/approve"&&typeof b.messageId==="string"&&typeof b.title==="string"&&b.title.trim()&&b.title.length<=200){
- if(connected&&dispatch)await c.query("SELECT dumich_connect.approve_and_enqueue($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);
+ if(b.send===true){
+  if(!connected||!dispatch||!b.managerId||!b.boardId)return json({error:"delivery_unavailable"},403);
+  const taskId=randomUUID();
+  await c.query("SELECT dumich_connect.approve_and_enqueue($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,taskId,b.title.trim()]);
+  const target=await c.query("SELECT 1 FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 AND task_id=$3 AND assignee_id=$4",[actor.tenantId,b.boardId,taskId,b.managerId]);
+  if(target.rowCount!==1)throw Object.assign(Error("route_changed"),{code:"42501"});
+ }
  else {if(connected)await c.query("SELECT dumich_connect.guard_telegram_admin($1,NULL,$2,true)",[b.chatId,b.messageId]);await c.query("SELECT dumich_telegram.approve_message($1,$2,$3::uuid,$4)",[b.chatId,b.messageId,randomUUID(),b.title.trim()]);}
  }
  else return json({error:"invalid_operation"},400);

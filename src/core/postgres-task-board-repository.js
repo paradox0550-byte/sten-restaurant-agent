@@ -15,6 +15,7 @@ export function createPostgresTaskBoardRepository({pool,actor}){
    await c.query("COMMIT");return result;
   }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
+ const measure=async(c,boardId,taskId,revision,input)=>(await c.query("SELECT dumich_tasks.measure($1,$2,$3,$4::jsonb) AS result",[boardId,taskId,revision,JSON.stringify(input)])).rows[0].result;
  const writable=()=>{if(!["owner","admin","manager"].includes(role))throw Error("Недостаточно прав");};
  const titleOf=v=>{if(typeof v!=="string"||!v.trim()||v.trim().length>200)throw Error("Некорректное название");return v.trim();};
  return Object.freeze({
@@ -45,12 +46,16 @@ export function createPostgresTaskBoardRepository({pool,actor}){
     await c.query("SELECT set_config('app.task_plan',$1,true)",[JSON.stringify({task:taskId,board:boardId.toLowerCase(),key,digest:fingerprint,source:source.kind,dueDate,criterion,priority})]);
    }
    await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[boardId,taskId,title,assigneeId]);
+   if(plan?.source.kind==="deviation")await measure(c,boardId,taskId,0,plan.source);
    const delivery=plan?.dispatch?(await c.query("SELECT dumich_connect.enqueue_board_delivery($1::uuid,$2::uuid,$3::uuid,$4,$5::bigint) AS state",[boardId,taskId,plan.dispatch.connectionId,plan.dispatch.chatId,plan.dispatch.revision])).rows[0].state:null;
    return {id:taskId,title,status:"new",...(delivery?{delivery}:{})};
   });},
-  addMember:({boardId,actorId,memberRole})=>{writable();if(typeof actorId!=="string"||!actorId.trim()||!["editor","viewer"].includes(memberRole))throw Error("Некорректный участник");return transaction(async c=>{
-   await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,\'add\',$3)",[boardId,actorId,memberRole]);return {actorId,role:memberRole};
-  });},
+  invitation:({op,boardId,actorId,memberRole,token})=>transaction(async c=>{
+   const {rows:[{result}]}=await c.query("SELECT dumich_tasks.invitation($1,$2::uuid,$3,$4,$5::uuid) AS result",[op,boardId,actorId,memberRole,token]);
+   if(op!=="confirm")return result;
+   await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,'add',$3)",[result.boardId,result.actorId,result.role]);
+   return {state:"granted"};
+  }),
   changeMember:({boardId,actorId,memberRole})=>{writable();if(!["editor","viewer","remove"].includes(memberRole))throw Error("Некорректная роль");return transaction(async c=>{
    await c.query("SELECT dumich_tasks.manage_member($1::uuid,$2,\'change\',$3)",[boardId,actorId,memberRole]);return {actorId,role:memberRole};
   });},
@@ -64,6 +69,7 @@ export function createPostgresTaskBoardRepository({pool,actor}){
    const r=await c.query("SELECT dumich_tasks.accept_audit_task($1::uuid,$2::uuid,$3::bigint,$4,$5) AS revision",[boardId,taskId,revision,decision,evidence]);return {id:taskId,revision:r.rows[0].revision,status:decision==="accept"?"done":"in_progress"};
   });},
   telegram:({boardId})=>transaction(async c=>{const r=await c.query("SELECT dumich_connect.board_delivery_status($1::uuid) AS result",[boardId]);return r.rows[0].result;}),
+  measure:({boardId,taskId,revision,observation})=>{writable();return transaction(c=>measure(c,boardId,taskId,revision,observation));},
   directory:()=>transaction(async c=>(await c.query("SELECT dumich_tasks.people(NULL) AS people")).rows[0].people),
   evidence:({boardId,taskId,revision})=>transaction(async c=>(await c.query("SELECT dumich_tasks.result_image($1,$2,$3) AS photo",[boardId,taskId,revision])).rows[0]?.photo),
   submit:({boardId,taskId,revision,note,photo})=>{

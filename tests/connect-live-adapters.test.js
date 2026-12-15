@@ -120,3 +120,28 @@ test("Telegram inspection checks rights and webhook types without replacing a fo
  assert.deepEqual(calls,["getMe","getChatMember","getWebhookInfo"]);
  assert.deepEqual(r,{probe:true,verified:false,telegram:{readable:false,route:"other",messages:true,callbacks:false,pending:7,previousError:false}});
 });
+test("approved callbacks use verified context only, in one transaction, no fallback on replay",async()=>{
+ const environment={...env,DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_TELEGRAM_CARDS_ENABLED:"true",DUMICH_TELEGRAM_DISPATCH_ENABLED:"true",DUMICH_TELEGRAM_MULTI_CHAT_ENABLED:"true"};
+ const update={update_id:111,callback_query:{id:"synthetic",data:"d1:start:"+id+":0",from:{id:99,is_bot:false},message:{chat:{type:"group",id:-11},from:{is_bot:true,id:12345},message_id:92}}};
+ const secret=randomBytes(32).toString("base64url");
+ const request=new Request("https://fixture.invalid/",{method:"POST",headers:{"x-telegram-bot-api-secret-token":secret}});
+ const run=async(outcome,enabled=true)=>{
+  const calls=[];
+  const pool={connect:async()=>({release(){},async query(sql,args){
+   calls.push(sql);
+   if(sql.includes("card_transition")){
+    assert.ok(!JSON.stringify(args).includes(secret));assert.equal(args[2],"-11");assert.equal(args[5],"99");
+    return {rows:[{result:outcome?{outcome,actor:"server-actor",tenant:"server-tenant",board:id}:null}]};
+   }
+   if(sql.includes("set_config"))assert.deepEqual(args,["server-tenant","server-actor"]);
+   if(sql.includes("move_task"))assert.deepEqual(args,[id,id,"in_progress",0]);
+  }})};
+  const result=await connectedTelegramWebhook({id,request,pool,env:enabled?environment:env,json:b=>b,readJson:async()=>update,log:()=>{}});
+  return {result,calls};
+ };
+ const allowed=await run("authorized");assert.equal(allowed.result.method,"answerCallbackQuery");
+ assert.equal(allowed.calls.at(-1),"COMMIT");assert.equal(allowed.calls.filter(x=>x.includes("move_task")).length,1);
+ for(const status of ["duplicate","stale",null])assert.ok(!(await run(status)).calls.some(x=>x.includes("move_task")));
+ assert.equal((await run("authorized",false)).calls.length,0);
+ update.callback_query.from.is_bot=true;assert.equal((await run("authorized")).calls.length,0);
+});

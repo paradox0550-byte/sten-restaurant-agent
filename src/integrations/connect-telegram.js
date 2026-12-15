@@ -3,6 +3,7 @@ import {createHash,randomBytes} from "node:crypto";
 import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
 import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
+const cardsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_CARDS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
 const digest=s=>createHash("sha256").update(s).digest("hex");
 const isUuid=s=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 export function webhookUrl(base,id){
@@ -55,7 +56,7 @@ export async function activateTelegramWebhook({inspect=false,pool,actor,env,id,r
   await bind(id,revision,botId,hash,"reserve",null);
   try{
    await assertCurrent();
-   if(await call("setWebhook",{url,secret_token:secret,allowed_updates:["message"],drop_pending_updates:false})!==true)throw fail("INVALID_RESPONSE",502);
+   if(await call("setWebhook",{url,secret_token:secret,allowed_updates:cardsEnabled(env)?["message","callback_query"]:["message"],drop_pending_updates:false})!==true)throw fail("INVALID_RESPONSE",502);
    await bind(id,revision,botId,hash,"active",null);
    return {ok:true,webhook:"registered",messageAccess:"bot_privacy_checked"};
   }catch(e){
@@ -73,6 +74,32 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  if(!isUuid(id)||! /^[A-Za-z0-9_-]{43}$/.test(secret))return json({error:"forbidden"},403);
  try{
  const update=await readJson(request,262144);
+ if(update?.callback_query){
+  if(!cardsEnabled(env))return json({ok:true});
+  const q=update.callback_query,m=q.message,ref=typeof q.data==="string"&&/^d1:(start|review):([0-9a-f-]{36}):([0-9]{1,9})$/.exec(q.data);
+  if(!ref||!isUuid(ref[2])||typeof q.id!=="string"||!/^[-_a-zA-Z0-9]{1,128}$/.test(q.id)||
+    !["group","supergroup"].includes(m?.chat?.type)||m?.from?.is_bot!==true||q.from?.is_bot!==false||
+    ![q.from?.id,m.from?.id,m.chat.id,m.message_id,update.update_id].every(Number.isSafeInteger)||
+    m.chat.id>=0||q.from.id<=0||m.message_id<=0||update.update_id<0)return json({ok:true});
+  const args=[id,digest(secret),String(m.chat.id),String(m.message_id),String(m.from.id),String(q.from.id),ref[2],Number(ref[3]),ref[1],String(update.update_id),digest(q.id)];
+  const client=await pool.connect();let discard,status;
+  try{
+   await client.query("BEGIN");
+   const refData=(await client.query("SELECT dumich_connect.card_transition($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) AS result",args)).rows[0]?.result;
+   status=refData?.outcome;
+   if(status==="authorized"){
+    await client.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[refData.tenant,refData.actor]);
+    await client.query("SELECT dumich_tasks.move_task($1::uuid,$2::uuid,$3,$4::bigint)",[refData.board,ref[2],ref[1]==="start"?"in_progress":"review",Number(ref[3])]);
+    status="changed";
+   }
+   await client.query("COMMIT");
+  }catch(e){try{await client.query("ROLLBACK");}catch(err){discard=err;}if(e.code==="42501")status="stale";else throw e;}
+  finally{client.release(discard);}
+  if(!["changed","stale","duplicate"].includes(status))return json({ok:true});
+  outcome("callback_"+status);
+  // Telegram supports answering the callback in the authenticated webhook response.
+  return json({method:"answerCallbackQuery",callback_query_id:q.id,text:status==="changed"?"Статус изменён в DUMICH":status==="duplicate"?"Уже обработано":"Проверьте доступ и актуальный статус"});
+ }
  if(update?.message?.chat?.type==="private"){
   const cmd=notificationsEnabled(env)?parsePrivateCommand(update):null;
   if(cmd)await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);

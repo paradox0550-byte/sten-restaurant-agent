@@ -58,6 +58,54 @@ DO $fn$ BEGIN
  IF dumich_connect.enqueue_board_delivery('60000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000099','70000000-0000-4000-8000-000000000001','-123',3)<>'pending' THEN RAISE EXCEPTION 'queue not idempotent'; END IF;
  IF jsonb_array_length(dumich_connect.board_delivery_status('60000000-0000-4000-8000-000000000001')->'deliveries')<>1 THEN RAISE EXCEPTION 'duplicate queue'; END IF;
 END $fn$;
+RESET ROLE;
+UPDATE dumich_tasks.tasks SET source_key='decision.'||repeat('9',64),audit_data=jsonb_build_object('sourceRef','decision.'||repeat('9',64),'criterion','Receipt')
+ WHERE task_id='90000000-0000-4000-8000-000000000099';
+SET ROLE dumich_engine_worker;
+DO $$
+DECLARE run uuid:='40000000-0000-4000-8000-000000000001'; claim uuid:=gen_random_uuid(); b uuid:='60000000-0000-4000-8000-000000000001'; k uuid:='90000000-0000-4000-8000-000000000099'; v jsonb;
+BEGIN
+ IF dumich_connect.card_work(run,'edit') IS NOT NULL THEN RAISE EXCEPTION 'missing lease'; END IF;
+ IF NOT dumich_connect.engine_lease('acquire',run,NULL,'{}') THEN RAISE EXCEPTION 'missing engine'; END IF;
+ v:=dumich_connect.dispatch_claim(run,claim);
+ IF v->>'taskId' IS DISTINCT FROM k::text THEN RAISE EXCEPTION 'claim missing'; END IF;
+ v:=dumich_connect.card_work(run,'details','tenant-a',b,k,claim);
+ IF v->>'criteria' IS DISTINCT FROM 'Receipt' THEN RAISE EXCEPTION 'missing criteria'; END IF;
+ IF NOT dumich_connect.dispatch_finish(run,'tenant-a',b,k,claim,'sent','399') THEN RAISE EXCEPTION 'lost dispatch'; END IF;
+ IF dumich_connect.card_work(run,'confirm','tenant-a',b,k,claim,'photo',0,false) IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'card not linked'; END IF;
+END $$;
+RESET ROLE;
+SET ROLE dumich_app_dev;
+DO $$
+DECLARE c uuid:='70000000-0000-4000-8000-000000000001'; k uuid:='90000000-0000-4000-8000-000000000099'; s text:=repeat('a',64); v jsonb;
+BEGIN
+ IF dumich_connect.card_transition(c,s,'-123','399','12345','999',k,0,'start','201',s) IS NOT NULL OR
+ dumich_connect.card_transition(c,s,'-124','399','12345','12345',k,0,'start','201',s) IS NOT NULL OR
+ dumich_connect.card_transition(c,s,'-123','398','12345','12345',k,0,'start','201',s) IS NOT NULL OR
+ dumich_connect.card_transition(c,repeat('b',64),'-123','399','12345','12345',k,0,'start','201',s) IS NOT NULL THEN RAISE EXCEPTION 'callback scope bypass'; END IF;
+ v:=dumich_connect.card_transition(c,s,'-123','399','12345','12345',k,0,'start','201',s);
+ IF v->>'outcome' IS DISTINCT FROM 'authorized' OR v->>'actor' IS DISTINCT FROM 'alice' THEN RAISE EXCEPTION 'callback denied'; END IF;
+ PERFORM dumich_tasks.move_task((v->>'board')::uuid,k,'in_progress',0);
+ IF dumich_connect.card_transition(c,s,'-123','399','12345','12345',k,0,'start','201',repeat('c',64))->>'outcome' IS DISTINCT FROM 'duplicate' THEN RAISE EXCEPTION 'duplicate callback'; END IF;
+ IF dumich_connect.card_transition(c,s,'-123','399','12345','12345',k,0,'start','202',repeat('c',64))->>'outcome' IS DISTINCT FROM 'stale' THEN RAISE EXCEPTION 'stale callback'; END IF;
+END $$;
+RESET ROLE;
+SET ROLE dumich_engine_worker;
+DO $$
+DECLARE run uuid:='40000000-0000-4000-8000-000000000001'; v jsonb;
+BEGIN
+ v:=dumich_connect.card_work(run,'edit');
+ IF v->>'messageId' IS DISTINCT FROM '399' OR v->>'status' IS DISTINCT FROM 'in_progress' THEN RAISE EXCEPTION 'missing edit'; END IF;
+ PERFORM dumich_connect.card_work(run,'confirm','tenant-a',(v->>'boardId')::uuid,(v->>'taskId')::uuid,NULL,'photo',1,false);
+ IF dumich_connect.card_work(run,'edit') IS NOT NULL THEN RAISE EXCEPTION 'duplicate edit'; END IF;
+END $$;
+RESET ROLE;
+UPDATE dumich_connect.notify_recipients SET opted_in=false WHERE tenant_id='tenant-a';
+SET ROLE dumich_app_dev;
+DO $$ BEGIN
+ IF dumich_connect.card_transition('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','399','12345','12345','90000000-0000-4000-8000-000000000099',1,'review','203',repeat('d',64)) IS NOT NULL THEN RAISE EXCEPTION 'revoked consent'; END IF;
+END $$;
+
 ROLLBACK;
 SELECT dumich_connect.manage('pause','70000000-0000-4000-8000-000000000001','{"revision":3}');
 DO $$ BEGIN

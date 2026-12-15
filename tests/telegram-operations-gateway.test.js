@@ -60,3 +60,40 @@ test("gateway verifies employee membership and escapes task text",async()=>{
  await gateway.publishApprovedTask({state:"approved",approvedBy:"manager",chatId:"-100123",assigneeTelegramId:"987",id:"Task",title:"<script>",objectName:"Restaurant",assigneeName:member.assigneeName,deadline:"Tomorrow",criteria:"Report"});
  assert.equal(sent.parse_mode,"HTML");assert.ok(sent.text.includes("&lt;script&gt;"));assert.ok(sent.text.includes('tg://user?id=987'));assert.ok(sent.text.includes("A &lt; B"));
 });
+const cardTask={state:"approved",approvedBy:"operator",chatId:"-100123",assigneeTelegramId:"123",id:"10000000-0000-4000-8000-000000000001",boardId:"10000000-0000-4000-8000-000000000002",title:"<Check>",objectName:"Fixture",assigneeName:"Manager",deadline:"2030-01-01",criteria:"Report",status:"new",revision:0,cards:true};
+const cardGateway=fetchImpl=>createTelegramGateway({token:"12345:"+"x".repeat(25),chatId:"-100123",fetchImpl});
+const msg=()=>new Response(JSON.stringify({ok:true,result:{message_id:7,chat:{id:-100123}}}));
+test("PNG card, escaped caption, revisioned buttons and edits preserve original message",async()=>{
+ const methods=[];
+ const g=cardGateway(async(url,{body})=>{
+  const method=url.split("/").at(-1);methods.push(method);
+  if(method==="sendPhoto"){
+   assert.deepEqual([...new Uint8Array(await body.get("photo").arrayBuffer()).slice(0,8)],[137,80,78,71,13,10,26,10]);
+   assert.match(body.get("caption"),/Новая/);assert.match(body.get("caption"),/&lt;Check&gt;/);
+   const kb=JSON.parse(body.get("reply_markup")).inline_keyboard;
+   assert.equal(kb[0][0].callback_data,"d1:start:"+cardTask.id+":0");
+   assert.ok(kb[1][0].url.endsWith("#task-"+cardTask.id+"."+cardTask.boardId));
+  }else if(method==="editMessageMedia"){
+   assert.equal(body.get("message_id"),"7");assert.match(JSON.parse(body.get("media")).caption,/В работе/);
+  }else assert.equal(JSON.parse(body).message_id,7);
+  return msg();
+ });
+ const result=await g.publishApprovedTask(cardTask);assert.equal(result.kind,"photo");
+ await g.publishApprovedTask({...cardTask,status:"in_progress",revision:1},result);
+ await g.publishApprovedTask({...cardTask,status:"review",revision:2},{...result,captionOnly:true});
+ await g.publishApprovedTask({...cardTask,status:"done",revision:3},{...result,kind:"text"});
+ assert.deepEqual(methods,["sendPhoto","editMessageMedia","editMessageCaption","editMessageText"]);
+});
+test("text fallback only after definitive photo rejection, never after timeout or rate limit",async()=>{
+ for(const error of [400,429,"network"]){
+  const calls=[];
+  const g=cardGateway(async url=>{
+   calls.push(url.split("/").at(-1));
+   if(calls.length>1)return msg();
+   if(error==="network")throw Error();
+   return new Response(JSON.stringify({ok:false,error_code:error}),{status:error});
+  });
+  if(error===400){assert.equal((await g.publishApprovedTask(cardTask)).kind,"text");assert.deepEqual(calls,["sendPhoto","sendMessage"]);}
+  else{await assert.rejects(g.publishApprovedTask(cardTask));assert.equal(calls.length,1);}
+ }
+});

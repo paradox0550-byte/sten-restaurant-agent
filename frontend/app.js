@@ -141,12 +141,12 @@ function readRoute() {
   const redirected = params.get("route");
   if (redirected) {
     const route = NAV.some(item => item.path === redirected) ? redirected : "/home";
-    history.replaceState({}, "", appUrl(route));
+    history.replaceState({}, "", appUrl(route)+(/^#task-[0-9a-f-]{36}\.[0-9a-f-]{36}$/.test(location.hash)?location.hash:""));
     return route;
   }
   let path = location.pathname;
   if (BASE_PATH !== "/" && path.startsWith(BASE_PATH)) path = "/" + path.slice(BASE_PATH.length);
-  return path === "/" ? "/home" : path;
+  return path === "/" ? "/home" : path.replace(/\/$/,"");
 }
 let activePath = googleCallback ? "/integrations" : readRoute();
 let searchOpen = false;
@@ -184,7 +184,7 @@ function clearPrivateState() {
  premiumImport={epoch:-1,objects:[],result:null,error:"",busy:false};
  notifyState={epoch:-1,data:null,error:"",busy:false,command:null};
  engineState={epoch:-1,data:null,error:"",busy:false};
- googleCallback=null;googleOAuthMessage="";
+ googleCallback=null;googleOAuthMessage="";googleView={epoch:-1};guestSource="remarked";
  integrationStatus=null; integrationBusy=false; remarkedReport={epoch:-1,report:null,error:"",busy:false}; connectState={epoch:-1,busy:false,data:null,error:""};
  unifiedResult=null;
  staff={epoch:-1,items:[],busy:false,error:""};decisionDraft=null;boardZone="";boardFilters={};boardImport=null;nativeBoards={epoch:-1,boards:[],detail:null,error:"",busy:false};
@@ -523,9 +523,10 @@ document.addEventListener("submit",async e=>{
  const x=await load(a);if(epoch!==sessionEpoch||state!==periodCompare)return;const y=await load(b);if(epoch!==sessionEpoch||state!==periodCompare)return;
  const iiko=v.source==="iiko";
  if(iiko&&(x.objectId!==v.objectId||y.objectId!==v.objectId||x.currency!==y.currency||x.taxBasis!==y.taxBasis||!x.currency||!["net","gross"].includes(x.taxBasis)))throw Error("scope");
+ if(!iiko&&(x.objectId!==v.objectId||y.objectId!==v.objectId||!x.sourceRevision||x.sourceRevision!==y.sourceRevision||x.method!==y.method))throw Error("scope");
  const complete=iiko?true:x.coverage?.complete===true&&y.coverage?.complete===true;
  const comparable=complete&&a.days===b.days;
- const defs=iiko?[["Выручка",x.revenue,y.revenue,x.currency,false],["Себестоимость",x.cost,y.cost,x.currency,false],["Доля себестоимости",x.foodCost,y.foodCost,"%",true],["Выручка в день",x.revenue==null?null:x.revenue/a.days,y.revenue==null?null:y.revenue/b.days,x.currency,false]]:[["Продажи в выборке",x.observedSalesAmount,y.observedSalesAmount,"₽",false],["Чеки",x.salesReceipts,y.salesReceipts,"",false],["Идентифицированные гости",x.identifiedGuests,y.identifiedGuests,"",false],["Повторные гости",x.retention?.repeatRate,y.retention?.repeatRate,"%",true],["Средний чек",x.salesReceipts>0?x.observedSalesAmount/x.salesReceipts:null,y.salesReceipts>0?y.observedSalesAmount/y.salesReceipts:null,"₽",false]];
+ const defs=iiko?[["Выручка",x.revenue,y.revenue,x.currency,false],["Себестоимость",x.cost,y.cost,x.currency,false],["Доля себестоимости",x.foodCost,y.foodCost,"%",true],["Выручка в день",x.revenue==null?null:x.revenue/a.days,y.revenue==null?null:y.revenue/b.days,x.currency,false]]:[["Продажи в выборке",x.observedSalesAmount,y.observedSalesAmount,"ед. источника",false],["Чеки",x.salesReceipts,y.salesReceipts,"",false],["Идентифицированные гости",x.identifiedGuests,y.identifiedGuests,"",false],["Идентификация чеков",x.identificationRate,y.identificationRate,"%",true],["Выручка за период на гостя",x.ltv?.averageRevenue,y.ltv?.averageRevenue,"ед. источника",false],["Повторные гости",x.retention?.repeatRate,y.retention?.repeatRate,"%",true],["Средний чек",x.salesReceipts>0?x.observedSalesAmount/x.salesReceipts:null,y.salesReceipts>0?y.observedSalesAmount/y.salesReceipts:null,"ед. источника",false]];
  const num=n=>typeof n==="number"&&Number.isFinite(n)?n:null;
  state.result={source:v.source,objectId:v.objectId,a,b,comparable,warning:!complete?"История неполная: изменения не рассчитываются.":a.days!==b.days?"Разная длительность: изменения не рассчитываются. Выберите равные периоды.":"",rows:defs.map(([label,va,vb,unit,rate])=>{const aa=num(va),bb=num(vb),delta=comparable&&aa!==null&&bb!==null?aa-bb:null;return {label,a:aa,b:bb,unit,rate,delta,relative:delta!==null&&!rate&&bb>0?delta/bb*100:null};})};
  }catch{if(epoch===sessionEpoch&&state===periodCompare)state.error="Сравнение недоступно: проверьте подключение, права и сопоставимость отчётов.";}
@@ -721,16 +722,26 @@ const financeShare = kind => `<button type="button" class="outline-button" data-
 const financeChart = metrics => `<div class="finance-chart">${Object.entries(metrics).filter(([k,m])=>k.endsWith("Percent")&&Number.isFinite(m.value)).map(([k,m])=>`<div><span>${escapeHtml(financeLabels[k]||"Дополнительный показатель")} · ${financeNumber(m.value)}%</span><meter min="0" max="${Math.max(100,m.value)}" value="${Math.max(0,m.value)}"></meter></div>`).join("")}</div>`;
 const financeLabels = {revenue:"Выручка",discounts_refunds:"Скидки и возвраты",food_revenue:"Выручка кухни",food_cogs:"Себестоимость кухни",overtime:"Переработки",depreciation:"Амортизация",interest:"Проценты",tax:"Налоги",netRevenue:"Выручка нетто",foodCostPercent:"Доля себестоимости, %",laborPercent:"ФОТ %",ebitda:"Прибыль до процентов, налогов и амортизации",netProfit:"Чистая прибыль",grossProfit:"Валовая прибыль",cogs:"Себестоимость",labor:"ФОТ",opex:"Операционные расходы",primeCost:"Основные затраты",primeCostPercent:"Доля основных затрат, %",cogsPercent:"Доля себестоимости, %"};
 const financeNumber = v => Number.isFinite(v) ? v.toLocaleString("ru-RU",{maximumFractionDigits:2}) : "Нет данных";
+function businessConnectionSelect(provider,selected){
+ const d=connectState.epoch===sessionEpoch?connectState.data:null;
+ const choices=(d?.connections||[]).filter(c=>c.provider===provider&&c.enabled&&c.state==="verified").flatMap(c=>{
+  const obj=d.objects.find(o=>o.id===c.object_id);
+  return obj?[{id:provider==="iiko"?obj.id:c.connection_id,name:obj.name}]:[];
+ });
+ const status=connectState.error?"Не удалось проверить доступ":!d?"Загрузка подключений…":!choices.length?"Нет подтверждённых подключений":"Выберите ресторан";
+ return `<label>Ресторан<select name="${provider==="iiko"?"objectId":"connectionId"}" required><option value="">${status}</option>${choices.map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===selected?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ ${!choices.length?`<a data-route="/integrations" href="${appUrl("/integrations")}">Мои подключения</a>`:""}`;
+}
 let iikoLive={epoch:-1,report:null,error:"",busy:false};
 async function loadIikoLive(form){
  const epoch=sessionEpoch;if(LOCAL_FIXTURE)return;if(iikoLive.epoch!==epoch)iikoLive={epoch,report:null,error:"",busy:false};if(iikoLive.busy)return;iikoLive.busy=true;iikoLive.report=null;iikoLive.error="";
- try{const b=Object.fromEntries(new FormData(form));const data=await apiRequest("/v1/finance/iiko/sales",{method:"POST",body:JSON.stringify(b)});if(epoch===sessionEpoch)iikoLive.report=data.report;}catch(e){if(epoch===sessionEpoch)iikoLive.error=e.message;}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}
+ try{const b=Object.fromEntries(new FormData(form));iikoLive.objectId=b.objectId;const data=await apiRequest("/v1/finance/iiko/sales",{method:"POST",body:JSON.stringify(b)});if(epoch===sessionEpoch)iikoLive.report=data.report;}catch(e){if(epoch===sessionEpoch)iikoLive.error=e.message;}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}
 }
 function iikoLivePanel(){
  const s=iikoLive.epoch===sessionEpoch?iikoLive:{report:null,error:"",busy:false};const r=s.report;
- return `<section class="card memory-card"><h2>iiko · Продажи и себестоимость</h2><form data-iiko-live><label>Номер объекта<input name="objectId" required></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить отчёт</button><button type="button" data-iiko-snapshot ${s.busy||LOCAL_FIXTURE?"disabled":""}>Последняя синхронизация</button></form><p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${escapeHtml(ruCurrency(r.currency))} · ${r.taxBasis==="net"?"Без НДС":"С НДС"}</p><dl>${[["Выручка",r.revenue],["Себестоимость",r.cost],["Доля себестоимости, %",r.foodCost],["ФОТ",r.payroll],["Аренда",r.rent],["Прочие расходы",r.otherExpenses],["Операционная прибыль",r.operatingProfit]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Неполный отчёт о доходах и расходах. Дополните расходы в существующей финансовой форме после сверки периода и налоговой базы.</p>`:""}</section>`;
+ return `<section class="card memory-card"><h2>iiko · Продажи и себестоимость</h2><form data-iiko-live>${businessConnectionSelect("iiko",s.objectId)}<label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить отчёт</button><button type="button" data-iiko-snapshot ${s.busy||LOCAL_FIXTURE?"disabled":""}>Последняя синхронизация</button></form><p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${escapeHtml(ruCurrency(r.currency))} · ${r.taxBasis==="net"?"Без НДС":"С НДС"}</p><dl>${[["Выручка",r.revenue],["Себестоимость",r.cost],["Доля себестоимости, %",r.foodCost],["Блюда",r.dishCount],["Чеки",r.checks],["Гости",r.guestCount],["Скидки",r.discounts],["ФОТ",r.payroll],["Аренда",r.rent],["Прочие расходы",r.otherExpenses],["Операционная прибыль",r.operatingProfit]].map(([k,v])=>`<dt>${k}</dt><dd>${v==null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Неполный отчёт о доходах и расходах. Дополните расходы в существующей финансовой форме после сверки периода и налоговой базы.</p>`:""}</section>`;
 }
-document.addEventListener("click",async e=>{const b=e.target.closest("[data-iiko-snapshot]");if(!b||LOCAL_FIXTURE||iikoLive.busy)return;const objectId=b.form.elements.objectId.value;if(!objectId)return;const epoch=sessionEpoch;iikoLive={epoch,busy:true,report:null,error:""};try{const data=await apiRequest("/v1/finance/iiko/latest?objectId="+encodeURIComponent(objectId));if(epoch===sessionEpoch){iikoLive.report=data.snapshot?.report??null;if(!iikoLive.report)iikoLive.error="Загруженных данных пока нет";}}catch{if(epoch===sessionEpoch)iikoLive.error="Сохранённый отчёт недоступен";}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}});
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-iiko-snapshot]");if(!b||LOCAL_FIXTURE||iikoLive.busy)return;const objectId=b.form.elements.objectId.value;if(!objectId)return;const epoch=sessionEpoch;iikoLive={epoch,objectId,busy:true,report:null,error:""};try{const data=await apiRequest("/v1/finance/iiko/latest?objectId="+encodeURIComponent(objectId));if(epoch===sessionEpoch){iikoLive.report=data.snapshot?.report??null;if(!iikoLive.report)iikoLive.error="Загруженных данных пока нет";}}catch{if(epoch===sessionEpoch)iikoLive.error="Сохранённый отчёт недоступен";}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}});
 document.addEventListener("submit",e=>{if(e.target.matches("[data-iiko-live]")){e.preventDefault();void loadIikoLive(e.target);}});
 function financePage() {
  return `<main class="workspace"><h1>Финансы и экономика</h1>${businessUI.panel("finance")}${iikoLivePanel()}<p>Расчёты в этом блоке выполняются на устройстве и не сохраняются. Передача сводки АЛЕКСУ только после отправки сообщения.</p>
@@ -789,8 +800,76 @@ async function handleFinance(form) {
 
 
 let localDocument=null, documentError="", documentGeneration=0;
+let googleView={epoch:-1};
+const googlePage={google_drive:"/knowledge",gmail:"/communications",google_calendar:"/tasks"};
+const googleReadLabels={google_drive:"Drive · разрешённые документы",gmail:"Gmail · отчёты смены",google_calendar:"Календарь руководителя"};
+function googleReadPanel(provider){
+ if(!["owner","admin"].includes(currentRole))return "";
+ const d=connectState.epoch===sessionEpoch?connectState.data:null;
+ const choices=d?.connections?.filter(c=>c.provider===provider&&c.enabled&&c.state==="verified")||[];
+ const s=googleView.epoch===sessionEpoch&&googleView.provider===provider?googleView:{};
+ const conn=choices.find(c=>c.connection_id===s.id&&Number(c.revision)===s.revision);
+ const lock=LOCAL_FIXTURE||s.busy?"disabled":"";
+ const esc=x=>escapeHtml(String(x??""));
+ const board=nativeBoards.epoch===sessionEpoch?nativeBoards.detail:null;
+ const calendar=provider==="google_calendar";
+ const anchor=new Date((s.focus||new Date().toLocaleDateString("sv-SE"))+"T00:00:00"),from=new Date(anchor);
+ if(s.view==="week")from.setDate(from.getDate()-(from.getDay()+6)%7);
+ if(s.view==="month")from.setDate(1);
+ const until=new Date(from);
+ if(s.view==="month")until.setMonth(until.getMonth()+1);else until.setDate(until.getDate()+(s.view==="week"?7:1));
+ const visible=(date,end)=>!calendar||!s.view||(+new Date(date)<+until&&(end?+new Date(end)>+from:+new Date(date)>=+from));
+ const local=calendar&&board&&(!conn||board.objectId===conn.object_id)?board.tasks.filter(t=>taskDay(t)&&t.status!=="done"&&visible(taskDay(t)+"T00:00:00")).sort((a,b)=>taskDay(a).localeCompare(taskDay(b))):[];
+ const shown=conn&&s.report?s.report.items.filter(x=>!calendar||visible(x.from+(x.allDay?"T00:00:00":""),x.to+(x.allDay?"T00:00:00":""))):[];
+ const hints={google_drive:"Доступны сведения о выбранном файле. Для чтения содержимого нужно отдельное разрешение.",gmail:"Только метаданные за 7 дней по согласованной метке, отправителю и теме. Отсутствие письма не доказывает нарушение.",google_calendar:"Отображение на устройстве в часовом поясе "+Intl.DateTimeFormat().resolvedOptions().timeZone+". Создание встреч и отправка приглашений отключены."};
+ function item(x){
+  if(provider==="google_drive")return `<a rel="noopener noreferrer" target="_blank" href="${esc(x.link)}">${esc(x.name)}</a> · ${esc(x.type)} · версия ${esc(x.version)} · ${x.bytes==null?"размер неизвестен":esc(x.bytes)+" байт"} · ${esc(x.modified)}`;
+  if(provider==="gmail")return `${esc(new Date(x.received).toLocaleString("ru-RU"))} · ${esc(({opening:"Открытие",closing:"Закрытие",safety:"Безопасность",service:"Сервис",equipment:"Оборудование",staff:"Персонал",audit:"Аудит"})[x.category])} · требуется проверка отчёта`;
+  return `${esc(x.allDay?x.from+" · весь день":new Date(x.from).toLocaleString("ru-RU"))} · ${esc(x.title)}${x.recurring?" · повтор":""}`;
+ }
+ return `<details class="card memory-card" data-persist-panel="google-${provider}"><summary>${googleReadLabels[provider]}</summary><p>${esc(hints[provider])}</p>
+ ${calendar?`<label>Дата обзора<input type="date" data-overview-day value="${esc(s.focus||anchor.toLocaleDateString("sv-SE"))}"></label>
+ <div class="center-tabs">${[["","Все"],["day","День"],["week","Неделя"],["month","Месяц"]].map(([key,title])=>`<button data-overview-view="${key}" aria-pressed="${(s.view||"")===key}">${title}</button>`).join("")}</div><p>Показаны только даты согласованного окна. За его пределами полнота событий неизвестна.</p>`:""}
+ ${local.length?`<h3>Сроки DUMICH · ${esc(board.title)}</h3>${local.map(t=>`<p>${taskOverdue(t)?"Просрочено · ":""}${esc(taskDay(t))} · ${esc(t.title)}</p>`).join("")}`:""}
+ <button data-google-sources="${provider}" ${lock}>Проверить подключения</button>
+ <p role="status">${esc(s.busy?"Загрузка…":s.error||(!d?"":choices.length?"Выберите рабочее подключение":"Подтверждённых подключений нет"))}</p>
+ ${choices.map(c=>`<button data-google-options="${esc(c.connection_id)}" ${lock}>${esc(d.objects.find(o=>o.id===c.object_id)?.name)} · ${esc(c.label)}</button>`).join("")}
+ ${conn&&s.options?`<h3>${esc(conn.label)}</h3>${s.options.map(o=>`<button data-google-read="${esc(o.alias)}" ${lock}>Открыть · ${esc(o.label)}</button>`).join("")||"Не назначены разрешённые рабочие источники."}`:""}
+ ${conn&&s.report?`<p>Проверено · ${esc(new Date(s.report.asOf).toLocaleString("ru-RU"))}${s.report.truncated?" · неполная выборка":""}</p>${shown.map(x=>`<p>${item(x)}</p>`).join("")||"Нет совпадений в проверенной выборке"}`:""}
+ <a data-route="/integrations" href="${appUrl("/integrations")}">Мои подключения</a></details>`;
+}
+function setCalendarView(update){
+ if(activePath!=="/tasks"||googleView.busy)return;
+ if(googleView.epoch!==sessionEpoch||googleView.provider!=="google_calendar")googleView={epoch:sessionEpoch,provider:"google_calendar"};
+ Object.assign(googleView,update);render();
+}
+document.addEventListener("change",e=>{if(e.target.matches("[data-overview-day]")&&e.target.value)setCalendarView({focus:e.target.value,view:googleView.view||"day"});});
+document.addEventListener("click",async e=>{
+ const view=e.target.closest("[data-overview-view]");
+ if(view){setCalendarView({view:view.dataset.overviewView});return;}
+ const b=e.target.closest("[data-google-sources],[data-google-options],[data-google-read]");
+ if(!b||LOCAL_FIXTURE||googleView.busy||!["owner","admin"].includes(currentRole))return;
+ const prev=googleView,alias=b.dataset.googleRead,id=b.dataset.googleOptions||prev.id;
+ const c=connectState.epoch===sessionEpoch&&connectState.data?.connections?.find(x=>x.connection_id===id);
+ const provider=b.dataset.googleSources||c?.provider;
+ if(googlePage[provider]!==activePath)return;
+ if(alias&&(!prev.options?.some(o=>o.alias===alias)||prev.revision!==Number(c.revision)||!confirm("Прочитать выбранный рабочий источник в согласованных пределах?")))return;
+ const s=googleView={epoch:sessionEpoch,provider,id,alias,revision:Number(c?.revision),options:alias?prev.options:null,busy:true};render();
+ try{
+  if(b.dataset.googleSources){await connectAction();if(!connectState.data)throw Error();}
+  else{
+   const data=await apiRequest("/v1/integrations/connections/"+id+"/google/workspace",{method:"POST",body:JSON.stringify({provider,revision:s.revision,...(alias?{alias,confirm:true,cursor:alias===prev.alias&&id===prev.id?prev.report?.cursor:undefined}:{})})});
+   if(alias)s.report=data;else s.options=data.options;
+  }
+ }catch{s.error="Доступ не подтверждён. Проверьте согласие и список разрешённых источников.";}
+ finally{
+  s.busy=false;if(s===googleView&&s.epoch===sessionEpoch&&activePath===googlePage[provider])render();
+  if(s.report)setTimeout(()=>{if(s===googleView){s.report=null;if(activePath===googlePage[provider])render();}},300000);
+ }
+});
+
 function documentsPage(){
- return `<main class="workspace"><h1>Документы и база знаний</h1><p>Можно просматривать таблицы Excel без загрузки на сервер. Просмотр документов Word и PDF в рабочей версии пока недоступен.</p><section class="card memory-card"><form class="memory-form" data-document="preview"><label>Файл<input type="file" name="file" accept=".xlsx,.docx,.pdf" required></label><label>Уровень доступа<select name="classification" required><option value="">Выберите</option><option value="public">Открытый</option><option value="internal">Внутренний</option><option value="confidential">Конфиденциальный</option><option value="restricted">Ограниченный</option></select></label><label>Номер листа таблицы<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Просмотреть</button></form><p role="status">${escapeHtml(documentError)}</p>${localDocument?`<h3>${escapeHtml(localDocument.name)}</h3><p>${escapeHtml(ruStatus(localDocument.classification))} · ${localDocument.rows?.length??localDocument.parsed?.blocks?.length??0} элементов</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto">${escapeHtml(JSON.stringify(localDocument.rows?localDocument.rows.slice(0,20):localDocument.parsed,null,2))}</pre><button type="button" class="outline-button" data-document-clear>Очистить</button>`:""}<p>Передача документов помощнику пока недоступна. Источники указаны в результатах просмотра.</p></section></main>`;
+ return `<main class="workspace"><h1>Документы и база знаний</h1>${googleReadPanel("google_drive")}<p>Можно просматривать таблицы Excel без загрузки на сервер. Просмотр документов Word и PDF в рабочей версии пока недоступен.</p><section class="card memory-card"><form class="memory-form" data-document="preview"><label>Файл<input type="file" name="file" accept=".xlsx,.docx,.pdf" required></label><label>Уровень доступа<select name="classification" required><option value="">Выберите</option><option value="public">Открытый</option><option value="internal">Внутренний</option><option value="confidential">Конфиденциальный</option><option value="restricted">Ограниченный</option></select></label><label>Номер листа таблицы<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Просмотреть</button></form><p role="status">${escapeHtml(documentError)}</p>${localDocument?`<h3>${escapeHtml(localDocument.name)}</h3><p>${escapeHtml(ruStatus(localDocument.classification))} · ${localDocument.rows?.length??localDocument.parsed?.blocks?.length??0} элементов</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto">${escapeHtml(JSON.stringify(localDocument.rows?localDocument.rows.slice(0,20):localDocument.parsed,null,2))}</pre><button type="button" class="outline-button" data-document-clear>Очистить</button>`:""}<p>Передача документов помощнику пока недоступна. Источники указаны в результатах просмотра.</p></section></main>`;
 }
 async function previewDocument(form){
  const epoch=sessionEpoch, generation=++documentGeneration, data=new FormData(form);localDocument=null;documentError="";
@@ -819,14 +898,23 @@ async function boardAction(action,body={}){
  if(action==="task"&&body.confirmed==="on")await post(root+"/"+encodeURIComponent(id)+"/tasks",{title:body.title,assigneeId:body.assigneeId,plan:decisionPlan(body,nativeBoards.detail.objectId,{kind:"manual",id:body.requestId})});
  if(action==="move")await apiRequest(root+"/"+encodeURIComponent(id)+"/tasks/"+encodeURIComponent(body.taskId)+"/move",{method:"POST",body:JSON.stringify({status:body.status,revision:Number(body.revision)})});
  const base=root+"/"+encodeURIComponent(id);
- if(action==="member")await post(base+"/members",{actorId:body.actorId,role:body.role});
+ if(action==="member"){
+  await post(base+"/members",{actorId:body.actorId,role:body.role,confirm:true});
+  if(epoch===sessionEpoch)alert("Приглашение доступно сотруднику в профиле 24 часа. После его согласия подтвердите доступ в разделе «Сотрудники и доступ».");
+ }
  if(action==="member-change")await post(base+"/members/change",{actorId:body.actorId,role:body.role});
+ if(action==="measure")await post(base+"/tasks/"+encodeURIComponent(body.taskId)+"/measure",{revision:Number(body.revision),period:body.period,actual:Number(body.actual),source:body.source,confirm:body.confirm==="on"});
  if(action==="result")await post(base+"/tasks/"+encodeURIComponent(body.taskId)+"/result",body);
  if(action==="assign")await post(base+"/tasks/"+encodeURIComponent(body.taskId)+"/assign",{assigneeId:body.assigneeId||null,revision:Number(body.revision)});
  if(action==="link"&&(body.objectId||confirm("Снять привязку доски к ресторану?")))await post(base+"/link",{objectId:body.objectId||null});
  if(epoch!==sessionEpoch)return;
  const [list,registry]=await Promise.all([apiRequest(root),apiRequest("/v1/organization").catch(()=>null)]);
  if(!Array.isArray(list?.boards))throw Error("Не удалось загрузить список досок.");
+ const focus=action==="list"&&activePath==="/tasks"&&/^#task-([0-9a-f-]{36})\.([0-9a-f-]{36})$/.exec(location.hash);
+ if(focus){
+  if(!list.boards.some(b=>b.id===focus[2]))throw Error("Задача недоступна в этом кабинете.");
+  id=focus[2];boardFilters={};boardZone="";
+ }
  if(id&&!list.boards.some(b=>b.id===id))id=null;
  if(!id&&list.boards.length===1)id=list.boards[0].id;
  if(id!==nativeBoards.detail?.id){boardZone="";boardFilters.person=boardFilters.due="";}
@@ -834,6 +922,14 @@ async function boardAction(action,body={}){
  const detail=id?await apiRequest(root+"/"+encodeURIComponent(id)):null;
  const telegram=id&&["owner","admin"].includes(currentRole)?await apiRequest(root+"/"+encodeURIComponent(id)+"/telegram").catch(()=>null):null;
  if(epoch===sessionEpoch)Object.assign(nativeBoards,{boards:list.boards,registry,detail:detail?.board||null,telegram});
+ if(focus&&epoch===sessionEpoch){
+  if(!detail?.board?.tasks?.some(t=>t.id===focus[1]))nativeBoards.error="Задача недоступна.";
+  else requestAnimationFrame(()=>{
+   if(epoch!==sessionEpoch||activePath!=="/tasks")return;
+   const node=document.querySelector('[data-drag-task="'+focus[1]+'"] details');
+   if(node){node.open=true;node.scrollIntoView({block:"center"});}
+  });
+ }
  }catch(e){if(epoch===sessionEpoch){nativeBoards.error=e.message;nativeBoards.detail=null;}}finally{if(epoch===sessionEpoch){nativeBoards.busy=false;if(activePath==="/tasks"||activePath==="/alex")render();}}
 }
 let orgRegistry={epoch:-1,busy:false,data:null,error:""};
@@ -898,8 +994,36 @@ async function loadStaff(){
   if(!Array.isArray(employees))throw Error();
   s.items=employees;
  }catch{s.error="Не удалось проверить участников. Повторите загрузку.";}
- finally{s.busy=false;if(s===staff&&s.epoch===sessionEpoch&&["/settings","/tasks"].includes(activePath))render();}
+ finally{s.busy=false;if(s===staff&&s.epoch===sessionEpoch&&["/settings","/tasks","/integrations"].includes(activePath))render();}
 }
+let inviteState={};
+function invitationsPanel(){
+ const s=inviteState.epoch===sessionEpoch?inviteState:{};
+ return `<details data-persist-panel="board-invites"><summary>Приглашения на доски</summary>
+ <p>Приглашение действует 24 часа. После согласия сотрудника владелец подтверждает доступ. Членство в организации оформляется отдельно.</p>
+ <button data-invite-op="list" ${s.busy?"disabled":""}>Проверить приглашения</button><p role="status">${escapeHtml(s.busy?"Проверяем…":s.error||"")}</p>
+ ${s.items?.map((v,index)=>{
+  const m=v.outgoing&&staff.epoch===sessionEpoch&&staff.items.find(x=>x.actorId===v.recipient);
+  const action=(op,title)=>`<button data-invite-op="${op}" data-index="${index}" ${s.busy?"disabled":""}>${title}</button>`;
+  return `<article><b>${escapeHtml(v.board)}</b> · ${employeeRoles[v.role]} · ${v.outgoing?escapeHtml(m?personName(m):"Уточните сотрудника"):"Входящее"}<p>${v.accepted?"Согласие получено":"Ожидает согласия"} · до ${escapeHtml(new Date(v.expires).toLocaleString("ru-RU"))}</p>
+  ${v.outgoing?v.accepted&&m?action("confirm","Предоставить доступ"):"":v.accepted?"":action("accept","Принять приглашение")}
+  ${action("cancel",v.outgoing?"Отозвать":"Отказаться")}</article>`;
+ }).join("")??""}${s.items?.length===0?"Действующих приглашений нет":""}</details>`;
+}
+document.addEventListener("click",async e=>{
+ const b=e.target.closest("[data-invite-op]");
+ if(!b||LOCAL_FIXTURE||activePath!=="/settings"||inviteState.busy&&inviteState.epoch===sessionEpoch)return;
+ const op=b.dataset.inviteOp,v=inviteState.epoch===sessionEpoch&&inviteState.items?.[Number(b.dataset.index)];
+ if(op!=="list"&&(!v||!confirm([v.board,employeeRoles[v.role],b.textContent+"?"].join("\n"))))return;
+ const s=inviteState={epoch:sessionEpoch,busy:true},url="/v1/task-boards/invitations";render();
+ try{
+  if(op!=="list")await apiRequest(url,{method:"POST",body:JSON.stringify({op,token:v.token,confirm:true})});
+  if(s.epoch!==sessionEpoch)return;
+  s.items=(await apiRequest(url)).items;
+  if(op==="confirm"&&s.epoch===sessionEpoch)void loadStaff();
+ }catch{s.error="Приглашение недоступно или истекло. Проверьте права и свободные места, обновите список.";}
+ finally{s.busy=false;if(s.epoch===sessionEpoch&&activePath==="/settings")render();}
+});
 function staffPanel(){
  const admin=["owner","admin"].includes(currentRole),s=staff.epoch===sessionEpoch?staff:{items:[],busy:true};
  return `<section class="card memory-card" id="staff-access"><h2>Сотрудники и доступ</h2>${admin?`<p>Активные учётные записи. Имя и должность в реестре не указаны. Номера в списке служат для навигации. Подтвердите личность до назначения.</p>
@@ -908,19 +1032,33 @@ function staffPanel(){
  ${s.items.map(m=>`<article data-staff-item><h3>${escapeHtml(personName(m))}${m.self?" · "+employeeRoles[m.role]:""}</h3>
  <small>Членство активно · Telegram ${m.telegram?"подключён":"не подтверждён"}</small>
  <p>${m.boards.map(b=>escapeHtml([b.name,b.object||"Общая доска",employeeRoles[b.role]].join(" · "))).join("<br>")||"Нет совместных досок"}</p></article>`).join("")}
- <p>Лимит доски — пять участников с владельцем. Приглашения в организацию через этот экран пока недоступны.</p>`:"Обратитесь к администратору организации для изменения доступа."}</section>
+ <p>Лимит доски — пять участников с владельцем. Приглашения в организацию через этот экран пока недоступны.</p>`:"Обратитесь к администратору организации для изменения доступа."}${invitationsPanel()}</section>
  ${["owner","admin","manager"].includes(currentRole)?`<details data-persist-panel="profile-telegram"><summary>Подключить Telegram</summary>${notificationPanel()}</details>`:""}`;
 }
 function memberPicker(d){
  const candidates=staff.epoch===sessionEpoch?staff.items.filter(m=>!d.members.some(v=>v.actorId===m.actorId)):[];
  if(!candidates.length)return "<p>Нет подтверждённых кандидатов для добавления.</p>";
- return `<form data-native-form="member"><label>Сотрудник<select required name="actorId"><option value="">Выберите сотрудника</option>${candidates.map(m=>`<option value="${escapeHtml(m.actorId)}">${escapeHtml(personName(m))}</option>`).join("")}</select></label><label>Доступ<select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option></select></label><button>Добавить участника</button></form>`;
+ return `<form data-native-form="member"><label>Сотрудник<select required name="actorId"><option value="">Выберите сотрудника</option>${candidates.map(m=>`<option value="${escapeHtml(m.actorId)}">${escapeHtml(personName(m))}</option>`).join("")}</select></label><label>Доступ<select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option></select></label><button>Пригласить на доску</button></form>`;
 }
 function assignmentPreview(d){
  const pending=d.tasks.filter(t=>!t.assigneeId&&t.auditData?.responsible);
  if(!pending.length)return "";
  return `<details data-persist-panel="assignment-preview"><summary>План назначений · ждут подтверждения ${pending.length}</summary><p>${escapeHtml(boardObjectName(d))} · назначено ${d.tasks.filter(t=>t.assigneeId).length} из ${d.tasks.length}. Указанные роли взяты из исходного плана. Выберите исполнителя в карточке каждой задачи.</p>
  ${pending.map(t=>`<p>${escapeHtml(t.title)}<br><small>${escapeHtml(t.auditData.responsible)} · ${escapeHtml(taskDay(t)||"Срок не задан")}</small></p>`).join("")}</details>`;
+}
+function effectPanel(t,d){
+ const b=t.auditData?.baseline,r=t.auditData?.measurement;
+ if(!b)return "";
+ const esc=v=>escapeHtml(String(v??""));
+ return `<h4>Отклонение · ручные данные</h4><p>${esc(b.metric)} · ${esc(b.scope)} · ${esc(b.period)}<br>Факт ${esc(b.actual)} ${esc(b.unit)} · цель ${b.direction==="max"?"≤":"≥"} ${esc(b.target)}<br>${esc(b.source)} · план ${esc(b.plan)}</p>
+ ${r?`<h4>Повторное измерение</h4><p>${esc(r.period)} · ${esc(r.actual)} ${esc(b.unit)} · разница ${esc(r.delta)} · ${esc(r.source)}<br>${r.improved?"Показатель улучшился":"Улучшения нет"}. Влияние поручения не доказано.</p>`:t.status==="done"&&d.role==="owner"?`<form data-native-form="measure">
+ <p>Поручение принято. Изменение показателя ещё не проверено.</p>
+ <input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}">
+ <label>Следующий закрытый месяц<input type="month" name="period" required></label>
+ <label>Повторный факт · ${esc(b.unit)}<input name="actual" type="number" step="any" required></label>
+ <label>Источник<input name="source" required maxlength="200"></label>
+ <label><input name="confirm" type="checkbox" required> Объект, единицы и методика сопоставимы. Подтверждаю запись.</label>
+ <button>Зафиксировать результат</button></form>`:""}`;
 }
 function resultPanel(t,d,editable){
  const reports=Array.isArray(t.auditData?.reports)?t.auditData.reports:[];
@@ -974,7 +1112,7 @@ function boardTaskCard(t,d,canEdit,memberOptions,statuses){
  const a=t.auditData,esc=v=>escapeHtml(String(v??"")),day=taskDay(t),late=taskOverdue(t),locked=!!a&&t.status==="done";
  const delivery=nativeBoards.detail?.id===d.id?nativeBoards.telegram?.deliveries?.find(x=>x.taskId===t.id):null;
  const fields=a?.sourceRef?[["Критерий закрытия",a.criterion],["Приоритет",decisionPriorities[a.priority]],["История",a.history?.map(h=>new Date(h.at).toLocaleString("ru-RU")+" · "+(statuses.find(([key])=>key===h.status)?.[1]||h.status)+(h.review?" · "+h.review.evidence:"")).join(" / ")]]:a?[["Замечание",a.observation],["Ответ / фактическое состояние",a.response],["Критерий закрытия",a.criterion],["Ответственный по источнику",a.responsible],["Исходный статус",a.sourceStatus],["Битрикс24",a.externalRef],["Фото после",a.sourcePhoto]]:[];
- return `<article class="task-board__card" draggable="${!!canEdit&&!locked}" data-state="${late||a?.priority==="critical"&&!locked?"late":esc(t.status)}" data-drag-task="${esc(t.id)}" data-revision="${esc(t.revision)}"><div class="task-card-meta"><small>${a?.sourceRef?({message:"Рекомендация ALEX",deviation:"Отклонение по введённым данным",manual:"Поручение руководителя"}[a.source]||"Поручение"):a?"№"+esc(a.number)+" · "+esc(a.zone):"Поручение"}</small>${late?'<span class="task-late">Просрочено</span>':""}</div><h4>${esc(t.title)}</h4><small>${esc(t.assigneeId?memberName(t.assigneeId,d):a?.responsible||"Не назначен")}${!t.assigneeId&&a?.responsible?" · роль из источника":""}</small><p class="${late?"task-late":""}">${day?"Срок: "+esc(day):"Срок не задан"}</p>${a?.sourceStatus==="✅ Выполнена"&&t.status!=="done"?'<small>Выполнено по отчёту · не принято</small>':""}${delivery?`<small>Telegram · ${esc(deliveryLabels[delivery.state]||"Статус уточняется")}</small>`:""}<details data-persist-panel="task-${esc(t.id)}"><summary>Карточка задачи</summary>${fields.map(([k,v])=>`<div class="task-detail-field"><small>${k}</small><p>${esc(v||"Не указано")}</p></div>`).join("")}${resultPanel(t,d,canEdit)}${a?.acceptance?`<p>Последняя приёмка: ${esc(a.acceptance.decision==="accept"?"Принято":"Возвращено")} · ${esc(a.acceptance.evidence)}</p>`:""}${canEdit&&!locked?`<form data-native-form="assign"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Исполнитель<select name="assigneeId">${memberOptions(t.assigneeId)}</select></label><button>Назначить</button></form><form data-native-form="move"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Статус<select name="status">${statuses.filter(([v])=>!a||v!=="done").map(([v,l])=>`<option value="${v}" ${v===t.status?"selected":""}>${l}</option>`).join("")}</select></label><button>Переместить</button></form>${a&&t.status==="review"&&d.role==="owner"?`<form data-native-form="audit-review"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Решение<select name="decision"><option value="accept">Принять результат</option><option value="return">Вернуть в работу</option></select></label><label>Результат проверки / ссылка на подтверждение<textarea name="evidence" required maxlength="2000"></textarea></label><label><input type="checkbox" name="confirm" required> Подтверждаю решение по критерию закрытия</label><button>Подтвердить решение</button></form>`:""}`:""}</details></article>`;
+ return `<article class="task-board__card" draggable="${!!canEdit&&!locked}" data-state="${late||a?.priority==="critical"&&!locked?"late":esc(t.status)}" data-drag-task="${esc(t.id)}" data-revision="${esc(t.revision)}"><div class="task-card-meta"><small>${a?.sourceRef?({message:"Рекомендация ALEX",deviation:"Отклонение по введённым данным",manual:"Поручение руководителя"}[a.source]||"Поручение"):a?"№"+esc(a.number)+" · "+esc(a.zone):"Поручение"}</small>${late?'<span class="task-late">Просрочено</span>':""}</div><h4>${esc(t.title)}</h4><small>${esc(t.assigneeId?memberName(t.assigneeId,d):a?.responsible||"Не назначен")}${!t.assigneeId&&a?.responsible?" · роль из источника":""}</small><p class="${late?"task-late":""}">${day?"Срок: "+esc(day):"Срок не задан"}</p>${a?.sourceStatus==="✅ Выполнена"&&t.status!=="done"?'<small>Выполнено по отчёту · не принято</small>':""}${delivery?`<small>Telegram · ${esc(deliveryLabels[delivery.state]||"Статус уточняется")}</small>`:""}<details data-persist-panel="task-${esc(t.id)}"><summary>Карточка задачи</summary>${fields.map(([k,v])=>`<div class="task-detail-field"><small>${k}</small><p>${esc(v||"Не указано")}</p></div>`).join("")}${effectPanel(t,d)}${resultPanel(t,d,canEdit)}${a?.acceptance?`<p>Последняя приёмка: ${esc(a.acceptance.decision==="accept"?"Принято":"Возвращено")} · ${esc(a.acceptance.evidence)}</p>`:""}${canEdit&&!locked?`<form data-native-form="assign"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Исполнитель<select name="assigneeId">${memberOptions(t.assigneeId)}</select></label><button>Назначить</button></form><form data-native-form="move"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Статус<select name="status">${statuses.filter(([v])=>!a||v!=="done").map(([v,l])=>`<option value="${v}" ${v===t.status?"selected":""}>${l}</option>`).join("")}</select></label><button>Переместить</button></form>${a&&t.status==="review"&&d.role==="owner"?`<form data-native-form="audit-review"><input type="hidden" name="taskId" value="${esc(t.id)}"><input type="hidden" name="revision" value="${esc(t.revision)}"><label>Решение<select name="decision"><option value="accept">Принять результат</option><option value="return">Вернуть в работу</option></select></label><label>Результат проверки / ссылка на подтверждение<textarea name="evidence" required maxlength="2000"></textarea></label><label><input type="checkbox" name="confirm" required> Подтверждаю решение по критерию закрытия</label><button>Подтвердить решение</button></form>`:""}`:""}</details></article>`;
 }
 function boardWorkspace(d,canEdit,memberOptions,statuses){
  const all=d.tasks||[],zones=[...new Set(all.map(t=>t.auditData?.zone).filter(Boolean))].sort(),zone=zones.includes(boardZone)?boardZone:"",tasks=all.filter(t=>(!zone||t.auditData?.zone===zone)&&
@@ -1031,12 +1169,16 @@ document.addEventListener("drop",e=>{const l=e.target.closest("[data-drop-status
 document.addEventListener("click",e=>{const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();
  const body=Object.fromEntries(new FormData(e.target));
+ if(e.target.dataset.nativeForm==="member"){
+  const person=staff.epoch===sessionEpoch&&staff.items.find(m=>m.actorId===body.actorId);
+  if(!person||!confirm([nativeBoards.detail.title,personName(person),employeeRoles[body.role],"Пригласить на доску на 24 часа?"].join("\n")))return;
+ }
  if(e.target.dataset.nativeForm==="assign"){
   const d=nativeBoards.detail,t=d?.tasks.find(t=>t.id===body.taskId);
   if(!t||!confirm([t.title,boardObjectName(d),body.assigneeId?memberName(body.assigneeId,d):"Снять назначение",taskDay(t)||"Срок не задан","Подтвердить изменение?"].join("\n")))return;
  }
  void boardAction(e.target.dataset.nativeForm,body);}});
-function tasksPage(){return `<main class="workspace">${pageTitle("Задачи и поручения","КОНТРОЛЬ ИСПОЛНЕНИЯ")}${nativeBoardPanel()}<section class="card"><h2>Инструменты управленческих решений</h2>${LOCAL_FIXTURE?`<details data-persist-panel="unified" open><summary>Проверка учебного сценария</summary>${unifiedPanel()}</details>`:""}<details data-persist-panel="decision"><summary>Анализ отклонений</summary>${decisionPanel()}</details></section></main>`;}
+function tasksPage(){return `<main class="workspace">${pageTitle("Задачи и поручения","КОНТРОЛЬ ИСПОЛНЕНИЯ")}${googleReadPanel("google_calendar")}${nativeBoardPanel()}<section class="card"><h2>Инструменты управленческих решений</h2>${LOCAL_FIXTURE?`<details data-persist-panel="unified" open><summary>Проверка учебного сценария</summary>${unifiedPanel()}</details>`:""}<details data-persist-panel="decision"><summary>Анализ отклонений</summary>${decisionPanel()}</details></section></main>`;}
 let hubState={epoch:-1,busy:false,providers:null,error:""};
 const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive",google_calendar:"Google Calendar","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
 const hubCategories={pos:"Кассы и ресторанный учёт",tasks:"Управление задачами",loyalty:"Гости и лояльность",communications:"Коммуникации",documents:"Документы",finance:"Финансы",pms:"Управление отелями"};
@@ -1088,9 +1230,34 @@ document.addEventListener("submit",e=>{
  const f=e.target;if(!f.dataset.notifyConfig)return;e.preventDefault();const d=new FormData(f);
  void notifyAction(f.dataset.notifyConfig,"configure",{directorId:d.get("directorId"),reportTime:d.get("reportTime"),reminderMinutes:Number(d.get("reminderMinutes")),escalationMinutes:Number(d.get("escalationMinutes")),enabled:d.has("enabled"),revision:Number(f.dataset.revision)});
 });
-function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route"><input name="chatId" placeholder="Номер группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="Номер доски" required><input name="managerId" placeholder="Номер руководителя" required><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}"><input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
-document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]"))void telegramAction();});
-document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
+function telegramGroupForm(c,d){
+ return `<details><summary>Привязать дополнительную группу</summary>
+ <form data-bind-group="${escapeHtml(c.connection_id)}"><label>Ресторан<select name="objectId" required><option value="">Выберите ресторан</option>${d.objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join("")}</select></label>
+ <label>Числовой номер рабочей группы<input name="chatId" pattern="-[0-9]{1,20}" required></label>
+ <label>Номер бота · без токена<input name="botId" inputmode="numeric" pattern="[0-9]{5,20}" required></label>
+ <label><input name="notice" type="checkbox" required> Администратор группы согласовал мониторинг, сотрудники уведомлены</label>
+ <button ${LOCAL_FIXTURE?"disabled":""}>Проверить и привязать группу</button></form></details>`;
+}
+document.addEventListener("submit",e=>{
+ const f=e.target;if(!f.matches("[data-bind-group]"))return;e.preventDefault();
+ const c=connectState.data?.connections.find(c=>c.connection_id===f.dataset.bindGroup);
+ const {objectId,chatId,botId,notice}=Object.fromEntries(new FormData(f));
+ const object=connectState.data?.objects.find(o=>o.id===objectId);
+ if(!c||!object||notice!=="on"||!confirm("Включить мониторинг группы …"+chatId.slice(-4)+" для ресторана «"+object.name+"»?"))return;
+ void connectAction("/"+c.connection_id+"/telegram/binding",{objectId,chatId,botId,enabled:true,confirm:true,notice:true,revision:Number(c.revision)});
+});
+function inboxConsent(i,data){
+ const route=data.routes?.find(r=>r.chat_id===i.chat_id&&r.department===i.department);
+ if(!route)return "<p>Маршрут не подтверждён. Настройте его до согласования.</p>";
+ const employee=staff.items.find(e=>e.actorId===route.manager_id);
+ const label=employee?personName(employee):"Исполнитель не подтверждён";
+ return `<p>Группа …${escapeHtml(i.chat_id.slice(-4))} · ${escapeHtml(label)}</p>
+ <input type="hidden" name="boardId" value="${escapeHtml(route.board_id)}"><input type="hidden" name="managerId" value="${escapeHtml(route.manager_id)}">
+ <label><input type="checkbox" name="send" ${employee?.telegram?"":"disabled"}> Отдельно подтверждаю отправку этому получателю в выбранную группу</label>`;
+}
+function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route"><input name="chatId" placeholder="Номер группы" required><select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><input name="boardId" placeholder="Номер доски" required><input name="managerId" placeholder="Номер руководителя" required><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
+document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]")){void loadStaff();void telegramAction();}});
+document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="approve"){b.send=d.has("send");if(!confirm(b.send?"Создать поручение и поставить его в очередь отправки?":"Создать поручение только в DUMICH?"))return;}if(f.dataset.tgForm==="chat"){b.notice=d.has("notice");b.enabled=d.has("enabled");}void telegramAction(f.dataset.tgForm,b);});
 let connectState={epoch:-1,busy:false,data:null,error:""};
 const connectLabels={unverified:"Не проверено",verified:"Проверка пройдена",error:"Ошибка",disabled:"Отключено",AUTH_DENIED:"Нет доступа",RATE_LIMIT:"Лимит запросов",UPSTREAM_UNAVAILABLE:"Сервис недоступен",PERMISSION_UNVERIFIED:"Права не подтверждены",VAULT_UNAVAILABLE:"Хранилище недоступно",INVALID_RESPONSE:"Некорректный ответ"};
 let googleOAuthMessage="";
@@ -1145,7 +1312,7 @@ function connectPanel(){
  ${c.provider==="remarked"&&c.health?.mapping==="point_access_denied"?`<p>Токен принят, но доступ к указанной точке отклонён. ${Array.isArray(c.health.observedPointIds)&&c.health.observedPointIds.length?"Обнаруженные ID: "+escapeHtml(c.health.observedPointIds.join(", ")):"В недавней выборке точки не обнаружены."} Список не полный; подтвердите ID у ReMarked.</p>`:""}
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><p>Состояние: ${escapeHtml(connectLabels[c.state]||"Не проверено")}</p>
  ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":c.enabled&&c.state==="verified"&&["iiko","remarked","telegram"].includes(c.provider)?"probe":"check","Проверить доступ")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
- ${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Включить получение сообщений Telegram")}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
+ ${c.provider==="telegram"&&c.enabled&&c.state==="verified"?`<p>Перед активацией разрешите мониторинг группы в настройках агента и подтвердите уведомление сотрудников.</p>${btn(c,"telegram/activate","Включить получение сообщений Telegram")}${telegramGroupForm(c,d)}`:""}${["iiko","remarked"].includes(c.provider)&&c.enabled&&c.state==="verified"?`<form data-connect-schedule data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}"><label>Интервал, минут<input type="number" min="60" max="10080" name="intervalMinutes" value="${c.schedule?.interval_minutes||1440}" required></label><label><input type="checkbox" name="enabled" ${c.schedule?.enabled?"checked":""}> Автоматически загружать предыдущий закрытый день</label><button ${disabled}>Сохранить расписание</button><p>Следующий запуск: ${escapeHtml(c.schedule?.enabled&&c.schedule.next_at?new Date(c.schedule.next_at).toLocaleString("ru-RU"):"не назначен")} · Ошибок подряд: ${c.schedule?.failures||0}</p></form>`:""}`:"<p>Объект неактивен: операции заблокированы.</p>"+(c.configured?btn(c,"disconnect","Удалить ключ"):"")}</section>`).join(""):"";
  return renderConnections(s,d,form,cards);
 }
 function connectionStatus(c,now=Date.now()){
@@ -1282,7 +1449,7 @@ async function connectAction(path="",body=null){
  }catch(e){if(epoch===sessionEpoch){
  if(path.endsWith("/probe")&&connectState.data){connectState.notice="Проверка недоступна. Ключ и настройки не изменены.";return;}
  connectState.data=null;connectState.error=e.status===403?"Проверьте права доступа.":"Состояние неизвестно. Обновите список перед повтором.";}}
- finally{if(epoch===sessionEpoch){connectState.busy=false;if(activePath==="/integrations")render();}}
+ finally{if(epoch===sessionEpoch){connectState.busy=false;if(["/integrations","/guests","/finance"].includes(activePath))render();}}
 }
 document.addEventListener("click",e=>{
  const point=e.target.closest("[data-remarked-point]");if(point){const f=point.closest("form");if(f){f.elements.externalId.value=point.dataset.remarkedPoint;f.elements.confirmMapping.checked=false;}return;}
@@ -1395,11 +1562,11 @@ document.addEventListener("click",async e=>{
 function remarkedLivePanel(){
  const s=remarkedReport.epoch===sessionEpoch?remarkedReport:{report:null,error:"",busy:false};const r=s.report;
  return `<section class="card memory-card"><h2>ReMarked — маркетинг и лояльность</h2><p>Маркетинговая аналитика по доступным чекам ReMarked. Полнота продаж не подтверждена; общая выручка ресторана определяется по iiko. Исторический режим сохраняет только псевдонимы идентификаторов; имена и телефоны не сохраняются.</p>
- <form data-remarked-report><label>Номер подключения из центра интеграций<input name="connectionId" required maxlength="36"></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><p>Выберите любой период до 365 дней включительно. Длинные периоды могут загружаться дольше.</p><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить аналитику за период</button><button type="button" data-remarked-latest ${s.busy||LOCAL_FIXTURE?"disabled":""}>Последняя синхронизация</button></form>
- <p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${escapeHtml(r.mapping)}</p><dl>${[["Средний чек",r.marketing?.intelligence?.averageCheck??null],["Идентификация чеков, %",r.marketing?.intelligence?.identificationRate??null],["Доля идентифицированных продаж, %",r.marketing?.intelligence?.identifiedRevenueShare??null],["Чеки продаж",r.salesReceipts],["Продажи в выборке ReMarked",r.salesAmount],["Продажи идентифицированным гостям",r.identifiedGuestSalesAmount??null],["Продажи без идентификатора гостя",r.anonymousSalesAmount??null],["Гости с идентификатором",r.identifiedGuests],["Повторные гости",r.repeatGuests],["Повторные, %",r.repeatRate],["Наблюдаемая выручка на гостя",r.marketing?.observedRevenuePerGuest??null],["Чеков на гостя",r.marketing?.averageReceiptsPerGuest??null],["Дней с последнего чека (среднее)",r.marketing?.averageRecencyDays??null],["Гости с одной датой визита",r.marketing?.segments?.oneVisit??null],["Повторные, последний чек до 14 дней",r.marketing?.segments?.repeatRecent??null],["Повторные, последний чек более 14 дней",r.marketing?.segments?.repeatOlder??null],["Анонимные чеки",r.anonymousReceipts],["Исключённые типы заказов",r.excludedOtherOrderTypes]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl>${r.marketing?.intelligence?`<h3>Динамика продаж по дням</h3>${r.marketing.intelligence.sampleWarning?"<p>Малая выборка идентифицированных гостей: выводы предварительные.</p>":""}<dl>${r.marketing.intelligence.daily.map(d=>`<dt>${escapeHtml(d.date)} · ${escapeHtml(String(d.receipts))} чеков</dt><dd>${escapeHtml(Number(d.salesAmount).toLocaleString("ru-RU"))} ₽</dd>`).join("")}</dl><h3>Сегменты по частоте и давности чеков</h3><dl>${[["Недавние повторные","recentRepeat"],["Давние повторные","olderRepeat"],["Недавние одиночные","recentSingle"],["Давние одиночные","olderSingle"]].map(([label,key])=>`<dt>${label}</dt><dd>${escapeHtml(String(r.marketing.intelligence.recencyFrequency.segments[key]))}</dd>`).join("")}</dl>`:""}<p>Для маркетинга: тестируйте предложение второго визита и возвратные кампании с контрольной группой. LTV за всю историю, вероятность оттока и ROI кампаний пока не определены. Идентификация гостя не означает списание бонусов. Полнота выборки и возвраты не подтверждены. Не суммировать с iiko; повторные гости рассчитаны только за выбранный период.</p>`:""}</section>`;
+ <form data-remarked-report>${businessConnectionSelect("remarked",s.connectionId)}<label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><p>Выберите любой период до 365 дней включительно. Длинные периоды могут загружаться дольше.</p><button ${s.busy||LOCAL_FIXTURE?"disabled":""}>Загрузить аналитику за период</button><button type="button" data-remarked-latest ${s.busy||LOCAL_FIXTURE?"disabled":""}>Последняя синхронизация</button></form>
+ <p role="status">${escapeHtml(s.error)}</p>${r?`<p>${escapeHtml(r.period.start)} — ${escapeHtml(r.period.end)} · ${r.mapping==="point_matched"?"Точка подтверждена":"Недостаточно данных для сверки точки"}</p><dl>${[["Средний чек",r.marketing?.intelligence?.averageCheck??null],["Идентификация чеков, %",r.marketing?.intelligence?.identificationRate??null],["Доля идентифицированных продаж, %",r.marketing?.intelligence?.identifiedRevenueShare??null],["Чеки продаж",r.salesReceipts],["Продажи в выборке ReMarked",r.salesAmount],["Продажи идентифицированным гостям",r.identifiedGuestSalesAmount??null],["Продажи без идентификатора гостя",r.anonymousSalesAmount??null],["Гости с идентификатором",r.identifiedGuests],["Повторные гости",r.method?r.repeatGuests:null],["Повторные, %",r.method?r.repeatRate:null],["Наблюдаемая выручка на гостя",r.marketing?.observedRevenuePerGuest??null],["Чеков на гостя",r.marketing?.averageReceiptsPerGuest??null],["Дней с последнего чека (среднее)",r.marketing?.averageRecencyDays??null],["Гости с одной датой визита",r.marketing?.segments?.oneVisit??null],["Повторные, последний чек до 14 дней",r.marketing?.segments?.repeatRecent??null],["Повторные, последний чек более 14 дней",r.marketing?.segments?.repeatOlder??null],["Анонимные чеки",r.anonymousReceipts],["Исключённые типы заказов",r.excludedOtherOrderTypes]].map(([k,v])=>`<dt>${k}</dt><dd>${v==null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl>${r.marketing?.intelligence?`<h3>Динамика продаж по дням</h3>${r.marketing.intelligence.sampleWarning?"<p>Малая выборка идентифицированных гостей: выводы предварительные.</p>":""}<dl>${r.marketing.intelligence.daily.map(d=>`<dt>${escapeHtml(d.date)} · ${escapeHtml(String(d.receipts))} чеков</dt><dd>${escapeHtml(Number(d.salesAmount).toLocaleString("ru-RU"))} ₽</dd>`).join("")}</dl><h3>Сегменты по частоте и давности чеков</h3><dl>${[["Недавние повторные","recentRepeat"],["Давние повторные","olderRepeat"],["Недавние одиночные","recentSingle"],["Давние одиночные","olderSingle"]].map(([label,key])=>`<dt>${label}</dt><dd>${escapeHtml(String(r.marketing.intelligence.recencyFrequency.segments[key]))}</dd>`).join("")}</dl>`:""}<p>Для маркетинга: тестируйте предложение второго визита и возвратные кампании с контрольной группой. LTV за всю историю, вероятность оттока и ROI кампаний пока не определены. Идентификация гостя не означает списание бонусов. Полнота выборки и возвраты не подтверждены. Не суммировать с iiko; повторные гости рассчитаны только за выбранный период.</p>`:""}</section>`;
 }
 async function loadRemarkedReport(form,latest=false){
- if(LOCAL_FIXTURE||remarkedReport.busy)return;const epoch=sessionEpoch;const d=Object.fromEntries(new FormData(form));remarkedReport={epoch,report:null,error:"",busy:true};
+ if(LOCAL_FIXTURE||remarkedReport.busy)return;const epoch=sessionEpoch;const d=Object.fromEntries(new FormData(form));if(!d.connectionId)return;remarkedReport={epoch,connectionId:d.connectionId,report:null,error:"",busy:true};
  try{const data=await apiRequest("/v1/integrations/connections/"+encodeURIComponent(d.connectionId)+"/remarked/"+(latest?"latest":"report"),latest?{}:{method:"POST",body:JSON.stringify({start:d.start,end:d.end})});
  if(epoch===sessionEpoch){remarkedReport.report=latest?data.snapshot?.report??null:data.report;if(!remarkedReport.report)remarkedReport.error="Загруженных данных пока нет";}}
  catch{if(epoch===sessionEpoch)remarkedReport.error="Не удалось загрузить подтверждённые данные ReMarked.";}
@@ -1426,7 +1593,7 @@ function premiumImportPanel(){
  ${s.objects.length?`<form data-premium-import><label>Ресторан<select name="objectId" required>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)} · ${escapeHtml(o.id)}</option>`).join("")}</select></label>
  <label>Номер точки Premium Bonus<input name="pointId" required maxlength="100"></label><label>Начало периода<input name="start" type="date" required></label><label>Конец периода<input name="end" type="date" required></label><label>Подготовленный файл с данными (.json)<input name="file" type="file" accept=".json" required></label><label><input name="confirm" type="checkbox" required> Подтверждаю соответствие точки ресторану и отсутствие персональных данных</label><button ${s.busy?"disabled":""}>Рассчитать показатели</button></form>`:""}
  <p role="status">${escapeHtml(s.error)}</p>${r?`<h3>Ресторан: ${escapeHtml(s.objects.find(o=>o.id===r.objectId)?.name||r.objectId)}</h3><p>Точка ${escapeHtml(r.pointId)} · ${escapeHtml(r.start)} — ${escapeHtml(r.end)} · ₽</p>
- <dl>${[["Чеки",r.visits],["Дни визитов по гостям",r.identifiedVisitDays],["Выручка",r.revenue],["Идентифицированные гости",r.identifiedGuests],["Повторные гости",r.repeatGuests],["Повторные, %",r.repeatRate],["Чеки без гостя",r.anonymousVisits],["Наблюдаемая выручка на гостя",r.observedRevenuePerGuest],["Удалённые дубли",r.duplicateRows]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl>
+ <dl>${[["Чеки",r.visits],["Дни визитов по гостям",r.identifiedVisitDays],["Выручка",r.revenue],["Идентифицированные гости",r.identifiedGuests],["Повторные гости",r.repeatGuests],["Повторные, %",r.repeatRate],["Чеки без гостя",r.anonymousVisits],["Наблюдаемая выручка на гостя",r.observedRevenuePerGuest],["Удалённые дубли",r.duplicateRows]].map(([k,v])=>`<dt>${k}</dt><dd>${v==null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl>
  <p>3+ визита: ${r.segments.frequent} · 2 визита: ${r.segments.twoVisits} · 1 визит: ${r.segments.oneVisit} · Последний визит более 90 дней назад: ${r.segments.atRisk} · Нет визитов за период: ${r.segments.inactiveInPeriod}</p><p>История с ${escapeHtml(r.historyStart)}. Это выручка за доступную историю, а не прогноз ценности гостя. Сопоставление подтверждено оператором, не провайдером. Не суммируется с ReMarked автоматически.</p><button type="button" data-premium-clear>Очистить результат</button>`:""}</section>`;
 }
 document.addEventListener("click",e=>{
@@ -1451,10 +1618,10 @@ document.addEventListener("submit",async e=>{
 });
 let guestSource="remarked";
 document.addEventListener("click",e=>{const btn=e.target.closest("[data-loyalty]");if(btn){guestSource=btn.dataset.loyalty;render();}});
-function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${businessUI.panel("guests")}<div class="center-tabs"><button data-loyalty="remarked" aria-pressed="${guestSource==="remarked"}">ReMarked</button><button data-loyalty="premium" aria-pressed="${guestSource==="premium"}">Premium Bonus</button></div>${guestSource==="premium"?premiumImportPanel():historicalGuestPanel()+remarkedLivePanel()}<section class="card memory-card"><h2>Premium Bonus и ReMarked — загрузка файлов</h2><p>Локальный импорт согласованных обезличенных посещений. Прямое подключение не подтверждено.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>Файлы с данными (.json)<input type="file" name="files" accept=".json" multiple required></label><label><input type="checkbox" name="reconciled" required> Один источник и ресторан, идентификаторы согласованы</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Посещения",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Средняя накопленная выручка на гостя",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v===null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Выручка на гостя рассчитана за доступную историю, а не как прогноз прибыли.</p><h3>Группы гостей по частоте и давности посещений</h3><p>Лояльные: ${r.segments.loyal} · Одно посещение за период: ${r.segments.new} · Редкие: ${r.segments.occasional} · Риск оттока: ${r.segments.atRisk}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.visits} посещений · ${escapeHtml(String(c.revenue))} ${escapeHtml(ruCurrency(r.currency))}</p>`).join("")||"Нет данных об атрибуции"}<p>Окупаемость рекламы нельзя рассчитать без расходов на кампании.</p></section>`:""}</main>`;}
-document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length>2||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите до двух файлов по 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));if(new Set(sources.map(x=>x.provider)).size!==1)throw Error("Проверяйте каждую платформу отдельно.");const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=userError(err);}if(epoch===sessionEpoch&&activePath==="/guests")render();});
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace"><h1>Гости и лояльность</h1>${businessUI.panel("guests")}<div class="center-tabs"><button data-loyalty="remarked" aria-pressed="${guestSource==="remarked"}">ReMarked</button><button data-loyalty="premium" aria-pressed="${guestSource==="premium"}">Premium Bonus</button></div>${guestSource==="premium"?premiumImportPanel():historicalGuestPanel()+remarkedLivePanel()}${guestSource==="remarked"?`<section class="card memory-card"><h2>ReMarked · локальный файл</h2><p>Один ресторан, обезличенные чеки. Полнота выгрузки не подтверждена.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>Файл с данными (.json)<input type="file" name="files" accept=".json" required></label><label><input type="checkbox" name="reconciled" required> Один источник и ресторан, идентификаторы согласованы</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Чеки",r.receipts],["Дни посещений по гостям",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Выручка на гостя за период",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v==null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Методика distinct-day.v1. Визит — одна дата на гостя. Прогноз недоступен.</p><h3>Группы гостей по частоте и давности посещений</h3><p>Недавние повторные с суммой от медианы · ${r.segments.recentFrequentHigh}, ниже · ${r.segments.recentFrequentOther}. Недавние разовые · ${r.segments.recentSingle}. Более 14 дней · ${r.segments.older}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.receipts} чеков · ${escapeHtml(String(c.revenue))} ${escapeHtml(ruCurrency(r.currency))}</p>`).join("")||"Нет данных об атрибуции"}<p>Окупаемость рекламы нельзя рассчитать без расходов на кампании.</p></section>`:""}`:""}</main>`;}
+document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length!==1||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите один файл до 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));if(new Set(sources.map(x=>x.provider)).size!==1)throw Error("Проверяйте каждую платформу отдельно.");const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=userError(err);}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 const businessUI=createBusinessUI({api:apiRequest,escape:escapeHtml,icon,route:appUrl,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});
-function businessPage(module){const def=BUSINESS_MODULES[module];return `<main class="workspace">${pageTitle(def.label,"УПРАВЛЕНИЕ БИЗНЕСОМ")}${businessUI.panel(module)}${module==="communications"?`<section class="card"><h2>Внешние каналы</h2><p>Telegram и Google подключаются отдельно. Внутренний журнал не отправляет сообщения автоматически.</p><a class="outline-button" href="${appUrl("/integrations")}" data-route="/integrations">Настроить интеграции</a></section>`:""}</main>`;}
+function businessPage(module){const def=BUSINESS_MODULES[module];return `<main class="workspace">${pageTitle(def.label,"УПРАВЛЕНИЕ БИЗНЕСОМ")}${businessUI.panel(module)}${module==="communications"?`${googleReadPanel("gmail")}<section class="card"><h2>Внешние каналы</h2><p>Telegram и Google подключаются отдельно. Внутренний журнал не отправляет сообщения автоматически.</p><a class="outline-button" href="${appUrl("/integrations")}" data-route="/integrations">Настроить интеграции</a></section>`:""}</main>`;}
 let chatgptAccessState={epoch:-1,data:null,busy:false,error:""};
 const CHATGPT_ACCESS_LABELS={finance:"Финансы",operations:"Операционное управление",people:"Персонал (общие показатели)",guests:"Гости (общие показатели)",marketing:"Маркетинг",audits:"Аудиты",communications:"Сводка коммуникаций",tasks:"Задачи и поручения",documents:"Список документов",integrations:"Состояние подключений"};
 function chatgptAccessPanel(){
@@ -1510,12 +1677,14 @@ function render() {
  if(["/settings","/tasks"].includes(activePath)&&!LOCAL_FIXTURE&&["owner","admin"].includes(currentRole)&&staff.epoch!==sessionEpoch)queueMicrotask(()=>{if(authSession?.user&&staff.epoch!==sessionEpoch)void loadStaff();});
  if(activePath==="/tasks"&&nativeBoards.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/tasks"&&authSession?.user&&nativeBoards.epoch!==sessionEpoch)void boardAction("list");});
  if(activePath==="/settings"&&!LOCAL_FIXTURE&&["owner","admin"].includes(currentRole)&&chatgptAccessState.epoch!==sessionEpoch)queueMicrotask(()=>{if(activePath==="/settings"&&chatgptAccessState.epoch!==sessionEpoch)void refreshChatgptAccess();});
- if(activePath==="/integrations"&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
+ const needsConnections=()=>activePath==="/integrations"||(["/finance","/guests"].includes(activePath)&&["owner","admin"].includes(currentRole));
+ if(needsConnections()&&connectState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(needsConnections()&&authSession?.user&&connectState.epoch!==sessionEpoch)void connectAction();});
  if(activePath==="/integrations"&&connectState.tab==="add"&&hubState.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/integrations"&&authSession?.user&&hubState.epoch!==sessionEpoch)void loadHub();});
  if(activePath==="/objects"&&orgRegistry.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/objects"&&authSession?.user&&orgRegistry.epoch!==sessionEpoch)void loadOrganization();});
 }
 function applySection(section){
  moreOpen=false;
+ if(googlePage[googleView.provider]!==activePath)googleView={epoch:-1};
  if(activePath==="/integrations"){
   connectState.tab=["advanced","notify"].includes(section)?"advanced":"mine";
   connectState.open=connectState.create="";

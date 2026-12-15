@@ -72,3 +72,22 @@ test("result API refuses forged images, missing consent, unapproved roles and di
  assert.equal(await invoke(body,"viewer"),403);
  assert.equal(await invoke(null),403);
 });
+test("invite consumption and final owner grant commit together or both roll back",async()=>{
+ for(const denied of [true,false]){
+  const calls=[];
+  const pool={connect:async()=>({release(){},async query(q,args){
+   calls.push(q);
+   if(q.startsWith("SELECT 1"))return {rowCount:1};
+   if(q.includes("dumich_tasks.invitation"))return {rows:[{result:{boardId:"board",actorId:"employee",role:"viewer"}}]};
+   if(q.includes("manage_member")){
+    assert.deepEqual(args,["board","employee","viewer"]);
+    if(denied)throw Error("full");
+   }
+   return {};
+  }})};
+  const repo=create({pool,actor:{id:"owner",role:"owner",tenantId:"tenant"}});
+  const result=repo.invitation({op:"confirm",token:"nonce",actorId:"forged"});
+  if(denied)await assert.rejects(result,/full/);else assert.deepEqual(await result,{state:"granted"});
+  assert.equal(calls.at(-1),denied?"ROLLBACK":"COMMIT");
+ }
+});

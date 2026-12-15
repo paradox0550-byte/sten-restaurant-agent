@@ -10,8 +10,8 @@ function decisionPlan(p){
  if(kind==="manual"&&uuid.test(s.id))source={kind,id:s.id.toLowerCase()};
  else if(kind==="message"&&uuid.test(s.conversationId)&&text(s.messageId,64)&&/^[0-9a-f-]+$/i.test(s.messageId))
   source={kind,conversationId:s.conversationId.toLowerCase(),messageId:s.messageId};
- else if(kind==="deviation"&&[s.metric,s.scope,s.unit,s.period].every(x=>text(x,200))&&[s.actual,s.target].every(Number.isFinite))
-  source={kind,metric:s.metric.trim(),scope:s.scope.trim(),unit:s.unit.trim(),period:s.period.trim(),actual:s.actual,target:s.target};
+ else if(kind==="deviation"&&[s.metric,s.scope,s.unit,s.period,s.source,s.plan].every(x=>text(x,200))&&[s.actual,s.target].every(Number.isFinite)&&["min","max"].includes(s.direction)&&/^20\d{2}-(0[1-9]|1[012])$/.test(s.period))
+  source={kind,metric:s.metric.trim(),scope:s.scope.trim(),unit:s.unit.trim(),period:s.period.trim(),actual:s.actual,target:s.target,direction:s.direction,source:s.source.trim(),plan:s.plan.trim()};
  else return null;
  let dispatch;
  if("dispatch" in p){
@@ -24,6 +24,8 @@ function decisionPlan(p){
 export async function handleTaskBoardRequest({request,path,actor,pool,json,dispatchEnabled=false}){
  const parts=path.split("/").slice(3);
  const repo=createPostgresTaskBoardRepository({pool,actor});
+ const invitations=parts.length===1&&parts[0]==="invitations";
+ if(request.method==="GET"&&invitations)return json({items:await repo.invitation({op:"list"})});
  if(request.method==="GET"&&parts.length===1&&parts[0]==="employees"){
   if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
   return json({employees:await repo.directory()});
@@ -43,10 +45,15 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json,dispa
   return json(await repo.telegram({boardId:parts[0]}));
  }
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
- if(!["owner","admin","manager"].includes(actor.role))return json({error:"forbidden"},403);
+ if(!invitations&&!["owner","admin","manager"].includes(actor.role))return json({error:"forbidden"},403);
  const limit=resultPath?610000:parts.length===2&&parts[1]==="action-plan"?240000:16384;
  if(Number(request.headers?.get?.("content-length"))>limit)return json({error:"body_too_large"},413);
  let body;try{const raw=await request.text();if(Buffer.byteLength(raw)>limit)return json({error:"body_too_large"},413);body=JSON.parse(raw);if(!body||typeof body!=="object"||Array.isArray(body))throw Error();}catch{return json({error:"invalid_body"},400);}
+ if(invitations){
+  if(body.confirm!==true||!["accept","confirm","cancel"].includes(body.op)||!uuid.test(body.token)||typeof body.token!=="string")return json({error:"invalid_invitation"},400);
+  try{return json(await repo.invitation({op:body.op,token:body.token}));}
+  catch(e){if(["42501","23505"].includes(e.code))return json({error:"invitation_unavailable"},409);throw e;}
+ }
  if(resultPath){
   const {revision,note,photo}=body;
   if(body.confirm!==true||!Number.isSafeInteger(revision)||revision<0||typeof note!=="string"||!note.trim()||note.length>1600)return json({error:"invalid_report"},400);
@@ -61,6 +68,13 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json,dispa
  if(parts.length===0&&title)return json({board:await repo.createBoard({title:body.title})},201);
  const [boardId,kind,taskId,action]=parts;
  if(!uuid.test(boardId??""))return json({error:"invalid_board"},400);
+ if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="measure"){
+  if(body.confirm!==true||!Number.isSafeInteger(body.revision)||body.revision<1||!Number.isFinite(body.actual)||
+    typeof body.source!=="string"||!body.source.trim()||body.source.length>200||!/^20\d{2}-(0[1-9]|1[012])$/.test(body.period))return json({error:"invalid_measurement"},400);
+  const observation={kind:"result",actual:body.actual,period:body.period,source:body.source.trim()};
+  try{return json({measurement:await repo.measure({boardId,taskId,revision:body.revision,observation})});}
+  catch(e){if(e.code==="42501")return json({error:"stale_or_denied"},409);throw e;}
+ }
  if(parts.length===2&&kind==="action-plan"&&body.confirm===true&&Array.isArray(body.rows)&&body.rows.length>=1&&body.rows.length<=100){
   const fields=["sourceKey","zone","observation","response","criterion","responsible","dueDate","sourceStatus","externalRef","sourcePhoto"];
   const valid=body.rows.every(r=>r&&typeof r==="object"&&!Array.isArray(r)&&Number.isSafeInteger(r.number)&&r.number>0&&r.number<=999999&&fields.every(k=>typeof r[k]==="string"&&r[k].length<=4000)&&/^[A-Za-z0-9:_-]{1,160}$/.test(r.sourceKey)&&r.zone.trim()&&r.observation.trim()&&/^\d{4}-\d{2}-\d{2}$/.test(r.dueDate)&&["Не начата","🟡 В работе","🔎 На проверке","✅ Выполнена"].includes(r.sourceStatus));
@@ -77,7 +91,11 @@ export async function handleTaskBoardRequest({request,path,actor,pool,json,dispa
   if(task.conflict)return json({error:"recommendation_already_used"},409);
   return json({task},task.duplicate?200:201);
  }
- if(parts.length===2&&kind==="members"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer"].includes(body.role))return json({member:await repo.addMember({boardId,actorId:body.actorId,memberRole:body.role})},201);
+ if(parts.length===2&&kind==="members"){
+  if(body.confirm!==true||!["owner","admin"].includes(actor.role)||typeof body.actorId!=="string"||!body.actorId.trim()||!["editor","viewer"].includes(body.role))return json({error:"invitation_required"},400);
+  try{return json(await repo.invitation({op:"issue",boardId,actorId:body.actorId,memberRole:body.role}),201);}
+  catch(e){if(e.code==="42501")return json({error:"invitation_unavailable"},409);throw e;}
+ }
  if(parts.length===3&&kind==="members"&&taskId==="change"&&typeof body.actorId==="string"&&body.actorId.trim()&&["editor","viewer","remove"].includes(body.role))return json({member:await repo.changeMember({boardId,actorId:body.actorId,memberRole:body.role})});
  if(parts.length===4&&kind==="tasks"&&uuid.test(taskId??"")&&action==="move"&&["new","in_progress","review","done"].includes(body.status)&&Number.isSafeInteger(body.revision)&&body.revision>=0)return json({task:await repo.move({boardId,taskId,status:body.status,revision:body.revision})});
  if(parts.length===2&&kind==="link"&&(body.objectId===null||uuid.test(body.objectId??"")))return json(await repo.editItem({boardId,objectId:body.objectId,operation:"link"}));

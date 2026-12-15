@@ -37,3 +37,15 @@ test("offline repeated receipts in one day are one visit, and empty input has no
  assert.equal(r.repeatGuests,0);assert.equal(r.identifiedVisitDays,1);assert.equal(r.identifiedReceipts,2);assert.equal(r.rfm.segments.recentSingle,1);
  assert.equal(calculate([]).repeatRate,null);assert.equal(calculate([]).historyComplete,false);
 });
+import {pseudonymize} from "../scripts/pseudonymize-loyalty.js";
+test("operator conversion uses domain-separated keyed references scoped to the mapped point",()=>{
+ const input={...payload,format:"dumich.loyalty.mapped.v1",visits:[{pointId,receiptId:"ref-a",guestId:"ref-a",date:"2026-12-01",netRevenueMinor:155}]};
+ const secret=Buffer.alloc(32,7),scope={objectId,pointId};
+ const v=pseudonymize(input,secret,scope);
+ assert.notEqual(v.visits[0].visitKey,v.visits[0].guestKey);
+ assert.deepEqual(v,pseudonymize(input,secret,scope));
+ assert.notEqual(v.visits[0].guestKey,pseudonymize(input,Buffer.alloc(32,8),scope).visits[0].guestKey);
+ assert.ok(!JSON.stringify(v).includes("ref-a"));
+ assert.throws(()=>pseudonymize(input,secret,{objectId,pointId:"other"}));
+ assert.throws(()=>pseudonymize({...input,email:"unexpected"},secret,scope));
+});

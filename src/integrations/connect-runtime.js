@@ -235,7 +235,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const row=await repository.resolve(match.connection_id,"sync");
  if(row.object_id!==objectId||row.tenant_id!==actor.tenantId||row.provider!=="remarked")throw fail("forbidden",403);
  const data=await repository.history("read",match.connection_id,row.revision,period);
- return {objectId,source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
+ return {objectId,sourceRevision:String(row.revision),source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
  },
  async latestGuestSales(id){
  if(!uuid(id))throw fail("invalid_connection");
