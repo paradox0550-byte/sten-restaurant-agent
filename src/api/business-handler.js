@@ -38,6 +38,7 @@ export async function handleBusinessRequest({request,path,pool,actor,env,json,re
      const row=prior.rows[0]?.result?.records?.find(r=>r.id===record.id&&r.revision===record.revision);
      if(!row?.payload?.plan)throw Object.assign(Error("marketing_record_changed"),{code:"40001"});
      previous=row.payload.plan;
+     if(previous.state!=="draft"&&(row.title!==record.title||row.payload.currency!==record.payload.currency))throw Object.assign(Error("approved_plan_immutable"),{code:"22023"});
     }
     try{checkMarketingTransition(previous,record.payload.plan);}catch{throw Object.assign(Error("invalid_marketing_transition"),{code:"22023"});}
    }

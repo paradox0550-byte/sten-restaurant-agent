@@ -1,4 +1,4 @@
-import {validateMarketingPlan,journalStatus} from "../src/integrations/loyalty/marketing-planner.js";
+import {validateMarketingPlan,journalStatus,evaluateCampaign} from "../src/integrations/loyalty/marketing-planner.js";
 // Shared, deterministic workspace contracts; no network or browser state.
 const choice=(key,label,options)=>({key,label,type:"choice",options});
 const number=(key,label,max=1e12,integer=false)=>({key,label,type:"number",max,integer});
@@ -36,7 +36,14 @@ export function validateBusinessRecord(module,b){
  if(typeof v!=="string"||v.length>f.max)throw Error("invalid_text");
  payload[f.key]=v.trim();
  }}
- if(module==="marketing"&&p.plan!=null){payload.plan=validateMarketingPlan(p.plan);if(payload.category!=="Кампания"||b.workDate!==payload.plan.start||b.status!==journalStatus(payload.plan.state))throw Error("invalid_marketing_state");}
+ if(module==="marketing"&&p.plan!=null){
+  payload.plan=validateMarketingPlan(p.plan);
+  if(payload.category!=="Кампания"||b.workDate!==payload.plan.start||b.status!==journalStatus(payload.plan.state)||payload.channel!==payload.plan.channel)throw Error("invalid_marketing_state");
+  const result=payload.plan.result?evaluateCampaign(payload.plan.result):null;
+  // Journal facts must never come from the forecast.
+  payload.spend=result?.input.spend??null;payload.revenue=result?.attributedRevenue??null;payload.visits=result?.input.visitedTest??null;
+  payload.action="Ручной план. Отправка не подтверждена.";
+ }
  const lte=(a,b)=>a===null||b===null||a<=b;
  if(module==="audits"&&!lte(payload.passed,payload.checks)||module==="guests"&&(!lte(payload.repeatGuests,payload.guests)||!lte(payload.guests,payload.visits)))throw Error("inconsistent_counts");
  if(["finance","guests"].includes(module)&&!payload.source)throw Error("source_required");

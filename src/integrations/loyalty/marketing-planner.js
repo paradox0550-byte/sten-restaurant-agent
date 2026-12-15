@@ -76,12 +76,13 @@ export function validateMarketingPlan(plan){
  if(plan.source!==null&&plan.source!==undefined){
  strict(plan.source,["start","end","revision"]);
  if(!date(plan.source.start)||!date(plan.source.end)||span(plan.source.start,plan.source.end)<1||span(plan.source.start,plan.source.end)>365||plan.source.end>=plan.start||typeof plan.source.revision!=="string"||!/^\d{1,20}$/.test(plan.source.revision))throw Error("invalid_marketing_source");
- source={...plan.source};
+ source={start:plan.source.start,end:plan.source.end,revision:plan.source.revision};
  }
  const economics=campaignEconomics(plan.assumptions??{});
  const assumptions=economics.status==="scenario"?economics.assumptions:Object.fromEntries(assumptionKeys.map(k=>[k,plan.assumptions?.[k]??null]));
  if(["handoff","evaluated"].includes(plan.state)&&!externalRef)throw Error("external_reference_required");
  const result=plan.result==null?null:evaluateCampaign(plan.result);
+ if(["draft","approved"].includes(plan.state)&&(externalRef||result)||plan.state==="handoff"&&result)throw Error("premature_campaign_result");
  if(plan.state==="evaluated"&&(!result||result.status!=="manual_observation"||result.input.start<plan.start))throw Error("result_required");
  return {method:MARKETING_METHOD,goal:plan.goal,state:plan.state,start:plan.start,end:plan.end,channel,offer,message,criterion,ownerRole,frequencyCap:plan.frequencyCap,source,assumptions,externalRef,result:result?.input??null};
 }

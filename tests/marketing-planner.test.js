@@ -45,3 +45,14 @@ test("campaign states require explicit order and approved plan cannot silently c
  checkMarketingTransition(approved,handed);
  assert.throws(()=>checkMarketingTransition(handed,{...handed,state:"draft"}));
 });
+
+test("approved comparison normalizes JSONB key order and draft cannot contain fabricated facts",()=>{
+ const previous={...plan,state:"approved",source:{end:plan.source.end,revision:plan.source.revision,start:plan.source.start}};
+ const next={...plan,state:"handoff",externalRef:"manual"};
+ checkMarketingTransition(previous,next);
+ assert.throws(()=>validateMarketingPlan({...plan,externalRef:"sent"}));
+ assert.throws(()=>validateMarketingPlan({...plan,result:{source:"report",start:plan.start,end:plan.end}}));
+ const entry={id:null,objectId:"10000000-0000-4000-8000-000000000001",title:"Test",workDate:plan.start,status:"open",revision:0,payload:{category:"Кампания",channel:"ReMarked",currency:"RUB",spend:999,revenue:999,visits:999,action:"fake",plan}};
+ const p=validateBusinessRecord("marketing",entry).payload;
+ assert.deepEqual([p.spend,p.revenue,p.visits],[null,null,null]);
+});
