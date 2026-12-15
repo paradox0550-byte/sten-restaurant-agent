@@ -1,3 +1,4 @@
+import {validateMarketingPlan,journalStatus} from "../src/integrations/loyalty/marketing-planner.js";
 // Shared, deterministic workspace contracts; no network or browser state.
 const choice=(key,label,options)=>({key,label,type:"choice",options});
 const number=(key,label,max=1e12,integer=false)=>({key,label,type:"number",max,integer});
@@ -20,7 +21,7 @@ export function validateBusinessRecord(module,b){
  if(!validBusinessId(b.objectId)||!validBusinessDate(b.workDate)||typeof b.title!=="string"||!b.title.trim()||b.title.trim().length>160||!Object.hasOwn(BUSINESS_STATUSES,b.status)||!Number.isInteger(b.revision)||b.revision<0||b.revision>=2147483647||(b.revision===0?b.id!=null:!validBusinessId(b.id)))throw Error("invalid_record");
  const p=b.payload;if(!p||typeof p!=="object"||Array.isArray(p))throw Error("invalid_payload");
  const fields=BUSINESS_MODULES[module].fields;
- if(Object.keys(p).some(k=>!fields.some(f=>f.key===k)))throw Error("invalid_payload");
+ if(Object.keys(p).some(k=>!fields.some(f=>f.key===k)&&!(module==="marketing"&&k==="plan")))throw Error("invalid_payload");
  const payload={};
  for(const f of fields){
  const v=p[f.key];
@@ -35,6 +36,7 @@ export function validateBusinessRecord(module,b){
  if(typeof v!=="string"||v.length>f.max)throw Error("invalid_text");
  payload[f.key]=v.trim();
  }}
+ if(module==="marketing"&&p.plan!=null){payload.plan=validateMarketingPlan(p.plan);if(payload.category!=="Кампания"||b.workDate!==payload.plan.start||b.status!==journalStatus(payload.plan.state))throw Error("invalid_marketing_state");}
  const lte=(a,b)=>a===null||b===null||a<=b;
  if(module==="audits"&&!lte(payload.passed,payload.checks)||module==="guests"&&(!lte(payload.repeatGuests,payload.guests)||!lte(payload.guests,payload.visits)))throw Error("inconsistent_counts");
  if(["finance","guests"].includes(module)&&!payload.source)throw Error("source_required");

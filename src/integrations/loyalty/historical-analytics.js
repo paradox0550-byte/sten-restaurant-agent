@@ -23,10 +23,13 @@ export function historicalAnalytics({records,covered,start,end,verifiedCoverage=
  const profiles=[...guests.values()].map(p=>({...p,dates:[...p.dates].sort()}));
  const amounts=profiles.map(p=>p.amount).sort((a,b)=>a-b),median=amounts.length?amounts[Math.floor((amounts.length-1)/2)]:null;
  const segments={recentFrequentHigh:0,recentFrequentOther:0,recentSingle:0,older:0};let revenue=0,repeat=0,recency=0,frequency=0;
+ const marketingSegments={recentSingle:0,recentRepeat:0,recentFrequentHigh:0,inactive30:0,inactive60:0,inactive90:0};
  const cohorts=new Map(),recencyFrequency={recentRepeat:0,olderRepeat:0,recentSingle:0,olderSingle:0};
  for(const p of profiles){
  const days=diff(end,p.dates.at(-1)),visits=p.dates.length;revenue=add(revenue,p.amount);recency+=days;frequency+=visits;if(visits>1)repeat++;
  recencyFrequency[(days>14?"older":"recent")+(visits>1?"Repeat":"Single")]++;
+ if(days<=14){if(visits===1)marketingSegments.recentSingle++;else{marketingSegments.recentRepeat++;if(p.amount>=median)marketingSegments.recentFrequentHigh++;}}
+ for(const cutoff of [30,60,90])if(days>=cutoff)marketingSegments["inactive"+cutoff]++;
  segments[days>14?"older":visits===1?"recentSingle":p.amount>=median?"recentFrequentHigh":"recentFrequentOther"]++;
  const month=p.dates[0].slice(0,7),c=cohorts.get(month)||{cohort:month,guests:0,eligible30:0,returned30:0};
  c.guests++;if(verifiedCoverage&&diff(end,p.dates[0])>=30&&Array.from({length:31},(_,i)=>new Date(Date.parse(p.dates[0])+i*86400000).toISOString().slice(0,10)).every(d=>coverage.has(d))){c.eligible30++;if(p.dates.some(d=>diff(d,p.dates[0])>0&&diff(d,p.dates[0])<=30))c.returned30++;}cohorts.set(month,c);
@@ -36,5 +39,7 @@ export function historicalAnalytics({records,covered,start,end,verifiedCoverage=
  if(!complete)recommendations.push({code:"HISTORY_GAPS",action:"Complete missing history before interpreting retention"});
  if(n<30)recommendations.push({code:"SMALL_SAMPLE",action:"Increase identified guest sample before evaluating campaigns"});
  if(segments.recentSingle)recommendations.push({code:"SECOND_VISIT",action:"Test a second-visit offer with a control group"});
- return {method:visitMethod,period:{start,end},coverage:{complete,coveredDays:verifiedCoverage?coverage.size:null,expectedDays:diff(end,start)+1},sourceRole:"marketing_loyalty",financialAuthority:false,salesReceipts:sales,duplicateRows:duplicates,identifiedReceipts:identified,identifiedVisitDays:frequency,identifiedGuests:n,identificationRate:rate,observedSalesAmount:total/100,rfm:{scope:"observed_period",segments,recencyFrequency,averageReceipts:n?identified/n:null,averageRecencyDays:n?recency/n:null,averageVisitDays:n?frequency/n:null,monetaryMedian:median===null?null:median/100},ltv:{scope:"observed_period",averageRevenue:n?revenue/100/n:null,totalIdentifiedRevenue:revenue/100,predictedLifetimeValue:null},retention:{scope:"first_observed_visit",visitDefinition:"distinct_calendar_day",repeatGuests:repeat,repeatRate:n?repeat/n*100:null,cohorts:[...cohorts.values()].sort((a,b)=>a.cohort.localeCompare(b.cohort)).map(c=>({...c,retention30:c.eligible30?c.returned30/c.eligible30*100:null}))},recommendations};
+ // Inactivity is valid only for a complete observed window covering the cutoff plus one day.
+ for(const cutoff of [30,60,90])if(!complete||diff(end,start)<cutoff)marketingSegments["inactive"+cutoff]=null;
+ return {marketingSegments,marketingSegmentScope:"observed_identified_guests_not_contactable_audience",method:visitMethod,period:{start,end},coverage:{complete,coveredDays:verifiedCoverage?coverage.size:null,expectedDays:diff(end,start)+1},sourceRole:"marketing_loyalty",financialAuthority:false,salesReceipts:sales,duplicateRows:duplicates,identifiedReceipts:identified,identifiedVisitDays:frequency,identifiedGuests:n,identificationRate:rate,observedSalesAmount:total/100,rfm:{scope:"observed_period",segments,recencyFrequency,averageReceipts:n?identified/n:null,averageRecencyDays:n?recency/n:null,averageVisitDays:n?frequency/n:null,monetaryMedian:median===null?null:median/100},ltv:{scope:"observed_period",averageRevenue:n?revenue/100/n:null,totalIdentifiedRevenue:revenue/100,predictedLifetimeValue:null},retention:{scope:"first_observed_visit",visitDefinition:"distinct_calendar_day",repeatGuests:repeat,repeatRate:n?repeat/n*100:null,cohorts:[...cohorts.values()].sort((a,b)=>a.cohort.localeCompare(b.cohort)).map(c=>({...c,retention30:c.eligible30?c.returned30/c.eligible30*100:null}))},recommendations};
 }
