@@ -1,5 +1,6 @@
 import {createConnectRuntime} from "../integrations/connect-runtime.js";
 import {handleChatgptAccess} from "./chatgpt-access.js";
+import {handleDelegatedMcp,handleMcpLinkAdmin} from "./mcp-delegated-link.js";
 import {hasBusinessReadScope} from "./dumich-mcp-business.js";
 import {handleBusinessRequest} from "./business-handler.js";
 import {handleYandexRuntime,resolveYandexSession} from "./yandex-runtime.js";
@@ -106,6 +107,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!pool) return json({ error: "database_not_configured" }, 503);
 
     const incomingPath=new URL(request.url).pathname;
+    if(incomingPath.replace(/\/+$/,"")==="/mcp"&&env.DUMICH_MCP_EXTERNAL_ISSUER_ENABLED==="true")return handleDelegatedMcp({request,pool,env,clock});
     if(incomingPath.startsWith("/oauth/yandex/"))return handleYandexRuntime({request,pool,env,json,readJson});
     const connectedWebhook=/^\/webhooks\/telegram\/([0-9a-f-]{36})$/.exec(incomingPath);
     if(connectedWebhook)return connectedTelegramWebhook({request,pool,env,json,readJson,id:connectedWebhook[1]});
@@ -192,6 +194,7 @@ export function createDumraufApiHandler({ pool, env = process.env, clock = () =>
     if (!roleAtLeast(authContext.role, minimumRole)) return json({ error: "forbidden", requiredRole: minimumRole }, 403);
 
     try {
+      if(incomingPath==="/v1/chatgpt/access/link")return await handleMcpLinkAdmin({request,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(chatgptAccessPath)return await handleChatgptAccess({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(businessPath)return await handleBusinessRequest({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});
       if(iikoPath)return await handleIikoFinance({request,path,pool,actor:{id:actor,tenantId,role:authContext.role},env,json,readJson});

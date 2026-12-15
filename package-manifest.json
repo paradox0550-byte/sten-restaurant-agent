@@ -637,6 +637,8 @@
     "src/api/dumich-mcp-handler.js",
     "src/api/handler.js",
     "src/api/iiko-finance-handler.js",
+    "src/api/mcp-delegated-auth.js",
+    "src/api/mcp-delegated-link.js",
     "src/api/mcp-oauth-resource.js",
     "src/api/neon-auth.js",
     "src/api/task-board-handler.js",

@@ -40,7 +40,7 @@ async function readBody(request) {
   if (Buffer.byteLength(raw, "utf8") > 100_000) throw Object.assign(new Error("Request too large"), { status: 413 });
   try { return JSON.parse(raw); } catch { throw Object.assign(new Error("Invalid JSON-RPC body"), { status: 400 }); }
 }
-export async function handleDumichMcp({ request, tenantId, actorId, role, businessAuthorized=false, env, pool, rawPool, audit, clock }) {
+export async function handleDumichMcp({ request, tenantId, actorId, role, businessAuthorized=false, env, pool, rawPool, audit, clock, stillLinked=null }) {
   if (typeof actorId !== "string" || !actorId.trim()) { discoveryLog("rejected", { reason: "actor_required" }); return json({error:"actor_required"},403); }
   // The host has verified the JWT, active membership and role before dispatch.
   if (typeof tenantId !== "string" || !tenantId.trim()) { discoveryLog("rejected", { reason: "tenant_required" }); return json({error:"tenant_required"},403); }
@@ -76,7 +76,12 @@ export async function handleDumichMcp({ request, tenantId, actorId, role, busine
   const known = visibleTools.some(item => item.name === name);
   if (!known) return rpcError(id, -32602, "Unknown tool");
   if(businessTools.some(t=>t.name===name)){
-    try{return result(id,textResult(await runBusinessTool({name,args,actor:{id:actorId,tenantId,role},pool:rawPool,tenantPool:pool,env,audit,clock})));}
+    try{
+      if(stillLinked&&!await stillLinked())throw Object.assign(Error("link_revoked"),{code:"forbidden"});
+      const value=await runBusinessTool({name,args,actor:{id:actorId,tenantId,role},pool:rawPool,tenantPool:pool,env,audit,clock});
+      if(stillLinked&&!await stillLinked())throw Object.assign(Error("link_revoked"),{code:"forbidden"});
+      return result(id,textResult(value));
+    }
     catch(e){const safe={invalid_arguments:"Проверьте объект и период.",forbidden:"Недостаточно прав.",object_unavailable:"Выберите доступный объект.",unknown_tool:"Инструмент недоступен."};return result(id,{...textResult({status:"error",message:safe[e.code]||"Источник недоступен. Проверьте подключение и права."}),isError:true});}
   }
   if (name === "dumich_list_integrations") return result(id, textResult({ providers: createProviderRegistry().catalog().map(({implemented,...p}) => ({...p, configured: null})) }));

@@ -1,5 +1,6 @@
 import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
 import {validBusinessId} from "../../frontend/business-workspaces.js";
+import {delegatedConfig} from "./mcp-delegated-auth.js";
 export const CHATGPT_SECTIONS=Object.freeze(["finance","operations","people","guests","marketing","audits","communications","tasks","documents","integrations"]);
 const owner=actor=>!!actor?.id&&!!actor.tenantId&&["owner","admin"].includes(actor.role);
 async function scoped(pool,actor,write,work){
@@ -29,7 +30,7 @@ export async function handleChatgptAccess({request,path,pool,actor,env,json,read
  try{
   if(request.method==="GET"){
    const registry=await createOrganizationRepository({pool,actor}).list();
-   return json({objects:registry.objects.filter(o=>o.active).map(({id,name})=>({id,name})),grants:await readChatgptAccess(pool,actor),businessTransportEnabled:env.DUMICH_MCP_BUSINESS_READ_ENABLED==="true"&&!!env.DUMICH_MCP_RESOURCE_URL&&!!env.DUMICH_MCP_AUTHORIZATION_SERVER});
+   return json({objects:registry.objects.filter(o=>o.active).map(({id,name})=>({id,name})),grants:await readChatgptAccess(pool,actor),businessTransportEnabled:env.DUMICH_MCP_BUSINESS_READ_ENABLED==="true"&&!!env.DUMICH_MCP_RESOURCE_URL&&!!env.DUMICH_MCP_AUTHORIZATION_SERVER&& (env.DUMICH_MCP_EXTERNAL_ISSUER_ENABLED!=="true"||!!delegatedConfig(env))});
   }
   if(request.method!=="POST")return json({error:"method_not_allowed"},405);
   let b;try{b=validateAccessUpdate(await readJson(request,4096));}catch{return json({error:"invalid_access"},400);}

@@ -1,4 +1,5 @@
 // OAuth resource discovery and browser UI; Neon issues and validates authorization requests.
+import {delegatedConfig} from "./mcp-delegated-auth.js";
 function httpsUrl(value) {
   try {
     const url = new URL(value);
@@ -11,17 +12,20 @@ export function createMcpOAuthResource(env = process.env) {
   const issuer = httpsUrl(env.DUMICH_MCP_AUTHORIZATION_SERVER);
   if (!resource || resource.pathname !== "/mcp" || !issuer) return null;
   const metadata = resource.origin + "/.well-known/oauth-protected-resource/mcp";
+  const external=env.DUMICH_MCP_EXTERNAL_ISSUER_ENABLED==="true";
+  const config=external?delegatedConfig(env):null;
+  if(external&&!config)return null;
   return {
     metadata,
     discovery(request) {
       const url = new URL(request.url);
       if (url.origin === resource.origin && ["/oauth/login", "/oauth/consent"].includes(url.pathname)) {
-        return oauthPage(request, resource, issuer, env);
+        return external?new Response("Use the configured authorization server.",{status:404,headers:{"cache-control":"no-store"}}):oauthPage(request, resource, issuer, env);
       }
       if (url.origin !== resource.origin || !["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"].includes(url.pathname)) return null;
       const headers = { "cache-control": "no-store", "content-type": "application/json" };
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { ...headers, allow: "GET" } });
-      return new Response(JSON.stringify({ resource: resource.href, authorization_servers: [issuer.href], bearer_methods_supported: ["header"] }), { headers });
+      return new Response(JSON.stringify({ resource: resource.href, authorization_servers: [external?config.issuer:issuer.href], bearer_methods_supported: ["header"],...(external?{scopes_supported:["openid","dumich.business.read"]}:{}) }), { headers });
     },
     challenge(request, response) {
       const url = new URL(request.url);
