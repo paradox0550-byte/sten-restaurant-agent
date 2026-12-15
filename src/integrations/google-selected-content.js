@@ -2,9 +2,9 @@
 const fail=()=>Object.assign(Error("selected_content_unavailable"),{code:"PERMISSION_UNVERIFIED",status:403});
 const exportTypes={
  "application/vnd.google-apps.document":"application/pdf",
- "application/vnd.google-apps.spreadsheet":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+ "application/vnd.google-apps.spreadsheet":"application/pdf"
 };
-const formats={"application/pdf":"pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"xlsx"};
+const formats={"application/pdf":"pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx"};
 export async function parseSelectedDrive({fileId,mimeType,download,parse=previewFile}){
  if(!/^[A-Za-z0-9_-]{8,180}$/.test(fileId))throw fail();
  const target=exportTypes[mimeType]??mimeType,format=formats[target];
@@ -17,17 +17,8 @@ export async function parseSelectedDrive({fileId,mimeType,download,parse=preview
 }
 async function previewFile(b,format){
  if(format==="pdf"&&b.subarray(0,5).toString()!=="%PDF-")throw fail();
- if(format!=="pdf"){
-  // Use the existing strict ZIP guard, including actual inflated byte limits.
-  const {guardXlsx}=await import("../../frontend/finance-input.js");
-  await guardXlsx(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));
- }
- if(format==="xlsx"){
-  const {inspectXlsxBuffer}=await import("../spreadsheets/workbook.js");
-  return inspectXlsxBuffer(b,{previewRows:20,maxCells:100000});
- }
  const {parseIsolated}=await import("../spreadsheets/document-isolated.js");
- return parseIsolated(b,format);
+ return parseIsolated(b,format,{strictArchive:format==="docx"});
 }
 export function selectedGmailText(payload){
  // No HTML rendering, embedded/forwarded messages, attachments or nested multipart traversal.

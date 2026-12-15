@@ -1,4 +1,4 @@
-name: Publish Graphite accepted Dev to app.dumrauf.online
+name: Publish Dumich COO accepted Dev to app.dumrauf.online
 on:
   push:
     branches: [dev/dumich-1.1-universal]
@@ -55,6 +55,7 @@ jobs:
           grep -Fq 'Dumich COO' _site/frontend/product-identity.js
           grep -Fq 'telegram-notifications' _site/app.js
           grep -Fq 'data-google-content' _site/app.js
+          grep -Fq 'strictArchive' src/spreadsheets/document-isolated.js
           grep -Fq 'handleDelegatedMcp' src/api/handler.js
           grep -Fq 'mcp_link_resolve' src/api/mcp-delegated-link.js
           grep -Fq 'app.dumrauf.online' _site/CNAME

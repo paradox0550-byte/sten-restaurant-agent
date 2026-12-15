@@ -193,3 +193,9 @@ test("Gmail content fetched only after metadata match, rechecked before release;
  assert.equal(selectedGmailText({mimeType:"text/html",body:{data:"aA"}}),null);
  assert.equal(selectedGmailText({mimeType:"text/plain",filename:"x",body:{data:"aA"}}),null);
 });
+
+test("Drive Google Sheets exports bounded PDF; native XLSX remains unavailable to server preview",async()=>{
+ const result=await parseSelectedDrive({fileId:"work_sheet_A",mimeType:"application/vnd.google-apps.spreadsheet",download:async(url,mime)=>{assert.match(url,/\/export\?/);assert.equal(mime,"application/pdf");return Buffer.from("fixture");},parse:async(b,format)=>({format})});
+ assert.equal(result.preview.format,"pdf");
+ await assert.rejects(parseSelectedDrive({fileId:"work_sheet_A",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",download:async()=>assert.fail("XLSX must not download")}));
+});
