@@ -82,5 +82,15 @@
       "remaining": "Candidate CI and audits; production restore drill, approved scope, final artifact and explicit owner approval pending.",
       "evidence": []
     }
-  ]
+  ],
+  "ownerApprovalReference": null,
+  "technicalCheckpoint": {
+    "sourceRevision": "5c51c9d3cb8e6b9e9670748a1b4057c5c23bfc72",
+    "publishedDevRevision": "fbb968eb71b14df82daeb4d5db24070963ac5db2",
+    "ciRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49498409745",
+    "publishedRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49498137798",
+    "browserRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49498137809",
+    "checkpoint": "https://github.com/paradox0550-byte/sten-restaurant-agent/issues/126#issuecomment-7728714510",
+    "note": "Technical evidence only; never counts as live acceptance."
+  }
 }
