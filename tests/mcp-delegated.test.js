@@ -62,3 +62,14 @@ test("external discovery never exposes legacy login and consent or hides require
  const response=oauth.challenge(new Request(config.resource),new Response("denied",{status:401,headers:{"x-dumich-insufficient-scope":"1"}}));
  assert.match(response.headers.get("www-authenticate"),/insufficient_scope/);assert.equal(response.headers.has("x-dumich-insufficient-scope"),false);
 });
+
+test("JWKS rotation refreshes unknown keys with a bounded cooldown and shares concurrent requests",async()=>{
+ const cfg={...config,jwks:"https://issuer.example.test/rotating-keys"};
+ const second=generateKeyPairSync("rsa",{modulusLength:2048}),next={...second.publicKey.export({format:"jwk"}),kid:"rotated",alg:"RS256",use:"sig"};
+ const makeNext=()=>{const p=make({}, {kid:"rotated"}).split(".");const body=p.slice(0,2).join(".");return body+"."+sign("RSA-SHA256",Buffer.from(body),second.privateKey).toString("base64url");};
+ let calls=0,available=[jwk];const fetch=async()=>{calls++;return new Response(JSON.stringify({keys:available}));};
+ await verifyDelegatedToken(make(),cfg,{fetchImpl:fetch,now});
+ available=[next];await assert.rejects(verifyDelegatedToken(makeNext(),cfg,{fetchImpl:fetch,now:now+1000}));assert.equal(calls,1);
+ await Promise.all([verifyDelegatedToken(makeNext(),cfg,{fetchImpl:fetch,now:now+31000}),verifyDelegatedToken(makeNext(),cfg,{fetchImpl:fetch,now:now+31000})]);assert.equal(calls,2);
+ await assert.rejects(verifyDelegatedToken(make(),cfg,{fetchImpl:fetch,now:now+32000}));assert.equal(calls,2);
+});

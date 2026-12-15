@@ -13,17 +13,27 @@ export function delegatedConfig(env){
  return Object.freeze({issuer:env.DUMICH_MCP_AUTHORIZATION_SERVER,resource:resource.href,jwks:jwks.href,client});
 }
 const jwksCache=new Map();
-async function keys(config,fetchImpl,now){
- const entry=jwksCache.get(config.jwks);
- if(entry&&entry.until>now)return entry.keys;
- const r=await fetchImpl(config.jwks,{headers:{accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(8000)});
- if(!r.ok||Number(r.headers?.get("content-length"))>65536)throw fail();
- const raw=await r.text();if(Buffer.byteLength(raw)>65536)throw fail();
- const data=JSON.parse(raw);
- if(!Array.isArray(data.keys)||data.keys.length<1||data.keys.length>30)throw fail();
- if(jwksCache.size>=4)jwksCache.clear();
- jwksCache.set(config.jwks,{keys:data.keys,until:now+300000});
- return data.keys;
+async function keys(config,fetchImpl,now,kid){
+ let entry=jwksCache.get(config.jwks);
+ if(entry?.pending)return entry.pending;
+ if(entry&&entry.until>now&&(entry.keys.some(k=>k.kid===kid)||now-entry.at<30000))return entry.keys;
+ // Refresh unknown keys no more than once per 30 seconds; share concurrent fetches.
+ if(!entry&&jwksCache.size>=4)throw fail();
+ entry=entry??{keys:[],until:0,at:0};
+ if(now-entry.at<30000&&entry.until<=now)throw fail();
+ entry.at=now;
+ jwksCache.set(config.jwks,entry);
+ entry.pending=(async()=>{
+  const r=await fetchImpl(config.jwks,{headers:{accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(8000)});
+  if(!r.ok||Number(r.headers?.get("content-length"))>65536||!r.body)throw fail();
+  const reader=r.body.getReader(),chunks=[];let size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();throw fail();}chunks.push(value);}}finally{reader.releaseLock();}
+  const data=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if(!Array.isArray(data.keys)||data.keys.length<1||data.keys.length>30||data.keys.some(k=>!k||typeof k!=="object"||Array.isArray(k)))throw fail();
+  entry.keys=data.keys;entry.until=now+300000;
+  return entry.keys;
+ })();
+ try{return await entry.pending;}finally{delete entry.pending;}
 }
 const part=value=>JSON.parse(Buffer.from(value,"base64url").toString("utf8"));
 export async function verifyDelegatedToken(token,config,{fetchImpl=globalThis.fetch,now=Date.now()}={}){
@@ -41,7 +51,7 @@ export async function verifyDelegatedToken(token,config,{fetchImpl=globalThis.fe
  !Number.isSafeInteger(claims.iat)||!Number.isSafeInteger(claims.exp)||claims.iat>t+30||claims.exp<=t||claims.exp<=claims.iat||claims.exp-claims.iat>3600||
  (claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>t)))throw fail();
  const scope=typeof claims.scope==="string"?claims.scope.split(/\s+/):[];
- const available=await keys(config,fetchImpl,now);
+ const available=await keys(config,fetchImpl,now,head.kid);
  const matches=available.filter(k=>k.kid===head.kid&&k.kty==="RSA"&&(!k.use||k.use==="sig")&&(!k.alg||k.alg==="RS256")&&(!k.key_ops||Array.isArray(k.key_ops)&&k.key_ops.includes("verify")));
  if(matches.length!==1)throw fail();
  const key=createPublicKey({key:matches[0],format:"jwk"});

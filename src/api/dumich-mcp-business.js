@@ -96,7 +96,7 @@ async function readJournal(pool,actor,module,args){
   const rows=d.records.filter(x=>x.objectId===args.objectId);
   if(rows.length!==d.records.length)throw Error("Scope mismatch");
   await c.query("COMMIT");
-  return {status:Number(d.total)?"available":"no_data",source:"Рабочий журнал Graphite",period:{start:args.start,end:args.end},total:Number(d.total),returned:rows.length,truncated:Number(d.total)>rows.length,records:rows.map(r=>cleanRecord(module,r))};
+  return {status:Number(d.total)?"available":"no_data",source:"Рабочий журнал Dumich COO",period:{start:args.start,end:args.end},total:Number(d.total),returned:rows.length,truncated:Number(d.total)>rows.length,records:rows.map(r=>cleanRecord(module,r))};
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
 }
 export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit,clock=()=>new Date().toISOString()}){

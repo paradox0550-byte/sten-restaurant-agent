@@ -865,7 +865,8 @@ document.addEventListener("click",async e=>{
  const provider=b.dataset.googleSources||c?.provider;
  if(googlePage[provider]!==activePath)return;
  if(alias&&(!prev.options?.some(o=>o.alias===alias)||prev.revision!==Number(c.revision)||!confirm(content?"Прочитать содержимое выбранного рабочего источника? Оно не сохраняется и не передаётся ALEX.":"Прочитать выбранный рабочий источник в согласованных пределах?")))return;
- const s=googleView={epoch:sessionEpoch,provider,id,alias,revision:Number(c?.revision),options:alias?prev.options:null,busy:true};render();
+ const calendarPreference=provider==="google_calendar"&&prev.provider===provider&&prev.epoch===sessionEpoch?{focus:prev.focus,view:prev.view}:{};
+ const s=googleView={epoch:sessionEpoch,provider,id,alias,revision:Number(c?.revision),options:alias?prev.options:null,busy:true,...calendarPreference};render();
  try{
   if(b.dataset.googleSources){await connectAction();if(!connectState.data)throw Error();}
   else{
