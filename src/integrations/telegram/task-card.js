@@ -1,7 +1,8 @@
 // Render locally. No receipt, name, or message body goes to an image provider.
 import {deflateSync} from "node:zlib";
+import {PRODUCT} from "../../../frontend/product-identity.js";
 const glyphs={
- D:"1e11111111111e",U:"1111111111110e",M:"111b1515111111",I:"1f04040404041f",C:"0f10101010100f",H:"1111111f111111",A:"0e11111f111111",
+ D:"1e11111111111e",U:"1111111111110e",M:"111b1515111111",I:"1f04040404041f",C:"0f10101010100f",H:"1111111f111111",A:"0e11111f111111",O:"0e11111111110e",
  Н:"1111111f111111",О:"0e11111111110e",В:"1e11111e11111e",А:"0e11111f111111",Я:"0f11110f050911",Р:"1e11111e101010",Б:"1f10101e11111e",Т:"1f040404040404",Е:"1f10101e10101f",К:"11121418141211",П:"1f111111111111",И:"11111315191111",З:"1e01010e01011e",Ч:"1111110f010101",С:"0f10101010100f",Д:"07090909091f11",Ь:"1010101e11111e",
  "0":"0e11131519110e","1":"040c040404040e","2":"0e11010204081f","3":"1e01010e01011e","4":"02060a121f0202","5":"1f10101e01011e","6":"0e10101e11110e","7":"1f010204080808","8":"0e11110e11110e","9":"0e11110f01010e",".":"00000000000606"
 };
@@ -29,7 +30,7 @@ export function taskCard(task,now=Date.now()){
    x+=6*size;
   }
  }
- type("DUMICH AI",42,37,5,[19,200,190]);type(caption,42,119,13,color);
+ type(PRODUCT.workspace.toUpperCase(),42,37,5,[19,200,190]);type(caption,42,119,13,color);
  const date=new Date(Date.parse(task.deadline)+3*3600000).toISOString().slice(0,10).split("-").reverse().join(".");
  type("СРОК "+date,42,258,5,[226,237,251]);
  const step=Object.keys(stages).indexOf(status);

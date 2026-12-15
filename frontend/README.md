@@ -1,28 +1,10 @@
-# DUMICH Graphite Intelligence — frontend
+# Dumich COO — рабочий кабинет DUMICH AI
 
-## Local preview
+Пользовательское имя заменяет историческое Graphite. Технические файлы, URL, storage keys и API сохраняются для совместимости.
 
-Requires Node.js 18 or newer. From the repository root:
+## Локальная проверка
+Node.js и npm, затем `npm install` и `node frontend/preview-server.mjs`.
+Открыть http://127.0.0.1:4173/?fixture=1 для изолированного учебного интерфейса. Он не подключает рабочие данные и не отправляет сообщения.
+Принятый Dev: https://app.dumrauf.online. Вход через существующую авторизацию; доступ к данным определяется ролями, объектами и интеграциями. Production не активирован этим изменением.
 
-```bash
-node frontend/preview-server.mjs
-```
-
-Open `http://127.0.0.1:4173/`. The preview server serves the frontend and shared design-system files and falls back to the app shell for the approved client-side routes, so refreshing a route also works.
-
-To use another port:
-
-```bash
-PORT=8080 node frontend/preview-server.mjs
-```
-
-## Current scope
-
-- Responsive dashboard shell for desktop, tablet and mobile.
-- Canonical navigation labels and paths from the approved app-shell architecture.
-- ALEX workspace layout with explicit unavailable states for chat, history and files.
-- Empty states for all business metrics and operational data.
-
-No API, authentication, business data, agent execution or external integrations are connected. The interface does not generate demo KPI values or simulated ALEX replies.
-
-The app uses the shared styles in `design-system/` and adds layout-specific styles in `frontend/styles.css`.
+Стили: design-system/, frontend/styles.css, graphite-v2.css (legacy filename). Общая идентичность: frontend/product-identity.js.

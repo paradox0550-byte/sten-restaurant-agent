@@ -3,7 +3,7 @@ set -euo pipefail
 rm -rf _site
 mkdir -p _site/{frontend,vendor,src/finance,src/integrations/loyalty,design-system}
 cp frontend/{index.html,app.js,styles.css,task-boards.css,graphite-v2.css,404.html} _site/
-cp frontend/{finance-input,management-overview,guest-analytics,premium-bonus-import,business-ui,business-workspaces,marketing-ui}.js _site/frontend/
+cp frontend/{finance-input,management-overview,guest-analytics,premium-bonus-import,business-ui,business-workspaces,marketing-ui,product-identity}.js _site/frontend/
 cp node_modules/exceljs/dist/exceljs.min.js _site/vendor/
 cp node_modules/exceljs/LICENSE _site/vendor/exceljs.LICENSE
 cp src/integrations/loyalty/{historical-analytics,marketing-planner}.js _site/src/integrations/loyalty/
@@ -38,6 +38,8 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const {version} = JSON.parse(fs.readFileSync('package.json','utf8'));
+const {PRODUCT}=await import('./frontend/product-identity.js');
+if(!fs.readFileSync('_site/index.html','utf8').includes('<title>'+PRODUCT.workspace+' —'))throw Error('Incorrect workspace display name');
 let html = fs.readFileSync('_site/index.html','utf8');
 const auth = html.match(/neonAuthBaseUrl:\s*"([^"]+)"/)?.[1];
 const api = html.match(/apiBaseUrl:\s*"([^"]+)"/)?.[1];
@@ -54,5 +56,5 @@ for(const route of new Set(routes)){
  fs.mkdirSync('_site/'+route,{recursive:true});
  fs.writeFileSync('_site/'+route+'/index.html',shell);
 }
-fs.writeFileSync('_site/version.json',JSON.stringify({version,sha,neonAuthBaseUrl:auth,apiBaseUrl:api},null,2)+'\n');
+fs.writeFileSync('_site/version.json',JSON.stringify({version,sha,product:PRODUCT.workspace,brand:PRODUCT.brand,neonAuthBaseUrl:auth,apiBaseUrl:api},null,2)+'\n');
 NODE

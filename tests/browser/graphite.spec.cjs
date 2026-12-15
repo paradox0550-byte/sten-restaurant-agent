@@ -303,3 +303,14 @@ test("Marketing workspace prepares local strategy and campaign economics without
  await expect(f.getByRole("button",{name:"Сохранить черновик"})).toBeDisabled();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();expect(external).toEqual([]);expect(errors).toEqual([]);
 });
+
+
+test("Dumich COO display identity retains existing routes",async({page,context})=>{
+ await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
+ for(const route of ["home","alex","settings","marketing"]){
+  await page.goto("http://127.0.0.1:4173/"+route+"?fixture=1");
+  await expect(page).toHaveTitle(/Dumich COO/);
+  await expect(page.locator(".brand-copy b").first()).toHaveText("Dumich COO");
+ }
+ await expect(page.locator(".workspace")).toBeVisible();
+});

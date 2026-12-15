@@ -4,7 +4,7 @@
 
 ## Brand platform
 
-Current product identity: **DUMICH AI** — AI Management Partner. The digital colleague is **ALEX**. See [DUMICH AI brand platform](docs/BRAND_IDENTITY_DUMICH_RU.md).
+Current product identity: **DUMICH AI** — AI Management Partner. The operational workspace is **Dumich COO** (formerly Graphite). The digital colleague is **ALEX**; the ChatGPT plugin is **@Dumich.**. The brand, workspace, assistant and plugin are distinct product surfaces. See [DUMICH AI brand platform](docs/BRAND_IDENTITY_DUMICH_RU.md).
 
 ## Canonical package structure
 

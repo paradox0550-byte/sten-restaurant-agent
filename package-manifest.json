@@ -433,6 +433,7 @@
     "frontend/neon-integration.js",
     "frontend/premium-bonus-import.js",
     "frontend/preview-server.mjs",
+    "frontend/product-identity.js",
     "frontend/styles.css",
     "frontend/task-boards.css",
     "frontend/task-boards.js",

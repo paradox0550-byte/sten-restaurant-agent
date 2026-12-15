@@ -1,4 +1,5 @@
 import {createHash,randomBytes} from "node:crypto";
+import {PRODUCT} from "../../frontend/product-identity.js";
 import {vaultFor} from "./connect-runtime.js";
 const hash=v=>createHash("sha256").update(v).digest("hex");
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -45,10 +46,10 @@ export function formatNotification(data){
  if(data.kind==="daily_report"){
   const s=data.stats;
   if(!s||!["total","open","overdue","done","createdToday"].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0))throw fail("invalid_report");
-  return [title,"Ежедневный операционный отчёт · "+data.localDay,"Часовой пояс: "+data.timezone,"Всего поручений: "+s.total,"Открыто: "+s.open,"Просрочено: "+s.overdue,"Выполнено (текущий статус): "+s.done,"Создано сегодня: "+s.createdToday,"Снимок на момент отправки. Подробнее — в DUMICH AI."].join("\n");
+  return [title,"Ежедневный операционный отчёт · "+data.localDay,"Часовой пояс: "+data.timezone,"Всего поручений: "+s.total,"Открыто: "+s.open,"Просрочено: "+s.overdue,"Выполнено (текущий статус): "+s.done,"Создано сегодня: "+s.createdToday,"Снимок на момент отправки. Подробнее — в "+PRODUCT.workspace+"."].join("\n");
  }
  if(!Object.hasOwn(labels,data.kind)||!uuid(data.taskId)||!uuid(data.boardId))throw fail("invalid_task");
- return [title,labels[data.kind],"Доска: "+data.boardId,"Поручение: "+data.taskId,"Откройте раздел «Задачи и поручения» в DUMICH AI."].join("\n");
+ return [title,labels[data.kind],"Доска: "+data.boardId,"Поручение: "+data.taskId,"Откройте раздел «Задачи и поручения» в "+PRODUCT.workspace+"."].join("\n");
 }
 export async function sendConnectedNotification({token,botId,chatId,text,fetchImpl=globalThis.fetch}){
  if(typeof token!=="string"||!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(token)||token.split(":")[0]!==botId||typeof chatId!=="string"||! /^[1-9][0-9]{0,19}$/.test(chatId)||typeof text!=="string"||text.length>4000||!text.trim())return {status:"failed"};

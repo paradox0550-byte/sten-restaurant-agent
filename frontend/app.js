@@ -1,3 +1,4 @@
+import {PRODUCT} from "./frontend/product-identity.js";
 import {createMarketingUI} from "./frontend/marketing-ui.js";
 import {createBusinessUI} from "./frontend/business-ui.js";
 import {BUSINESS_MODULES} from "./frontend/business-workspaces.js";
@@ -228,9 +229,9 @@ const ruCurrency=s=>({RUB:"₽",USD:"долл. США",EUR:"евро",GBP:"фу�
 function authScreen() {
   const signup = authMode === "signup";
   return `<main class="auth-screen"><section class="auth-card">
-    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>DUMICH AI</b><small>УПРАВЛЕНИЕ БИЗНЕСОМ</small></div></div>
+    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>${PRODUCT.workspace}</b><small>ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ</small></div></div>
     <div class="eyebrow">ЗАЩИЩЁННЫЙ ДОСТУП</div>
-    <h1>${signup ? "Создать аккаунт" : "Войти в DUMICH"}</h1>
+    <h1>${signup ? "Создать аккаунт" : "Войти в "+PRODUCT.workspace}</h1>
     <p>Единое рабочее пространство для управления бизнесом. Войдите по электронной почте или через Яндекс ID.</p>
     ${!authClient || !API_BASE ? '<div class="auth-error">Вход пока недоступен. Обратитесь к администратору.</div>' : ''}
     <form id="auth-form">
@@ -421,8 +422,8 @@ const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") =
 
 function sidebar() {
   return `<aside class="sidebar">
-    <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная">
-      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>УПРАВЛЕНИЕ БИЗНЕСОМ</small></span>
+    <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная">
+      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ</small></span>
     </a>
     <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>{const items=ids.map(id=>NAV.find(n=>n.id===id));return items.length===1?navItem({...items[0],label}):`<details class="nav-workspace" ${items.some(n=>n.path===activePath)?"open":""}><summary class="nav-link">${icon(items[0].icon)}<span>${label}</span>${icon("chevron")}</summary>${items.map(n=>navItem(n)).join("")}</details>`;}).join("")}</nav>
     <button class="profile-button" data-action="profile"><span class="avatar">D</span><span class="profile-copy"><b>Профиль</b><small>Настройки аккаунта</small></span>${icon("chevron")}</button>
@@ -430,7 +431,7 @@ function sidebar() {
 }
 function topbar() {
   return `<header class="topbar">
-    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="DUMICH AI — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>DUMICH AI</b><small>ПОМОЩНИК В УПРАВЛЕНИИ</small></span></a>
+    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>by DUMICH AI</small></span></a>
     <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
       ${statusPill()}
@@ -479,7 +480,7 @@ function dashboard() {
  <section><h2>Что сделать сейчас</h2>${quickLinks([["/tasks","plus","Проверить задачи"],["/analytics","chart","Оценить бизнес"],["/operations","clipboard","Проверить операции"],["/alex","spark","Спросить ALEX"]])}</section>
  <section class="dashboard-grid">${alexFeature()}<article class="card"><h2>Требует внимания</h2><p>${b?.overdue==null?"Нет проверенных данных о просроченных задачах.":escapeHtml(String(b.overdue))+" · просрочено на выбранной доске"}</p><a class="outline-button" href="${appUrl("/tasks")}" data-route="/tasks">Открыть задачи ${icon("arrow")}</a></article></section>
  ${managementPanel()}
- <footer class="workspace-footer">DUMICH AI <span>Если данных нет, показатель не рассчитывается.</span></footer></main>`;
+ <footer class="workspace-footer">${PRODUCT.workspaceSignature} <span>Если данных нет, показатель не рассчитывается.</span></footer></main>`;
 }
 
 let periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
@@ -588,7 +589,7 @@ function boardDeliveryFields(values={}){
  if(!b.objectId)return '<small>Для Telegram нужна доска с точной привязкой к ресторану.</small>';
  if(!d)return '<small>Состояние Telegram не проверено. Создание задачи без отправки доступно.</small>';
  if(!d.routes?.length)return '<small>Нет разрешённых групп для этой доски. Настройте Telegram в интеграциях.</small>';
- return `<label>Доставка поручения<select name="telegramRoute"><option value="">Только в DUMICH</option>${d.routes.map(r=>`<option value="${escapeHtml(deliveryKey(r))}" ${values.telegramRoute===deliveryKey(r)?"selected":""}>${escapeHtml(r.label)}</option>`).join("")}</select></label><small>После подтверждения задача попадёт в очередь выбранной группы. Ответственный должен заранее подключить уведомления бота.</small>`;
+ return `<label>Доставка поручения<select name="telegramRoute"><option value="">Только в Dumich COO</option>${d.routes.map(r=>`<option value="${escapeHtml(deliveryKey(r))}" ${values.telegramRoute===deliveryKey(r)?"selected":""}>${escapeHtml(r.label)}</option>`).join("")}</select></label><small>После подтверждения задача попадёт в очередь выбранной группы. Ответственный должен заранее подключить уведомления бота.</small>`;
 }
 function decisionFields(values={}){
  return `<label>Срок исполнения по Москве<input type="date" name="due" required value="${escapeHtml(values.due||"")}"></label><label>Критерий закрытия<input name="criterion" maxlength="500" required value="${escapeHtml(values.criterion??"Представить результат и подтверждение руководителю")}"></label><label>Приоритет<select name="priority">${Object.entries(decisionPriorities).map(([v,l])=>`<option value="${v}" ${v===values.priority?"selected":""}>${l}</option>`).join("")}</select></label>${boardDeliveryFields(values)}`;
@@ -702,7 +703,7 @@ function alexPage() {
    ? conversations.map(item => `<button class="conversation-item ${item.id === activeConversationId ? "is-active" : ""}" data-conversation="${escapeHtml(item.id)}"><b>${escapeHtml(item.title || "Новый диалог")}</b><small>${escapeHtml(new Date(item.updated_at || item.created_at).toLocaleString("ru-RU"))}</small></button>`).join("")
    : `<div class="conversation-empty"><span class="empty-icon">${icon("book")}</span><b>${conversationsLoading ? "Загрузка истории…" : "История пока пуста"}</b><p>Начните новый диалог.</p></div>`;
  const transcript = conversationMessages.length
-   ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? "DUMICH" : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p>${message.role==="assistant"&&message.id!=null?`<button type="button" class="outline-button" data-alex-pick="${escapeHtml(String(message.id))}" ${chatBusy||conversationsLoading?"disabled":""}>Подготовить задачу из ответа</button>`:""}</article>`).join("")
+   ? conversationMessages.map(message => `<article class="stored-message stored-message--${message.role === "assistant" ? "assistant" : "user"}"><small>${message.role === "assistant" ? PRODUCT.assistant : "ВЫ"} · ${escapeHtml(new Date(message.created_at).toLocaleString("ru-RU"))}</small><p>${escapeHtml(message.content)}</p>${message.role==="assistant"&&message.id!=null?`<button type="button" class="outline-button" data-alex-pick="${escapeHtml(String(message.id))}" ${chatBusy||conversationsLoading?"disabled":""}>Подготовить задачу из ответа</button>`:""}</article>`).join("")
    : `<div class="chat-intro"><div class="alex-symbol">A</div><h2>${activeConversation ? escapeHtml(activeConversation.title) : "Ваш помощник по бизнесу"}</h2><p>Начните с вопроса о бизнесе.</p><div class="capability-chips"><a data-route="/finance" href="${appUrl('/finance')}">Финансы</a><a data-route="/tasks" href="${appUrl('/tasks')}">Задачи</a><a data-route="/guests" href="${appUrl('/guests')}">Гости</a></div></div>`;
  return `<main class="workspace alex-workspace">
   ${pageTitle("ALEX", "РАБОЧЕЕ ПРОСТРАНСТВО")}
@@ -840,7 +841,7 @@ function googleReadPanel(provider){
  return `<details class="card memory-card" data-persist-panel="google-${provider}"><summary>${googleReadLabels[provider]}</summary><p>${esc(hints[provider])}</p>
  ${calendar?`<label>Дата обзора<input type="date" data-overview-day value="${esc(s.focus||anchor.toLocaleDateString("sv-SE"))}"></label>
  <div class="center-tabs">${[["","Все"],["day","День"],["week","Неделя"],["month","Месяц"]].map(([key,title])=>`<button data-overview-view="${key}" aria-pressed="${(s.view||"")===key}">${title}</button>`).join("")}</div><p>Показаны только даты согласованного окна. За его пределами полнота событий неизвестна.</p>`:""}
- ${local.length?`<h3>Сроки DUMICH · ${esc(board.title)}</h3>${local.map(t=>`<p>${taskOverdue(t)?"Просрочено · ":""}${esc(taskDay(t))} · ${esc(t.title)}</p>`).join("")}`:""}
+ ${local.length?`<h3>Сроки Dumich COO · ${esc(board.title)}</h3>${local.map(t=>`<p>${taskOverdue(t)?"Просрочено · ":""}${esc(taskDay(t))} · ${esc(t.title)}</p>`).join("")}`:""}
  <button data-google-sources="${provider}" ${lock}>Проверить подключения</button>
  <p role="status">${esc(s.busy?"Загрузка…":s.error||(!d?"":choices.length?"Выберите рабочее подключение":"Подтверждённых подключений нет"))}</p>
  ${choices.map(c=>`<button data-google-options="${esc(c.connection_id)}" ${lock}>${esc(d.objects.find(o=>o.id===c.object_id)?.name)} · ${esc(c.label)}</button>`).join("")}
@@ -1224,10 +1225,10 @@ async function notifyAction(id=null,op=null,body=null){
 }
 function notificationPanel(){
  const s=notifyState.epoch===sessionEpoch?notifyState:{data:null,error:"",busy:false,command:null},disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
- return `<section class="card memory-card"><h2>Telegram · уведомления и отчёты</h2><p>Личные уведомления только после добровольной подписки. Для каждого ресторана нужен активный бот с включённым получением сообщений.</p><button data-notify-load ${disabled}>Загрузить настройки</button><p role="status">${escapeHtml(s.error)}</p>
+ return `<section class="card memory-card"><h2>${activePath==="/settings"?"Мой Telegram · личная подписка":"Telegram · уведомления и отчёты"}</h2><p>Личные уведомления только после добровольной подписки. Для каждого ресторана нужен активный бот с включённым получением сообщений.</p><button data-notify-load ${disabled}>Загрузить настройки</button><p role="status">${escapeHtml(s.error)}</p>
  ${s.data?s.data.connections.map(c=>{const f=c.config;return `<section class="card"><h3>${escapeHtml(c.objectName)}</h3><p>Рабочий бот · ${escapeHtml(c.timezone)} · ${c.optedIn?"Подписан":"Не подписан"}</p>
  <button data-notify-enroll="${escapeHtml(c.connectionId)}" ${disabled}>Получить личный код подключения</button><button data-notify-stop="${escapeHtml(c.connectionId)}" ${disabled}>Отписаться</button>
- ${s.command?.id===c.connectionId?`<p>Отправьте в личном чате именно этого бота команду (действует 10 минут, никому не передавайте):</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(s.command.command)}</pre><button data-notify-load>Проверить подписку / скрыть код</button>`:""}
+ ${s.command?.id===c.connectionId?`<p>Отправьте в личном чате именно этого бота команду (действует 10 минут, никому не передавайте). ${s.command.botId?`Номер бота: ${escapeHtml(String(s.command.botId))}.`:"Имя бота уточните у администратора."}</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(s.command.command)}</pre><button data-notify-load>Проверить подписку / скрыть код</button>`:""}
  ${s.data.admin&&activePath==="/integrations"?`<form data-notify-config="${escapeHtml(c.connectionId)}" data-revision="${f?.revision||0}"><label>Номер директора (владелец или администратор)<input name="directorId" value="${escapeHtml(f?.director_id||currentUser?.id||"")}" required maxlength="256"></label><label>Время ежедневного отчёта (местное)<input type="time" name="reportTime" value="${escapeHtml((f?.report_time||"09:00").slice(0,5))}" required></label><label>Напоминание за минут<input type="number" name="reminderMinutes" min="5" max="1440" value="${f?.reminder_minutes||15}" required></label><label>Эскалация через минут<input type="number" name="escalationMinutes" min="5" max="10080" value="${f?.escalation_minutes||60}" required></label><label><input type="checkbox" name="enabled" ${f?.enabled?"checked":""}> Разрешаю автоматические уведомления</label><button ${disabled}>Сохранить</button></form><button data-notify-disable="${escapeHtml(c.connectionId)}" ${disabled}>Остановить рассылку ресторана</button><p>Очередь: ${escapeHtml(Object.values(c.queue||{}).filter(Number.isFinite).reduce((a,b)=>a+b,0))}</p>`:""}</section>`;}).join("")||"<p>Нет доступных активных ботов.</p>":""}</section>`;
 }
 document.addEventListener("click",e=>{
@@ -1503,7 +1504,7 @@ function enginePanel(){
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"))void loadEngineStatus();});
 function advancedIntegrations(){
- return `<section class="card"><details><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section>`;
+ return `<section class="card"><details><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details data-persist-panel="telegram-notifications"><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section>`;
 }
 function integrationsPage(){
  return `<main class="workspace connection-center">${pageTitle("Центр интеграций","ПОДКЛЮЧЕНИЯ")}${connectPanel()}</main>`;
@@ -1692,10 +1693,10 @@ document.addEventListener("click",e=>{
  const b=e.target.closest("[data-chatgpt-access-revoke]");
  if(b&&confirm("Отозвать весь доступ ChatGPT к этому предприятию?"))void refreshChatgptAccess({objectId:b.dataset.chatgptAccessRevoke,sections:[],days:1,confirm:true});
 });
-function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
+function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}${["owner","admin","manager"].includes(currentRole)?notificationPanel():""}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
 function render() {
  if (!authReady) {
-   app.innerHTML = '<div class="boot-state">DUMICH AI <span>Проверка защищённой сессии…</span></div>';
+   app.innerHTML = '<div class="boot-state">'+PRODUCT.workspace+' <span>Проверка защищённой сессии…</span></div>';
    return;
  }
  if (!authSession?.user) {

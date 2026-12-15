@@ -31,7 +31,7 @@ jobs:
       - name: Confirm intended frontend and Dev backend
         run: |
           set -euo pipefail
-          jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
+          jq -e --arg sha "$GITHUB_SHA" '.sha == $sha and .product == "Dumich COO" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
           grep -Fq 'data-company-form' _site/app.js
           grep -Fq 'data-board-import-confirm' _site/app.js
           grep -Fq 'data-board-view' _site/app.js
@@ -52,6 +52,8 @@ jobs:
           grep -Fq 'marketing-planner' frontend/preview-server.mjs
           grep -Fq 'checkMarketingTransition' src/api/business-handler.js
           grep -Fq 'data-mcp-link' _site/app.js
+          grep -Fq 'Dumich COO' _site/frontend/product-identity.js
+          grep -Fq 'telegram-notifications' _site/app.js
           grep -Fq 'handleDelegatedMcp' src/api/handler.js
           grep -Fq 'mcp_link_resolve' src/api/mcp-delegated-link.js
           grep -Fq 'app.dumrauf.online' _site/CNAME
@@ -116,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 12); do
-            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js && grep -Fq 'data-board-import-confirm' /tmp/graphite.js && grep -Fq 'data-board-view' /tmp/graphite.js && grep -Fq 'data-connection-row' /tmp/graphite.js && grep -Fq 'data-alex-knowledge' /tmp/graphite.js && grep -Fq 'name="telegramRoute"' /tmp/graphite.js && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$GITHUB_SHA" -o /tmp/graphite.css && grep -Fq '.connection-row' /tmp/graphite.css; then exit 0; fi
+            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$GITHUB_SHA" -o /tmp/version.json && jq -e --arg sha "$GITHUB_SHA" '.sha==$sha and .product=="Dumich COO" and .apiBaseUrl=="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/version.json && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/app.js?v=$GITHUB_SHA" -o /tmp/graphite.js && grep -Fq 'data-company-form' /tmp/graphite.js && grep -Fq 'data-board-import-confirm' /tmp/graphite.js && grep -Fq 'data-board-view' /tmp/graphite.js && grep -Fq 'data-connection-row' /tmp/graphite.js && grep -Fq 'data-alex-knowledge' /tmp/graphite.js && grep -Fq 'name="telegramRoute"' /tmp/graphite.js && curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$GITHUB_SHA" -o /tmp/graphite.css && grep -Fq '.connection-row' /tmp/graphite.css; then exit 0; fi
             sleep 10
           done
           echo 'Published revision not yet verified'
