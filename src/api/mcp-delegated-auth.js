@@ -57,6 +57,6 @@ export async function verifyDelegatedToken(token,config,{fetchImpl=globalThis.fe
  const key=createPublicKey({key:matches[0],format:"jwk"});
  if(key.asymmetricKeyType!=="rsa"||key.asymmetricKeyDetails.modulusLength<2048||!verify("RSA-SHA256",Buffer.from(header+"."+payload),key,Buffer.from(signature,"base64url")))throw fail();
  if(!scope.includes("openid")||!scope.includes(BUSINESS_READ_SCOPE))throw Object.assign(fail(),{code:"insufficient_scope"});
- return Object.freeze({identity:digest(JSON.stringify([config.issuer,config.client,claims.sub])),expiresAt:claims.exp*1000});
+ return Object.freeze({identity:digest(JSON.stringify([config.issuer,config.client,claims.sub])),expiresAt:claims.exp*1000,telegramRead:scope.includes("dumich.telegram.read")});
  }catch(e){if(e.code==="insufficient_scope")throw e;throw fail();}
 }

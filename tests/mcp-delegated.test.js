@@ -73,3 +73,11 @@ test("JWKS rotation refreshes unknown keys with a bounded cooldown and shares co
  await Promise.all([verifyDelegatedToken(makeNext(),cfg,{fetchImpl:fetch,now:now+31000}),verifyDelegatedToken(makeNext(),cfg,{fetchImpl:fetch,now:now+31000})]);assert.equal(calls,2);
  await assert.rejects(verifyDelegatedToken(make(),cfg,{fetchImpl:fetch,now:now+32000}));assert.equal(calls,2);
 });
+
+test("signed Telegram read claim is distinct, exact and never inferred from ordinary business scope",async()=>{
+ assert.equal((await verifyDelegatedToken(make(),config,{fetchImpl,now})).telegramRead,false);
+ assert.equal((await verifyDelegatedToken(make({scope:"openid dumich.business.read dumich.telegram.read"}),config,{fetchImpl,now})).telegramRead,true);
+ assert.equal((await verifyDelegatedToken(make({scope:"openid dumich.business.read dumich.telegram.read.extra"}),config,{fetchImpl,now})).telegramRead,false);
+ assert.equal((await verifyDelegatedToken(make({permissions:["dumich.telegram.read"]}),config,{fetchImpl,now})).telegramRead,false);
+ await assert.rejects(verifyDelegatedToken(make({scope:"openid dumich.telegram.read"}),config,{fetchImpl,now}),e=>e.code==="insufficient_scope");
+});
