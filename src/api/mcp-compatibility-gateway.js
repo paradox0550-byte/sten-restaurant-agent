@@ -26,9 +26,11 @@ async function body(r){
  try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>MAX){await reader.cancel();throw Error("invalid body");}chunks.push(value);}}finally{reader.releaseLock();}
  return Buffer.concat(chunks);
 }
+// Fixed audited allowlist: future tools, even if named dumich_*, need a separate review.
+const allowedTools=new Set(["dumich_link_account","dumich_list_integrations","dumich_health","dumich_database_health","dumich_version","dumich_capabilities","dumich_integration_status","dumich_remarked_analytics","dumich_business_list","dumich_business_profile","dumich_finance","dumich_operations","dumich_people","dumich_guests","dumich_marketing","dumich_audits","dumich_communications","dumich_tasks","dumich_daily_report","dumich_telegram_issues","dumich_documents","dumich_integrations","dumich_business_audit","dumich_task_responses"]);
 function messageAllowed(raw){
  try{const j=JSON.parse(raw.toString("utf8"));return !!j&&!Array.isArray(j)&&j.jsonrpc==="2.0"&&["initialize","ping","tools/list","tools/call","notifications/initialized"].includes(j.method)&&
- (j.method!=="tools/call"||typeof j.params?.name==="string"&&/^dumich_[a-z_]+$/.test(j.params.name));}catch{return false;}
+ (j.method!=="tools/call"||allowedTools.has(j.params?.name));}catch{return false;}
 }
 const signature=(key,ts,nonce,token,raw)=>createHmac("sha256",key).update(JSON.stringify(["dumich.mcp.compat.v1",ROOT_RESOURCE,GATEWAY_BACKEND,"POST",ts,nonce,digest(token),digest(raw)])).digest("hex");
 const equal=(a,b)=>typeof a==="string"&&/^[0-9a-f]{64}$/.test(a)&&timingSafeEqual(Buffer.from(a,"hex"),Buffer.from(b,"hex"));
@@ -61,7 +63,7 @@ export async function handleGatewayFront({request,env,fetchImpl=globalThis.fetch
 // Backend is a private implementation route for the root resource, never an alias
 // accepting root tokens on Dev's independent /mcp. Token validation + pairing + ACL
 // remain in the native dispatcher. HMAC protects the exact request body and bearer.
-export async function handleGatewayBackend({request,pool,env,clock,now=Date.now(),dispatch=handleDelegatedMcp}){
+export async function handleGatewayBackend({request,pool,env,clock=()=>new Date().toISOString(),now=Date.now(),dispatch=handleDelegatedMcp}){
  const u=new URL(request.url);if(u.href!==GATEWAY_BACKEND)return null;
  if(env.DUMICH_DEPLOYMENT_ENV!=="dev"||env.DUMICH_MCP_GATEWAY_BACKEND_ENABLED!=="true")return json({error:"not_found"},404);
  const s=settings(env);if(!s)return json({error:"gateway_unavailable"},503);

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {randomBytes} from "node:crypto";
+import {randomBytes,generateKeyPairSync,sign} from "node:crypto";
+import {verifyDelegatedToken} from "../src/api/mcp-delegated-auth.js";
 import {ROOT_RESOURCE,GATEWAY_BACKEND,handleGatewayFront,handleGatewayBackend} from "../src/api/mcp-compatibility-gateway.js";
 const key=randomBytes(32).toString("base64"),now=Date.now(),token="fixture.payload.signature";
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_GATEWAY_FRONT_ENABLED:"true",DUMICH_MCP_GATEWAY_BACKEND_ENABLED:"true",DUMICH_MCP_GATEWAY_CLIENT_ID:"fixture-client",DUMICH_MCP_GATEWAY_SHARED_KEY:key,DUMICH_MCP_BUSINESS_READ_ENABLED:"false"};
@@ -35,6 +36,21 @@ test("root-to-Dev fixed signed transport keeps native dispatcher and business fl
 test("reject arbitrary RPC, oversize body and non-fixed backend URL",async()=>{
  const run=body=>handleGatewayFront({request:req({body}),env,verifyToken,fetchImpl:async()=>assert.fail("unexpected fetch")});
  assert.equal((await run('{"jsonrpc":"2.0","method":"resources/read"}')).status,400);
+ assert.equal((await run('{"jsonrpc":"2.0","method":"tools/call","params":{"name":"dumich_task_create_approved"}}')).status,400);
  assert.equal((await run("x".repeat(16385))).status,413);
  assert.equal(await handleGatewayBackend({request:new Request(GATEWAY_BACKEND+"?target=other"),env}),null);
+});
+
+test("real signed JWT verifies old canonical audience only with exact Auth0 issuer, client and scope",async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+ const kid="compat-fixture",issuer="https://dev-6a437yq7qgocmjgs.us.auth0.com/",jwks={keys:[{...publicKey.export({format:"jwk"}),kid,alg:"RS256",use:"sig"}]},seconds=Math.floor(now/1000);
+ const enc=v=>Buffer.from(JSON.stringify(v)).toString("base64url");
+ const make=over=>{const h=enc({alg:"RS256",kid})+"."+enc({iss:issuer,sub:"fixture-user",aud:ROOT_RESOURCE,azp:"fixture-client",iat:seconds,exp:seconds+600,scope:"openid dumich.business.read",...over});return h+"."+sign("RSA-SHA256",Buffer.from(h),privateKey).toString("base64url");};
+ const verifyToken=(token,config)=>verifyDelegatedToken(token,config,{now,fetchImpl:async()=>new Response(JSON.stringify(jwks))});
+ for(const bad of [{iss:"https://neon.example/"},{aud:GATEWAY_BACKEND.replace("/internal/mcp-compatibility","/mcp")},{azp:"other-client"},{scope:"openid email"},{exp:seconds-1}]){
+  const r=await handleGatewayFront({request:req({headers:{authorization:"Bearer "+make(bad)}}),env,verifyToken,now,fetchImpl:async()=>assert.fail("forwarded foreign token")});
+  assert.equal(r.status,401);
+ }
+ const r=await handleGatewayFront({request:req({headers:{authorization:"Bearer "+make({})}}),env,verifyToken,now,fetchImpl:async()=>new Response("{}")});
+ assert.equal(r.status,200);
 });
