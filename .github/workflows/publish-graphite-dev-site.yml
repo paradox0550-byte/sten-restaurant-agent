@@ -54,6 +54,7 @@ jobs:
           grep -Fq 'data-mcp-link' _site/app.js
           grep -Fq 'Dumich COO' _site/frontend/product-identity.js
           grep -Fq 'telegram-notifications' _site/app.js
+          grep -Fq 'data-google-content' _site/app.js
           grep -Fq 'handleDelegatedMcp' src/api/handler.js
           grep -Fq 'mcp_link_resolve' src/api/mcp-delegated-link.js
           grep -Fq 'app.dumrauf.online' _site/CNAME

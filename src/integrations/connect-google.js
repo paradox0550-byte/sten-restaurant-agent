@@ -1,4 +1,5 @@
 import {createHash,randomBytes,randomUUID} from "node:crypto";
+import {parseSelectedDrive,selectedGmailText} from "./google-selected-content.js";
 import {vaultFor,createConnectRepository,errorCode} from "./connect-runtime.js";
 const fail=(code,status=400)=>Object.assign(Error(code),{code,status});
 const uuid=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -11,7 +12,15 @@ export const googleScopes=Object.freeze({
  google_calendar:Object.freeze(["openid","https://www.googleapis.com/auth/calendar.calendarlist.readonly","https://www.googleapis.com/auth/calendar.events.readonly"])
 });
 export const isGoogleProvider=p=>Object.hasOwn(googleScopes,p);
-const scopeText=p=>googleScopes[p].join(" ");
+const contentScopes={gmail:["openid","https://www.googleapis.com/auth/gmail.readonly"],google_drive:["openid","https://www.googleapis.com/auth/drive.readonly"]};
+export const googleContentModes=env=>Object.fromEntries(Object.keys(contentScopes).map(p=>[p,env.DUMICH_DEPLOYMENT_ENV==="dev"&&env.DUMICH_CONNECT_GOOGLE_ENABLED==="true"&&env["DUMICH_GOOGLE_"+(p==="gmail"?"GMAIL":"DRIVE")+"_CONTENT_ENABLED"]==="true"]));
+const selectedScopes=(p,mode="metadata")=>mode==="content"?contentScopes[p]:googleScopes[p];
+const scopeText=(p,mode="metadata")=>selectedScopes(p,mode)?.join(" ");
+function contentAllowed(env,p,mode){if(mode==="metadata")return;if(mode!=="content"||!googleContentModes(env)[p])throw fail("feature_disabled",503);}
+function credentialMode(env,p,value){
+ const mode=value===scopeText(p)?"metadata":value===scopeText(p,"content")?"content":null;
+ if(!mode)throw fail("PERMISSION_UNVERIFIED",403);contentAllowed(env,p,mode);return mode;
+}
 export function googleConfig(env,p){
  if(!isGoogleProvider(p))throw fail("invalid_provider");
  if(env.DUMICH_CONNECT_GOOGLE_ENABLED!=="true")throw fail("feature_disabled",503);
@@ -22,9 +31,9 @@ export function googleConfig(env,p){
  if(!clean(clientId,512)||!clientId.endsWith(".apps.googleusercontent.com")||!clean(clientSecret,512)||redirect.protocol!=="https:"||redirect.username||redirect.password||redirect.port||redirect.search||redirect.hash||!redirect.pathname.endsWith("/"))throw fail("google_not_configured",503);
  return {clientId,clientSecret,redirectUri:redirect.href};
 }
-function validateScopes(p,value){
+function validateScopes(p,value,mode="metadata"){
  if(typeof value!=="string")throw fail("PERMISSION_UNVERIFIED",403);
- const actual=new Set(value.trim().split(/\s+/)),expected=googleScopes[p];
+ const actual=new Set(value.trim().split(/\s+/)),expected=selectedScopes(p,mode);
  if(actual.size!==expected.length||!expected.every(s=>actual.has(s)))throw fail("PERMISSION_UNVERIFIED",403);
 }
 // Server-only authorization. Workspace selections are never taken from an HTTP request.
@@ -43,11 +52,12 @@ const supportedDrive=Object.freeze({
  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"XLSX",
  "application/vnd.google-apps.document":"Документы Google","application/vnd.google-apps.spreadsheet":"Таблицы Google"
 });
-export async function readGoogleSelection({provider,rule,get,now=new Date(),state=null}){
+export async function readGoogleSelection({provider,rule,get,now=new Date(),state=null,content=false,download,parse}){
  const deny=()=>{throw fail("PERMISSION_UNVERIFIED",403);};
  const bad=()=>{throw fail("INVALID_RESPONSE",502);};
  if(!clean(rule?.id,256)||provider!==rule.provider||!Number.isFinite(Date.parse(rule.expires))||Date.parse(rule.expires)<=now.getTime())deny();
- const scope=digest(JSON.stringify([provider,rule.tenant,rule.object,rule.actor,rule.subject,rule.connection,rule.revision,rule.id,rule.senders,rule.subjects]));
+ const scope=digest(JSON.stringify([provider,rule.tenant,rule.object,rule.actor,rule.subject,rule.connection,rule.revision,rule.id,rule.senders,rule.subjects,content]));
+ if(content&&rule.allowContent!==true)deny();
  const request=async(base,params)=>{
   const result=await get(base+"?"+new URLSearchParams(params));
   if(!result||typeof result!=="object"||Array.isArray(result))bad();
@@ -59,13 +69,21 @@ export async function readGoogleSelection({provider,rule,get,now=new Date(),stat
   if(file.id!==rule.id||file.trashed!==false||file.driveId||file.shortcutDetails||!Object.hasOwn(supportedDrive,file.mimeType)||!/^\d+$/.test(file.version)||typeof file.name!=="string")deny();
   const bytes=file.size==null?null:Number(file.size);
   if(bytes!==null&&(!Number.isSafeInteger(bytes)||bytes<0||bytes>10000000))deny();
-  return {source:provider,contentRead:false,items:[{name:file.name.slice(0,180),type:supportedDrive[file.mimeType],version:file.version,bytes,modified:file.modifiedTime,fingerprint:digest(scope+":"+file.version),link:"https://drive.google.com/open?id="+rule.id}]};
+  const item={name:file.name.slice(0,180),type:supportedDrive[file.mimeType],version:file.version,bytes,modified:file.modifiedTime,fingerprint:digest(scope+":"+file.version),link:"https://drive.google.com/open?id="+rule.id};
+  if(content){
+   if(typeof download!=="function")deny();
+   const selected=await parseSelectedDrive({fileId:rule.id,mimeType:file.mimeType,download,parse});
+   const again=await request("https://www.googleapis.com/drive/v3/files/"+rule.id,{fields:"id,mimeType,version,trashed,driveId,shortcutDetails",supportsAllDrives:"false"});
+   if(again.id!==file.id||again.version!==file.version||again.mimeType!==file.mimeType||again.trashed!==false||again.driveId||again.shortcutDetails)deny();
+   Object.assign(item,selected);
+  }
+  return {source:provider,contentRead:content,items:[item]};
  }
  if(provider==="gmail"){
   // A dedicated label and exact sender/subject are all required. No q with gmail.metadata.
   if(!/^Label_\d{1,32}$/.test(rule.id)||!Array.isArray(rule.senders)||!rule.senders.length||!Array.isArray(rule.subjects)||!rule.subjects.length)deny();
   const base="https://gmail.googleapis.com/gmail/v1/users/me/messages";
-  const seen=new Set(),items=[],matches=[];
+  const seen=new Set(),items=[],matches=[];let contentReads=0;
   // History is a hint, never a permission grant. Intersect changed and previously
   // matched IDs with the current bounded label listing, then verify every match.
   let pageToken,historyId=null,changes=null;
@@ -105,12 +123,23 @@ export async function readGoogleSelection({provider,rule,get,now=new Date(),stat
     if(!match)continue;
     if(!changes&&/^\d{1,24}$/.test(m.historyId)&&(!historyId||BigInt(m.historyId)<BigInt(historyId)))historyId=m.historyId;
     matches.push(m.id);
-    items.push({key:digest(scope+":"+m.id),category:match.category,received:new Date(time).toISOString(),status:"metadata_only"});
+    const item={key:digest(scope+":"+m.id),category:match.category,received:new Date(time).toISOString(),status:"metadata_only"};
+    if(content&&contentReads<5){
+     contentReads++;
+     const full=await request(base+"/"+hit.id,{format:"full",fields:"id,historyId,internalDate,labelIds,payload(mimeType,filename,headers,body,parts)"});
+     // Fail closed on metadata changes between the two requests.
+     const field2=name=>{const h=(full.payload?.headers||[]).filter(x=>x.name?.toLowerCase()===name);return h.length===1?String(h[0].value).trim():"";};
+     if(full.id!==m.id||full.historyId!==m.historyId||String(full.internalDate)!==String(m.internalDate)||!Array.isArray(full.labelIds)||!full.labelIds.includes(rule.id)||full.labelIds.some(x=>["SPAM","TRASH","DRAFT","SENT","CATEGORY_PROMOTIONS","CATEGORY_SOCIAL"].includes(x))||field2("from")!==field("from")||field2("subject")!==field("subject"))continue;
+     const text=selectedGmailText(full.payload);
+     if(text!==null){item.text=text;item.status="selected_plain_text";}
+     else item.status="unsupported_body";
+    }
+    items.push(item);
    }
    pageToken=list.nextPageToken;if(!pageToken)break;
    if(!clean(pageToken,2048))bad();
   }
-  return {source:provider,contentRead:false,items,truncated:!!pageToken,checkpoint:{scope,historyId,matches,seen:[...seen]}};
+  return {source:provider,contentRead:items.some(i=>i.status==="selected_plain_text"),items,truncated:!!pageToken||content&&items.length>5,checkpoint:content?null:{scope,historyId,matches,seen:[...seen]}};
  }
  if(provider!=="google_calendar"||!/^[-a-zA-Z0-9._+%]+@[-a-zA-Z0-9.]+$/.test(rule.id))deny();
  const base="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(rule.id)+"/events";
@@ -147,8 +176,8 @@ export async function readGoogleSelection({provider,rule,get,now=new Date(),stat
  try{return await sync(state);}catch(e){if(e?.upstreamStatus!==410||state?.scope!==range)throw e;return sync(null);}
 }
 
-export function createGoogleAuthorization({provider,config,fetchImpl=globalThis.fetch}){
- if(!isGoogleProvider(provider))throw fail("invalid_provider");
+export function createGoogleAuthorization({provider,config,fetchImpl=globalThis.fetch,mode="metadata"}){
+ if(!isGoogleProvider(provider)||!selectedScopes(provider,mode))throw fail("invalid_provider");
  async function call(url,options={}){
   // Every URL below is fixed by this adapter, never supplied by a caller.
   const r=await fetchImpl(url,{...options,redirect:"error",signal:AbortSignal.timeout(12000)});
@@ -179,35 +208,44 @@ export function createGoogleAuthorization({provider,config,fetchImpl=globalThis.
   else{url="https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=1&fields=items(id)";field="items";permission="calendar_list_read";}
   const data=await call(url,{headers});
   if(!data||typeof data!=="object"||Array.isArray(data)||(data[field]!==undefined&&!Array.isArray(data[field])))throw fail("INVALID_RESPONSE",502);
-  return {subject:who.sub,health:{authorization:"accepted",permission,mapping:"google_subject_verified",scopes:googleScopes[provider],contentAccess:"not_tested"}};
+  return {subject:who.sub,health:{authorization:"accepted",permission,mapping:"google_subject_verified",scopes:selectedScopes(provider,mode),contentAccess:"not_tested"}};
  }
  return Object.freeze({
  authorize(state,verifier){
   const url=new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  url.search=new URLSearchParams({client_id:config.clientId,redirect_uri:config.redirectUri,response_type:"code",scope:scopeText(provider),state,code_challenge:challenge(verifier),code_challenge_method:"S256",access_type:"offline",prompt:"consent select_account",include_granted_scopes:"false"}).toString();
+  url.search=new URLSearchParams({client_id:config.clientId,redirect_uri:config.redirectUri,response_type:"code",scope:scopeText(provider,mode),state,code_challenge:challenge(verifier),code_challenge_method:"S256",access_type:"offline",prompt:"consent select_account",include_granted_scopes:"false"}).toString();
   return url.href;
  },
  async exchange(code,verifier){
   const r=await token({grant_type:"authorization_code",code,code_verifier:verifier,redirect_uri:config.redirectUri});
-  validateScopes(provider,r.scope);
+  validateScopes(provider,r.scope,mode);
   if(!clean(r.refresh_token))throw fail("PERMISSION_UNVERIFIED",403);
   const result=await probe(r.access_token);
   return {...result,refreshToken:r.refresh_token};
  },
  async refresh(refreshToken){
   const r=await token({grant_type:"refresh_token",refresh_token:refreshToken});
-  if(r.scope!==undefined)validateScopes(provider,r.scope);
+  if(r.scope!==undefined)validateScopes(provider,r.scope,mode);
   if(r.refresh_token!==undefined&&!clean(r.refresh_token))throw fail("INVALID_RESPONSE",502);
   return {accessToken:r.access_token,refreshToken:r.refresh_token??refreshToken};
  },
- async readSelection(accessToken,rule,assertCurrent,state){
+ async readSelection(accessToken,rule,assertCurrent,state,content=false){
+  if(content&&(mode!=="content"||rule.allowContent!==true))throw fail("forbidden",403);
   const {headers}=await identity(accessToken,rule.subject);
   const get=async url=>{
    await assertCurrent();
    if(Date.parse(rule.expires)<=Date.now())throw fail("forbidden",403);
    return call(url,{headers});
   };
-  return readGoogleSelection({provider,rule,get,state});
+  const download=async(url,mime)=>{
+   await assertCurrent();if(Date.parse(rule.expires)<=Date.now())throw fail("forbidden",403);
+   const r=await fetchImpl(url,{headers,redirect:"error",signal:AbortSignal.timeout(15000)});
+   if(!r.ok||r.headers.get("content-type")?.split(";")[0]!==mime||Number(r.headers.get("content-length"))>10000000){try{await r.body?.cancel();}catch{}throw fail("INVALID_RESPONSE",502);}
+   const reader=r.body?.getReader();if(!reader)throw fail("INVALID_RESPONSE",502);
+   const chunks=[];let size=0;try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>10000000){await reader.cancel();throw fail("INVALID_RESPONSE",502);}chunks.push(value);}}finally{reader.releaseLock();}
+   return Buffer.concat(chunks);
+  };
+  return readGoogleSelection({provider,rule,get,state,content,download});
  },
  probe
  });
@@ -227,17 +265,19 @@ export function createGoogleRepository({pool,actor}){
 }
 const credentialScope=(tenantId,objectId,provider,connectionId)=>({tenantId,objectId,provider,connectionId});
 export function createGoogleConnect({pool,actor,env,fetchImpl=globalThis.fetch,repository=createGoogleRepository({pool,actor}),connections=createConnectRepository({pool,actor})}){
- const adapter=p=>createGoogleAuthorization({provider:p,config:googleConfig(env,p),fetchImpl});
+ const adapter=(p,mode="metadata")=>{contentAllowed(env,p,mode);return createGoogleAuthorization({provider:p,config:googleConfig(env,p),fetchImpl,mode});};
  return Object.freeze({
- async workspace(runtime,id,{provider,revision,alias,confirm,cursor}){
+ async workspace(runtime,id,{provider,revision,alias,confirm,cursor,content=false}){
   if(env.DUMICH_CONNECT_GOOGLE_ENABLED!=="true"||!isGoogleProvider(provider)||!uuid(id)||!Number.isSafeInteger(revision))throw fail("feature_disabled",503);
   return runtime.withActiveConnection(id,provider,async({row,credentials,assertCurrent})=>{
-   if(String(revision)!==String(row.revision)||credentials.subject!==row.external_id||credentials.scopes!==scopeText(provider))throw fail("PERMISSION_UNVERIFIED",403);
+   if(String(revision)!==String(row.revision)||credentials.subject!==row.external_id||typeof content!=="boolean")throw fail("PERMISSION_UNVERIFIED",403);
+   const mode=credentialMode(env,provider,credentials.scopes);
    const rules=authorizedSelections(env,actor,row);
-   if(alias===undefined)return {options:rules.map(r=>({alias:r.alias,label:r.label}))};
+   if(alias===undefined)return {options:rules.map(r=>({alias:r.alias,label:r.label,contentAvailable:mode==="content"&&r.allowContent===true}))};
    const matches=rules.filter(r=>r.alias===alias);
    if(confirm!==true||matches.length!==1)throw fail("forbidden",403);
    const rule=matches[0];
+   if(content&&(mode!=="content"||rule.allowContent!==true||cursor))throw fail("forbidden",403);
    const scope=credentialScope(actor.tenantId,row.object_id,"workspace."+provider,digest(JSON.stringify(rule)));
    const vault=vaultFor(env);
    let state=null;
@@ -248,24 +288,25 @@ export function createGoogleConnect({pool,actor,env,fetchImpl=globalThis.fetch,r
      if(Number(cached.until)>Date.now())state=JSON.parse(cached.data);
     }catch{throw fail("invalid_cursor",400);}
    }
-   const google=adapter(provider),fresh=await google.refresh(credentials.refreshToken);
+   const google=adapter(provider,mode),fresh=await google.refresh(credentials.refreshToken);
    if(fresh.refreshToken!==credentials.refreshToken)throw fail("refresh_changed",409);
-   const result=await google.readSelection(fresh.accessToken,rule,assertCurrent,state);
+   const result=await google.readSelection(fresh.accessToken,rule,assertCurrent,state,content);
+   await assertCurrent();
    let next=null;
    if(result.checkpoint&&!result.truncated){
     const data=JSON.stringify({...result.checkpoint,...(provider==="google_calendar"?{items:result.items}:{})});
     const cache={data,until:String(Math.min(Date.parse(rule.expires),Date.now()+300000))};
     if(Buffer.byteLength(JSON.stringify(cache))<=16384)next=vault.seal(scope,cache);
    }
-   if(!authorizedSelections(env,actor,row).some(r=>r.alias===alias))throw fail("forbidden",403);
-   return {provider,cursor:next,items:result.items,truncated:!!result.truncated,asOf:new Date().toISOString()};
+   if(!authorizedSelections(env,actor,row).some(r=>r.alias===alias&&JSON.stringify(r)===JSON.stringify(rule)))throw fail("forbidden",403);
+   return {provider,cursor:content?null:next,items:result.items,contentRead:result.contentRead===true,truncated:!!result.truncated,asOf:new Date().toISOString()};
   });
  },
- async begin({objectId,provider,confirm}={}){
+ async begin({objectId,provider,confirm,mode="metadata"}={}){
   if(!uuid(objectId)||!isGoogleProvider(provider)||confirm!==true)throw fail("invalid_request");
-  const google=adapter(provider),vault=vaultFor(env),attemptId=randomUUID();
+  const google=adapter(provider,mode),vault=vaultFor(env),attemptId=randomUUID();
   const state=randomBytes(32).toString("base64url"),verifier=randomBytes(48).toString("base64url");
-  const envelope=vault.seal(credentialScope(actor.tenantId,objectId,provider,attemptId),{verifier});
+  const envelope=vault.seal(credentialScope(actor.tenantId,objectId,provider,attemptId),{verifier,...(mode==="content"?{mode}:{})});
   await repository.flow("begin",digest(state),{objectId,provider,attemptId,envelope});
   return {authorizationUrl:google.authorize(state,verifier),expiresIn:600};
  },
@@ -274,10 +315,10 @@ export function createGoogleConnect({pool,actor,env,fetchImpl=globalThis.fetch,r
   const hash=digest(state),vault=vaultFor(env);
   const q=await repository.flow("consume",hash);
   if(!q||!uuid(q.attemptId)||!uuid(q.objectId)||!uuid(q.connectionId)||!isGoogleProvider(q.provider))throw fail("forbidden",403);
-  const {verifier}=vault.open(credentialScope(actor.tenantId,q.objectId,q.provider,q.attemptId),q.envelope);
+  const {verifier,mode="metadata"}=vault.open(credentialScope(actor.tenantId,q.objectId,q.provider,q.attemptId),q.envelope);
   if(!clean(verifier,128))throw fail("VAULT_UNAVAILABLE",503);
-  const grant=await adapter(q.provider).exchange(code,verifier);
-  const envelope=vault.seal(credentialScope(actor.tenantId,q.objectId,q.provider,q.connectionId),{refreshToken:grant.refreshToken,subject:grant.subject,scopes:scopeText(q.provider)});
+  const grant=await adapter(q.provider,mode).exchange(code,verifier);
+  const envelope=vault.seal(credentialScope(actor.tenantId,q.objectId,q.provider,q.connectionId),{refreshToken:grant.refreshToken,subject:grant.subject,scopes:scopeText(q.provider,mode)});
   return repository.flow("complete",hash,{subject:grant.subject,health:grant.health,envelope});
  },
  async check(id,revision){
@@ -289,8 +330,9 @@ export function createGoogleConnect({pool,actor,env,fetchImpl=globalThis.fetch,r
   try{
    const scope=credentialScope(actor.tenantId,row.object_id,row.provider,id),vault=vaultFor(env);
    const credentials=vault.open(scope,row.envelope);
-   if(credentials.subject!==row.external_id||credentials.scopes!==scopeText(row.provider)||!clean(credentials.refreshToken))throw fail("PERMISSION_UNVERIFIED",403);
-   const google=adapter(row.provider),fresh=await google.refresh(credentials.refreshToken);
+   if(credentials.subject!==row.external_id||!clean(credentials.refreshToken))throw fail("PERMISSION_UNVERIFIED",403);
+   const mode=credentialMode(env,row.provider,credentials.scopes);
+   const google=adapter(row.provider,mode),fresh=await google.refresh(credentials.refreshToken);
    if(fresh.refreshToken!==credentials.refreshToken)envelope=vault.seal(scope,{...credentials,refreshToken:fresh.refreshToken});
    const current=await google.probe(fresh.accessToken,credentials.subject);
    result={verified:true,health:current.health};

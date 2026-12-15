@@ -677,6 +677,7 @@
     "src/integrations/connect-runtime.js",
     "src/integrations/connect-telegram.js",
     "src/integrations/credential-vault.js",
+    "src/integrations/google-selected-content.js",
     "src/integrations/hospitality-import-contract.js",
     "src/integrations/iiko/cloud-adapter.js",
     "src/integrations/loyalty/historical-analytics.js",

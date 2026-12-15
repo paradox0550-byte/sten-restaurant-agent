@@ -159,3 +159,37 @@ test("Workspace cursors expire, are sealed to the actor and rule, and require fr
  flags.DUMICH_GOOGLE_READ_SELECTIONS=JSON.stringify([{...rule,actor:"foreign"}]);
  await assert.rejects(read({cursor}),/forbidden/);
 });
+
+import {parseSelectedDrive,selectedGmailText} from "../src/integrations/google-selected-content.js";
+test("content grants are separate and disabled by default; exact scopes remain mandatory",async()=>{
+ const p="gmail",calls=[];
+ const a=createGoogleAuthorization({provider:p,config:{clientId:"fixture",clientSecret:"fixture",redirectUri:"https://fixture.example/"},mode:"content",fetchImpl:async url=>{
+ calls.push(url);return response(url.endsWith("/token")?{...token(),scope:"openid https://www.googleapis.com/auth/gmail.readonly"}:url.endsWith("/userinfo")?{sub:"account"}:{labels:[]});
+ }});
+ assert.match(new URL(a.authorize("s","v")).searchParams.get("scope"),/gmail\.readonly/);
+ assert.equal((await a.exchange("code","verifier")).subject,"account");
+ const google=createGoogleConnect({actor,env,repository:{},connections:{}});
+ await assert.rejects(google.begin({objectId,provider:p,confirm:true,mode:"content"}),/feature_disabled/);
+});
+test("Drive selected content uses official export, validates version after read and denies missing approval",async()=>{
+ const file={id:"work_file_A",trashed:false,version:"2",name:"Inspection",mimeType:"application/vnd.google-apps.document"};
+ const rule={id:file.id,provider:"google_drive",expires:"2026-05-01",allowContent:true};
+ let metadata=0,downloads=0;
+ const read=(r=rule,changed=false)=>readGoogleSelection({provider:"google_drive",rule:r,content:true,now,get:async()=>({...file,version:changed&&++metadata>1?"3":"2"}),download:async(url,mime)=>{downloads++;assert.match(url,/work_file_A\/export\?/);assert.equal(mime,"application/pdf");return Buffer.from("fixture");},parse:async()=>({blocks:[{source:"page:1",text:"Sample"}]})});
+ assert.equal((await read()).items[0].preview.blocks[0].text,"Sample");
+ await assert.rejects(read({...rule,allowContent:false}));assert.equal(downloads,1);
+ await assert.rejects(read(rule,true));
+ await assert.rejects(parseSelectedDrive({fileId:"../secret",mimeType:"application/pdf",download:async()=>assert.fail()}));
+});
+test("Gmail content fetched only after metadata match, rechecked before release; no HTML/attachments",async()=>{
+ const rule={id:"Label_3",provider:"gmail",expires:"2026-05-01",allowContent:true,senders:["form@example.test"],subjects:[{title:"Shift",category:"opening"}]};
+ const calls=[];
+ const res=await readGoogleSelection({provider:"gmail",rule,content:true,now,get:async url=>{
+  const u=new URL(url);if(u.pathname.endsWith("/messages"))return {messages:[{id:"a"},{id:"b"}]};
+  const id=u.pathname.split("/").at(-1),format=u.searchParams.get("format");calls.push([id,format]);
+  return {id,internalDate:String(+now),historyId:"12",labelIds:[rule.id],payload:{headers:[{name:"From",value:"form@example.test"},{name:"Subject",value:id==="a"?"Shift":"Personal"}],...(format==="full"?{mimeType:"text/plain",body:{data:Buffer.from("Opening checked").toString("base64url")}}:{})}};
+ }});
+ assert.deepEqual(calls,[["a","metadata"],["a","full"],["b","metadata"]]);assert.equal(res.items[0].text,"Opening checked");assert.equal(res.checkpoint,null);
+ assert.equal(selectedGmailText({mimeType:"text/html",body:{data:"aA"}}),null);
+ assert.equal(selectedGmailText({mimeType:"text/plain",filename:"x",body:{data:"aA"}}),null);
+});

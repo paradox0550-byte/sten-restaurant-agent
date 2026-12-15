@@ -832,7 +832,7 @@ function googleReadPanel(provider){
  const visible=(date,end)=>!calendar||!s.view||(+new Date(date)<+until&&(end?+new Date(end)>+from:+new Date(date)>=+from));
  const local=calendar&&board&&(!conn||board.objectId===conn.object_id)?board.tasks.filter(t=>taskDay(t)&&t.status!=="done"&&visible(taskDay(t)+"T00:00:00")).sort((a,b)=>taskDay(a).localeCompare(taskDay(b))):[];
  const shown=conn&&s.report?s.report.items.filter(x=>!calendar||visible(x.from+(x.allDay?"T00:00:00":""),x.to+(x.allDay?"T00:00:00":""))):[];
- const hints={google_drive:"Доступны сведения о выбранном файле. Для чтения содержимого нужно отдельное разрешение.",gmail:"Только метаданные за 7 дней по согласованной метке, отправителю и теме. Отсутствие письма не доказывает нарушение.",google_calendar:"Отображение на устройстве в часовом поясе "+Intl.DateTimeFormat().resolvedOptions().timeZone+". Создание встреч и отправка приглашений отключены."};
+ const hints={google_drive:"Доступны сведения о выбранном файле. Просмотр содержимого требует отдельного OAuth-разрешения и согласованного источника.",gmail:"Проверка за 7 дней по согласованной метке, отправителю и теме. Текст — только по отдельному разрешению. Отсутствие письма не доказывает нарушение.",google_calendar:"Отображение на устройстве в часовом поясе "+Intl.DateTimeFormat().resolvedOptions().timeZone+". Создание встреч и отправка приглашений отключены."};
  function item(x){
   if(provider==="google_drive")return `<a rel="noopener noreferrer" target="_blank" href="${esc(x.link)}">${esc(x.name)}</a> · ${esc(x.type)} · версия ${esc(x.version)} · ${x.bytes==null?"размер неизвестен":esc(x.bytes)+" байт"} · ${esc(x.modified)}`;
   if(provider==="gmail")return `${esc(new Date(x.received).toLocaleString("ru-RU"))} · ${esc(({opening:"Открытие",closing:"Закрытие",safety:"Безопасность",service:"Сервис",equipment:"Оборудование",staff:"Персонал",audit:"Аудит"})[x.category])} · требуется проверка отчёта`;
@@ -845,8 +845,8 @@ function googleReadPanel(provider){
  <button data-google-sources="${provider}" ${lock}>Проверить подключения</button>
  <p role="status">${esc(s.busy?"Загрузка…":s.error||(!d?"":choices.length?"Выберите рабочее подключение":"Подтверждённых подключений нет"))}</p>
  ${choices.map(c=>`<button data-google-options="${esc(c.connection_id)}" ${lock}>${esc(d.objects.find(o=>o.id===c.object_id)?.name)} · ${esc(c.label)}</button>`).join("")}
- ${conn&&s.options?`<h3>${esc(conn.label)}</h3>${s.options.map(o=>`<button data-google-read="${esc(o.alias)}" ${lock}>Открыть · ${esc(o.label)}</button>`).join("")||"Не назначены разрешённые рабочие источники."}`:""}
- ${conn&&s.report?`<p>Проверено · ${esc(new Date(s.report.asOf).toLocaleString("ru-RU"))}${s.report.truncated?" · неполная выборка":""}</p>${shown.map(x=>`<p>${item(x)}</p>`).join("")||"Нет совпадений в проверенной выборке"}`:""}
+ ${conn&&s.options?`<h3>${esc(conn.label)}</h3>${s.options.map(o=>`<button data-google-read="${esc(o.alias)}" ${lock}>Открыть · ${esc(o.label)}</button>${o.contentAvailable?`<button data-google-read="${esc(o.alias)}" data-google-content="true" ${lock}>Прочитать содержимое · ${esc(o.label)}</button>`:""}`).join("")||"Не назначены разрешённые рабочие источники."}`:""}
+ ${conn&&s.report?`<p>Проверено · ${esc(new Date(s.report.asOf).toLocaleString("ru-RU"))}${s.report.truncated?" · неполная выборка":""}</p>${shown.map(x=>`<p>${item(x)}</p>${x.preview?`<details><summary>Предпросмотр документа · не сохраняется</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto">${esc(JSON.stringify(x.preview,null,2))}</pre></details>`:""}${typeof x.text==="string"?`<details><summary>Текст разрешённого отчёта · не сохраняется</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto">${esc(x.text)}</pre></details>`:""}`).join("")||"Нет совпадений в проверенной выборке"}`:""}
  <a data-route="/integrations" href="${appUrl("/integrations")}">Мои подключения</a></details>`;
 }
 function setCalendarView(update){
@@ -860,16 +860,16 @@ document.addEventListener("click",async e=>{
  if(view){setCalendarView({view:view.dataset.overviewView});return;}
  const b=e.target.closest("[data-google-sources],[data-google-options],[data-google-read]");
  if(!b||LOCAL_FIXTURE||googleView.busy||!["owner","admin"].includes(currentRole))return;
- const prev=googleView,alias=b.dataset.googleRead,id=b.dataset.googleOptions||prev.id;
+ const prev=googleView,alias=b.dataset.googleRead,id=b.dataset.googleOptions||prev.id,content=b.dataset.googleContent==="true";
  const c=connectState.epoch===sessionEpoch&&connectState.data?.connections?.find(x=>x.connection_id===id);
  const provider=b.dataset.googleSources||c?.provider;
  if(googlePage[provider]!==activePath)return;
- if(alias&&(!prev.options?.some(o=>o.alias===alias)||prev.revision!==Number(c.revision)||!confirm("Прочитать выбранный рабочий источник в согласованных пределах?")))return;
+ if(alias&&(!prev.options?.some(o=>o.alias===alias)||prev.revision!==Number(c.revision)||!confirm(content?"Прочитать содержимое выбранного рабочего источника? Оно не сохраняется и не передаётся ALEX.":"Прочитать выбранный рабочий источник в согласованных пределах?")))return;
  const s=googleView={epoch:sessionEpoch,provider,id,alias,revision:Number(c?.revision),options:alias?prev.options:null,busy:true};render();
  try{
   if(b.dataset.googleSources){await connectAction();if(!connectState.data)throw Error();}
   else{
-   const data=await apiRequest("/v1/integrations/connections/"+id+"/google/workspace",{method:"POST",body:JSON.stringify({provider,revision:s.revision,...(alias?{alias,confirm:true,cursor:alias===prev.alias&&id===prev.id?prev.report?.cursor:undefined}:{})})});
+   const data=await apiRequest("/v1/integrations/connections/"+id+"/google/workspace",{method:"POST",body:JSON.stringify({provider,revision:s.revision,...(alias?{alias,confirm:true,content,cursor:!content&&alias===prev.alias&&id===prev.id?prev.report?.cursor:undefined}:{})})});
    if(alias)s.report=data;else s.options=data.options;
   }
  }catch{s.error="Доступ не подтверждён. Проверьте согласие и список разрешённых источников.";}
@@ -1276,14 +1276,14 @@ const googleProvider=p=>["gmail","google_drive","google_calendar"].includes(p);
 const googleAccess={gmail:"Чтение метаданных Gmail без текста писем",google_drive:"Чтение метаданных файлов без содержимого",google_calendar:"Чтение календарей и событий"};
 function googleConnectForm(provider,objectId=null){
  const data=connectState.data;
- return `<form data-google-oauth="${escapeHtml(provider)}"><label>Ресторан<select name="objectId" required>${(data?.objects||[]).filter(o=>!objectId||o.id===objectId).map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join("")}</select></label><p>${escapeHtml(googleAccess[provider])}. Используйте выделенный рабочий аккаунт ресторана.</p><label><input type="checkbox" name="confirm" required> Разрешаю подключение этого аккаунта к выбранному ресторану</label><button ${connectState.busy?"disabled":""}>Продолжить с Google</button></form>`;
+ return `<form data-google-oauth="${escapeHtml(provider)}"><label>Ресторан<select name="objectId" required>${(data?.objects||[]).filter(o=>!objectId||o.id===objectId).map(o=>`<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`).join("")}</select></label><p>${escapeHtml(googleAccess[provider])}. Используйте выделенный рабочий аккаунт ресторана.</p>${data?.googleContentModes?.[provider]?`<label><input type="checkbox" name="content"> Отдельно запрашиваю право чтения содержимого. Google выдаёт более широкий доступ; Dumich COO читает только согласованные рабочие источники.</label>`:""}<label><input type="checkbox" name="confirm" required> Разрешаю подключение этого аккаунта к выбранному ресторану</label><button ${connectState.busy?"disabled":""}>Продолжить с Google</button></form>`;
 }
 async function startGoogleOAuth(form){
  if(LOCAL_FIXTURE||connectState.busy)return;
  const d=new FormData(form);if(!d.has("confirm"))return;
  const epoch=sessionEpoch;connectState.busy=true;googleOAuthMessage="";render();
  try{
- const result=await apiRequest("/v1/integrations/connections/google/begin",{method:"POST",body:JSON.stringify({provider:form.dataset.googleOauth,objectId:d.get("objectId"),confirm:true})});
+ const result=await apiRequest("/v1/integrations/connections/google/begin",{method:"POST",body:JSON.stringify({provider:form.dataset.googleOauth,objectId:d.get("objectId"),confirm:true,mode:d.has("content")?"content":"metadata"})});
  if(epoch!==sessionEpoch)return;
  const url=new URL(result.authorizationUrl);if(url.origin!=="https://accounts.google.com"||url.pathname!=="/o/oauth2/v2/auth")throw Error("Invalid authorization URL");
  location.assign(url.href);

@@ -1,6 +1,6 @@
 import {createBotRegistry} from "../integrations/telegram/bot-registry.js";
 import {readEngineStatus} from "../integrations/autonomous-sync.js";
-import {createGoogleConnect} from "../integrations/connect-google.js";
+import {createGoogleConnect,googleContentModes} from "../integrations/connect-google.js";
 import {activateTelegramWebhook} from "../integrations/connect-telegram.js";
 import {randomUUID} from "node:crypto";
 import {createIikoAdapter} from "../integrations/iiko/cloud-adapter.js";
@@ -14,7 +14,7 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
   return json(await readEngineStatus({pool,actor}));
  }
  const runtime=createConnectRuntime({pool,actor,env});
- if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.overview(),catalog:connectProviders});
+ if(request.method==="GET"&&path==="/v1/integrations/connections")return json({...await runtime.overview(),catalog:connectProviders,googleContentModes:googleContentModes(env)});
  if(request.method==="GET"&&path==="/v1/integrations/connections/history"){
   const filters=Object.fromEntries(new URL(request.url).searchParams);
   if(!/^\d{1,5}$/.test(filters.page??"0")||Number(filters.page)>10000||
@@ -53,7 +53,7 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  const workspace=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/google\/workspace$/.exec(path);
  if(workspace&&request.method==="POST"){
   const input=await readJson(request,24576);
-  if(!input||Object.keys(input).some(k=>!["provider","revision","alias","confirm","cursor"].includes(k)))return json({error:"invalid_selection"},400);
+  if(!input||Object.keys(input).some(k=>!["provider","revision","alias","confirm","cursor","content"].includes(k)))return json({error:"invalid_selection"},400);
   try{return json(await createGoogleConnect({pool,actor,env}).workspace(runtime,workspace[1],input));}
   catch(e){if(e.upstreamStatus)return json({error:"google_unavailable"},e.upstreamStatus===429?429:[400,401,403,404].includes(e.upstreamStatus)?403:503);throw e;}
  }
