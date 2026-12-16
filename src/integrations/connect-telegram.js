@@ -5,6 +5,7 @@ import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
 import {captureTaskReply,replyStorageEnabled} from "./telegram/task-reply-storage.js";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const cardsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_CARDS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
+const externalActionsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
 const digest=s=>createHash("sha256").update(s).digest("hex");
 const isUuid=s=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 export function webhookUrl(base,id){
@@ -57,7 +58,7 @@ export async function activateTelegramWebhook({inspect=false,pool,actor,env,id,r
   await bind(id,revision,botId,hash,"reserve",null);
   try{
    await assertCurrent();
-   if(await call("setWebhook",{url,secret_token:secret,allowed_updates:cardsEnabled(env)?["message","callback_query"]:["message"],drop_pending_updates:false})!==true)throw fail("INVALID_RESPONSE",502);
+   if(await call("setWebhook",{url,secret_token:secret,allowed_updates:(cardsEnabled(env)||externalActionsEnabled(env))?["message","callback_query"]:["message"],drop_pending_updates:false})!==true)throw fail("INVALID_RESPONSE",502);
    await bind(id,revision,botId,hash,"active",null);
    return {ok:true,webhook:"registered",messageAccess:"bot_privacy_checked"};
   }catch(e){
@@ -76,6 +77,22 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  try{
  const update=await readJson(request,262144);
  if(update?.callback_query){
+  const external=update.callback_query;
+  if(typeof external.data==="string"&&external.data.startsWith("d2:")){
+   if(!externalActionsEnabled(env))return json({ok:true});
+   const m=external.message,ref=/^d2:(accept|delay|done):([0-9a-f-]{36}):([0-9]{1,9})$/.exec(external.data);
+   if(!ref||!isUuid(ref[2])||typeof external.id!=="string"||!/^[-_a-zA-Z0-9]{1,128}$/.test(external.id)||
+     !["group","supergroup"].includes(m?.chat?.type)||m?.from?.is_bot!==true||external.from?.is_bot!==false||
+     ![external.from?.id,m.from?.id,m.chat.id,m.message_id,update.update_id].every(Number.isSafeInteger)||
+     m.chat.id>=0||external.from.id<=0||m.message_id<=0||update.update_id<0)return json({ok:true});
+   const nick=typeof external.from.username==="string"?external.from.username.slice(0,32):null;
+   const label=[external.from.first_name,external.from.last_name].filter(x=>typeof x==="string").join(" ").slice(0,200);
+   const args=[id,digest(secret),String(m.chat.id),String(m.message_id),String(m.from.id),String(external.from.id),nick,label,ref[2],Number(ref[3]),ref[1],String(update.update_id)];
+   const result=(await pool.query("SELECT dumich_connect.capture_external_action($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS result",args)).rows[0]?.result;
+   if(!["recorded","duplicate"].includes(result))return json({ok:true});
+   outcome("external_callback_"+result);
+   return json({method:"answerCallbackQuery",callback_query_id:external.id,show_alert:ref[1]==="delay"&&result==="recorded",text:result==="duplicate"?"Ответ уже зафиксирован":ref[1]==="delay"?"Запрос записан. Ответьте на поручение в группе: новый срок и причина. Руководитель согласует перенос.":ref[1]==="done"?"Результат ожидает проверки руководителем.":"Ответ передан руководителю."});
+  }
   if(!cardsEnabled(env))return json({ok:true});
   const q=update.callback_query,m=q.message,ref=typeof q.data==="string"&&/^d1:(start|review):([0-9a-f-]{36}):([0-9]{1,9})$/.exec(q.data);
   if(!ref||!isUuid(ref[2])||typeof q.id!=="string"||!/^[-_a-zA-Z0-9]{1,128}$/.test(q.id)||
