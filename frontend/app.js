@@ -91,19 +91,19 @@ const NAV = [
     "id": "guests",
     "label": "Гости и лояльность",
     "path": "/guests",
-    "icon": "users"
+    "icon": "heart"
   },
   {
     "id": "marketing",
     "label": "Маркетинг и репутация",
     "path": "/marketing",
-    "icon": "chart"
+    "icon": "megaphone"
   },
   {
     "id": "audits",
     "label": "Аудиты и стандарты",
     "path": "/audits",
-    "icon": "clipboard"
+    "icon": "shield"
   },
   {
     "id": "knowledge",
@@ -115,7 +115,7 @@ const NAV = [
     "id": "communications",
     "label": "Рабочие коммуникации",
     "path": "/communications",
-    "icon": "link"
+    "icon": "messages"
   },
   {
     "id": "analytics",
@@ -128,7 +128,7 @@ const NAV = [
     "id": "integrations",
     "label": "Центр интеграций",
     "path": "/integrations",
-    "icon": "link"
+    "icon": "plug"
   },
   {
     "id": "objects",
@@ -447,8 +447,8 @@ async function sendChat(text) {
   }
 }
 
-const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
-const brandMark = () => `<svg viewBox="0 0 34 34" aria-hidden="true" focusable="false"><path d="M4 3H16.5C26 3 32 8.8 32 17S26 31 16.5 31H4V24H16.5C21.7 24 25 21.3 25 17S21.7 10 16.5 10H4V3Z" fill="currentColor"/></svg>`;
+const icon = (name, cls = "") => `<svg class="icon icon--${name} ${cls}" aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`;
+const brandMark = () => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-dumich"></use></svg>`;
 const navItem = (item, compact = false) => `<a class="nav-link ${activePath === item.path ? "is-active" : ""} ${compact ? "nav-link--mobile" : ""}" href="${appUrl(item.path)}" data-route="${item.path}" aria-current="${activePath === item.path ? "page" : "false"}">${icon(item.icon)}<span>${item.label}</span></a>`;
 const statusPill = () => `<span class="system-status" role="status" aria-label="Рабочее пространство"><span>Рабочее пространство</span></span>`;
 const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") => `<div class="page-heading"><div class="eyebrow">${eyebrow}</div><h1>${label}</h1></div>`;
@@ -1578,11 +1578,14 @@ function telegramActivityRows(t){
  if(!t.groupActivity.length)return "<p>Нет активных разрешённых групп.</p>";
  return t.groupActivity.map(g=>`<div class="connection-row"><div><b>${escapeHtml(g.objectName||"Рабочая группа")} · …${escapeHtml(g.chatSuffix||"")}</b>${g.primary?"<small>Основная группа</small>":""}</div><div><small>Последнее входящее · ${connectDate(g.lastIncomingAt)} МСК</small><small>Последняя проблема · ${connectDate(g.lastIssueAt)} МСК</small></div></div>`).join("");
 }
+// Semantic service glyphs: local SVG only.
+const SERVICE_ICONS = Object.freeze({telegram:"send",google_calendar:"calendar",gmail:"mail",google_drive:"folder",iiko:"receipt",remarked:"heart",premium_bonus:"heart",chatgpt:"messages",bitrix24:"clipboard",r_keeper:"receipt",quick_resto:"receipt",poster:"receipt",kaiten:"check",clickup:"check","1c":"wallet",travelline:"building",bnovo:"building",opera:"building"});
+const serviceIcon = provider => icon(Object.hasOwn(SERVICE_ICONS,provider)?SERVICE_ICONS[provider]:"plug","service-icon");
 function connectionSummary(c,d){
  const status=connectionStatus(c),f=c.facts,t=f?.telegram,h=f?.coverage;
  const object=d.objects.find(o=>o.id===c.object_id);
  return `<article class="connection-row" data-connection-row>
- <div><h3>${escapeHtml(hubNames[c.provider]||c.provider)}</h3><span>${escapeHtml(object?.name||"Объект недоступен")}</span>
+ <div><h3 class="service-title">${serviceIcon(c.provider)}<span>${escapeHtml(hubNames[c.provider]||c.provider)}</span></h3><span>${escapeHtml(object?.name||"Объект недоступен")}</span>
  <small>Ключ · ${c.configured===true?"сохранён":c.configured===false?"не сохранён":"нет сведений"}</small></div>
  <div><b class="state-dot ${status.color}">${status.text}</b>${status.hint?`<small>${escapeHtml(status.hint)}</small>`:""}
  ${t?`<small>Последнее входящее · ${connectDate(t.lastIncomingAt)}</small><small>Последняя проблема · ${connectDate(t.lastIssueAt)}</small><small>Поручения · ${connectDate(t.sentAt)}</small>`:`<small>Обмен · ${connectDate(status.last)}</small>`}
@@ -1628,7 +1631,7 @@ function renderConnections(s,d,form,detail){
  return header+picker+`<section class="card memory-card">${!selected?"Выберите ресторан для настройки.":""}${catalog.map(k=>{
   const c=all.find(v=>v.provider===k&&v.object_id===selected),spec=d.catalog[k],requested=hubState.epoch===sessionEpoch&&hubState.providers?.some(p=>p.id===k&&p.requested);
   const supported=spec&&(spec.fields.length||googleProvider(k));
-  return `<div class="connection-row"><b>${escapeHtml(hubNames[k]||k)}</b>${c?`<button data-conn-open="${escapeHtml(c.connection_id)}">Открыть</button>`:supported?`<button data-center-create="${escapeHtml(k)}" ${!selected?"disabled":""}>${requested?"Настроить":"Подключить"}</button>`:k==="premium_bonus"?`<a data-route="/guests" href="${appUrl('/guests')}">Ожидается доступ поставщика · Импорт</a>`:`<span>Недоступно</span><button data-hub-provider="${escapeHtml(k)}" data-hub-enabled="${!requested}">${requested?"Отменить запрос":"Запросить подключение"}</button>`}</div>${!c&&selected&&supported&&s.create===k?form(k):""}`;
+  return `<div class="connection-row"><b class="service-title">${serviceIcon(k)}<span>${escapeHtml(hubNames[k]||k)}</span></b>${c?`<button data-conn-open="${escapeHtml(c.connection_id)}">Открыть</button>`:supported?`<button data-center-create="${escapeHtml(k)}" ${!selected?"disabled":""}>${requested?"Настроить":"Подключить"}</button>`:k==="premium_bonus"?`<a data-route="/guests" href="${appUrl('/guests')}">Ожидается доступ поставщика · Импорт</a>`:`<span>Недоступно</span><button data-hub-provider="${escapeHtml(k)}" data-hub-enabled="${!requested}">${requested?"Отменить запрос":"Запросить подключение"}</button>`}</div>${!c&&selected&&supported&&s.create===k?form(k):""}`;
  }).join("")}</section>`;
 }
 document.addEventListener("change",e=>{
@@ -1903,7 +1906,7 @@ function chatgptAccessPanel(){
  if(LOCAL_FIXTURE)return '<section class="card"><h2>Доступ ChatGPT</h2><p>Учебный режим: изменение разрешений недоступно.</p></section>';
  if(!["owner","admin"].includes(currentRole))return "";
  const disabled=s.busy?"disabled":"";
- return `<section class="card business-workspace"><h2>Доступ ChatGPT</h2><p>Вы сами выбираете, какие сведения предприятия разрешено читать через ChatGPT. Запись задач и импорт календаря включаются отдельными разрешениями и требуют подтверждения операции. Они не разрешают отправку сообщений или изменение Google Календаря.</p><button type="button" class="outline-button" data-chatgpt-access-refresh ${disabled}>Обновить разрешения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${chatgptLinkPanel(s)}${s.data?`<p>${s.data.businessTransportEnabled?"Серверное подключение включено. Доступ зависит от подтверждённой авторизации.":"Подключение к рабочим данным ещё не активировано. Сохранённые разрешения сами по себе не открывают доступ."}</p>${s.data.objects.map(o=>{
+ return `<section class="card business-workspace"><h2 class="service-title">${serviceIcon("chatgpt")}<span>Доступ ChatGPT</span></h2><p>Вы сами выбираете, какие сведения предприятия разрешено читать через ChatGPT. Запись задач и импорт календаря включаются отдельными разрешениями и требуют подтверждения операции. Они не разрешают отправку сообщений или изменение Google Календаря.</p><button type="button" class="outline-button" data-chatgpt-access-refresh ${disabled}>Обновить разрешения</button><p role="status">${escapeHtml(s.error||(s.busy?"Загрузка…":""))}</p>${chatgptLinkPanel(s)}${s.data?`<p>${s.data.businessTransportEnabled?"Серверное подключение включено. Доступ зависит от подтверждённой авторизации.":"Подключение к рабочим данным ещё не активировано. Сохранённые разрешения сами по себе не открывают доступ."}</p>${s.data.objects.map(o=>{
  const g=s.data.grants.find(g=>g.objectId===o.id);
  return `<details data-persist-panel="chatgpt-${escapeHtml(o.id)}"><summary>${escapeHtml(o.name)} · ${g?"Разрешения сохранены":"Доступ закрыт"}</summary>${g?`<p>Действуют до ${escapeHtml(new Date(g.expiresAt).toLocaleString("ru-RU"))}</p>`:""}<form data-chatgpt-access-form="${escapeHtml(o.id)}"><fieldset><legend>Разрешения чтения и записи</legend><button type="button" data-select-sections ${disabled}>Выбрать все разделы для чтения</button>${Object.entries(CHATGPT_ACCESS_LABELS).map(([k,label])=>`<label><input type="checkbox" name="section" value="${k}" ${g?.sections.includes(k)?"checked":""} ${disabled}> ${escapeHtml(label)}</label>`).join("")}</fieldset><label>Срок<select name="days" ${disabled}><option value="1">1 день</option><option value="7" selected>7 дней</option><option value="30">30 дней</option></select></label><button ${disabled}>Сохранить разрешения</button>${g?`<button type="button" class="outline-button" data-chatgpt-access-revoke="${escapeHtml(o.id)}" ${disabled}>Отозвать весь доступ к объекту</button>`:""}</form></details>`;
  }).join("")||"<p>Нет активных предприятий.</p>"}`:""}</section>`;

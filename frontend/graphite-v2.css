@@ -205,3 +205,24 @@ body{font-family:Manrope,Inter,system-ui,sans-serif}
 .mobile-brand .brand-copy small,.sidebar .brand-copy small {font-size:10px;letter-spacing:.04em;color:#93cfc7}
 .release-notice:not([hidden]) {position:fixed;z-index:10000;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;background:#14252a;color:#fff;border:1px solid #41ccb8;border-radius:14px;box-shadow:0 6px 26px #0007;font-size:14px}
 .release-notice button {padding:9px 12px;color:#90f4df;border:1px solid #49756e;border-radius:9px;background:#122024;cursor:pointer}
+
+/* Dumich COO Icon System 2.0 — semantic outline glyphs, local SVG. */
+.icon{stroke-width:1.85}
+.icon--home,.icon--settings,.icon--menu{--icon-accent:#A1A1AA}
+.icon--wallet,.icon--dumich{--icon-accent:#67D9A8}
+.icon--check,.icon--calendar{--icon-accent:#78A9FF}
+.icon--users,.icon--spark{--icon-accent:#B8A1FA}
+.icon--building,.icon--receipt{--icon-accent:#FBB879}
+.icon--heart,.icon--megaphone{--icon-accent:#F59AC4}
+.icon--chart,.icon--plug,.icon--link,.icon--messages,.icon--send{--icon-accent:#56C5EC}
+.icon--clipboard,.icon--shield{--icon-accent:#5EEAD4}
+.icon--book,.icon--folder{--icon-accent:#EAC66B}
+.icon--mail{--icon-accent:#F49A91}
+.nav-link:not(.is-active) .icon:not(.icon--chevron),.mobile-nav-item:not(.is-active) .icon,.quick-action .icon,.service-icon{color:var(--icon-accent,var(--dg-text-secondary))}
+.nav-link .icon{width:20px;height:20px}
+.nav-link.is-active .icon,.mobile-nav-item.is-active .icon{color:var(--dg-green)}
+.quick-action .icon{width:24px;height:24px}
+.service-title{display:flex;align-items:center;gap:9px;min-width:0}
+.service-title>span{min-width:0;overflow-wrap:anywhere}
+.service-title .service-icon{width:25px;height:25px;flex:none}
+@media(max-width:767px){.mobile-nav-item .icon{width:22px;height:22px}.quick-action .icon{width:24px;height:24px}.service-title .service-icon{width:23px;height:23px}}
