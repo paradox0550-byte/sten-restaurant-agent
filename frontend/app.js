@@ -1371,7 +1371,81 @@ document.addEventListener("submit",e=>{
  if(!connectionId||!chatId)return;
  void externalContactAction({op:"save",connectionId,chatId,username:d.get("username"),name:d.get("name"),department:d.get("department")});
 });
-function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`${externalContactsPanel(s.data)}<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route">${telegramRouteFields(s.data)}<select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
+
+let externalControlState={epoch:-1,actions:null,boardId:"",tasks:[],busy:false,error:"",notice:""};
+function externalControlSession(){
+ if(externalControlState.epoch!==sessionEpoch)externalControlState={epoch:sessionEpoch,actions:null,boardId:"",tasks:[],busy:false,error:"",notice:""};
+ return externalControlState;
+}
+const externalActionLabels={accept:"Принял",delay:"Перенос срока",done:"Готово"};
+async function externalControlAction(op="list",body=null){
+ if(LOCAL_FIXTURE||currentRole!=="owner")return;
+ const s=externalControlSession(),epoch=sessionEpoch;
+ if(s.busy)return;s.busy=true;s.error="";s.notice="";
+ try{
+  if(op==="board"){
+   s.boardId=body.boardId;s.tasks=[];
+   if(s.boardId){
+    const data=await apiRequest("/v1/task-boards/"+encodeURIComponent(s.boardId));
+    if(epoch===sessionEpoch)s.tasks=data.board?.tasks||[];
+   }
+  }else{
+   if(op==="review"){
+    await apiRequest("/v1/telegram/external-actions",{method:"POST",body:JSON.stringify(body)});
+    s.notice="Решение сохранено.";
+   }
+   if(op==="send"){
+    const d=await apiRequest("/v1/telegram/external-delivery",{method:"POST",body:JSON.stringify(body)});
+    s.notice="Доставка: "+(deliveryLabels[d.state]||d.state||"Проверьте очередь");
+   }
+   if(epoch!==sessionEpoch)return;
+   const d=await apiRequest("/v1/telegram/external-actions");if(epoch===sessionEpoch)s.actions=Array.isArray(d.actions)?d.actions:[];
+  }
+ }catch{if(epoch===sessionEpoch)s.error="Операция не подтверждена. Проверьте актуальность задачи, маршрут и права.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/integrations")render();}}
+}
+function externalControlPanel(data){
+ if(currentRole!=="owner")return "";
+ const s=externalControlSession(),disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ const b=(data.boards||[]).find(x=>x.board_id===s.boardId);
+ const contacts=externalContactState.epoch===sessionEpoch?(externalContactState.contacts||[]):[];
+ const targets=(b?.destinations||[]).flatMap(d=>contacts.filter(c=>c.enabled&&c.connection_id===d.connectionId&&c.chat_id===d.chatId).map(c=>({d,c})));
+ const ownerId=b?.recipients?.length===1?b.recipients[0]:currentUser?.id;
+ const tasks=s.tasks.filter(t=>t.status==="new"&&t.dueAt&&t.assigneeId===ownerId);
+ return `<section class="card"><h3>Поручения сотрудникам через Telegram</h3><p>Доски остаются закрытыми. Сотрудник получает три кнопки в рабочей группе; ответы подтверждает руководитель.</p>
+ <p role="status">${escapeHtml(s.error||s.notice)}</p>
+ ${data.externalTasks? `<label>Доска ресторана<select data-external-control-board ${disabled}><option value="">Выберите доску</option>${(data.boards||[]).filter(b=>b.destinations?.length).map(b=>`<option value="${escapeHtml(b.board_id)}" ${b.board_id===s.boardId?"selected":""}>${escapeHtml(b.title)}</option>`).join("")}</select></label>
+ ${b?`<form class="memory-form" data-external-delivery><input type="hidden" name="boardId" value="${escapeHtml(b.board_id)}">
+ <label>Новое поручение (назначено владельцу)<select name="taskId" required><option value="">Выберите поручение</option>${tasks.map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.title+" · "+String(t.dueAt).slice(0,10))}</option>`).join("")}</select></label>
+ <label>Исполнитель и группа<select name="target" required><option value="">Выберите сотрудника</option>${targets.map(({d,c})=>`<option value="${escapeHtml([d.connectionId,d.chatId,d.revision,c.username].join("|"))}">${escapeHtml(c.display_name+" · @"+c.username+" · "+d.label)}</option>`).join("")}</select></label>
+ <label><input type="checkbox" name="confirm" required> Подтверждаю отправку в рабочую группу</label><button ${disabled||!tasks.length||!targets.length?"disabled":""}>Поставить в очередь Telegram</button></form>
+ ${!tasks.length?"<p>Создайте новую задачу со сроком, назначив себя владельцем исполнения.</p>":""}${!targets.length?"<p>Загрузите активных сотрудников для группы.</p>":""}`:""}`:"<p>Отправка внешним исполнителям ещё не активирована на сервере.</p>"}
+ <h4>Ответы сотрудников</h4><button type="button" data-external-actions-load ${disabled}>Обновить ответы</button>
+ ${s.actions===null?"<p>Загрузите журнал ответов.</p>":s.actions.map(a=>`<section class="card"><strong>${escapeHtml(externalActionLabels[a.action]||a.action)} · ${escapeHtml(a.title)}</strong>
+ <p>Назначен: @${escapeHtml(a.expected_username)}<br>Ответил: ${escapeHtml(a.sender_name||"Участник")}${a.sender_username?" · @"+escapeHtml(a.sender_username):" · без username"}<br>${escapeHtml(new Date(a.received_at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"}))} МСК</p>
+ <p>${a.username_matches?"Ник совпадает с назначенным":"Внимание: ник не совпадает с назначенным"} · ${escapeHtml(({pending:"Ожидает решения",accept:"Согласовано",reject:"Отклонено"})[a.decision]||a.decision)}</p>
+ ${a.decision==="pending"?`<form class="memory-form" data-external-review data-action="${escapeHtml(a.action)}"><input type="hidden" name="connectionId" value="${escapeHtml(a.connection_id)}"><input type="hidden" name="updateId" value="${escapeHtml(a.update_id)}">
+ ${a.action==="delay"?'<label>Новый срок (МСК)<input type="date" name="day"></label><label>Причина переноса из ответа сотрудника<textarea name="note" maxlength="500"></textarea></label>':""}
+ <button name="choice" value="accept" ${disabled}>${a.action==="done"?"Передать на проверку":a.action==="delay"?"Согласовать перенос":"Подтвердить принятие"}</button><button name="choice" value="reject" ${disabled}>Отклонить</button></form>`:""}</section>`).join("")||"<p>Ответов пока нет.</p>"}
+ </section>`;
+}
+document.addEventListener("change",e=>{if(e.target.matches("[data-external-control-board]"))void externalControlAction("board",{boardId:e.target.value});});
+document.addEventListener("click",e=>{if(e.target.closest("[data-external-actions-load]"))void externalControlAction();});
+document.addEventListener("submit",e=>{
+ const f=e.target;if(f.matches("[data-external-delivery]")){
+  e.preventDefault();const d=new FormData(f),[connectionId,chatId,revision,username]=String(d.get("target")).split("|");
+  if(!d.has("confirm")||!d.get("taskId")||!username||!confirm("Поставить поручение для @"+username+" в очередь рабочей группы?"))return;
+  void externalControlAction("send",{boardId:d.get("boardId"),taskId:d.get("taskId"),connectionId,chatId,revision:Number(revision),username,confirm:true});
+ }else if(f.matches("[data-external-review]")){
+  e.preventDefault();const d=new FormData(f),choice=e.submitter?.value;
+  if(!["accept","reject"].includes(choice))return;
+  const day=d.get("day")||null,note=d.get("note")||null;
+  if(choice==="accept"&&f.dataset.action==="delay"&&(!day||!note?.trim())){alert("Укажите новый срок и причину переноса.");return;}
+  if(!confirm("Подтвердить решение по ответу сотрудника?"))return;
+  void externalControlAction("review",{connectionId:d.get("connectionId"),updateId:d.get("updateId"),choice,day,note,confirm:true});
+ }
+});
+function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`${externalContactsPanel(s.data)}${externalControlPanel(s.data)}<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route">${telegramRouteFields(s.data)}<select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
 document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]")){void loadStaff();void telegramAction();if(currentRole==="owner")void externalContactAction();}});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="route"){
  if(!b.destination||!b.managerId)return;
