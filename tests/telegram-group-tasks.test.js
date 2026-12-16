@@ -111,3 +111,11 @@ test("verified contact without username is selected by name",()=>{
  const r=resolvePrivateTask("#Азия Аро завтра до 12:00 подготовить кухню",[{chat:"-456",nick:"id_56789",name:"Аро",objectName:"Гранд Фуд",bot:"999"}],now);
  assert.equal(r.f.nick,"id_56789");assert.equal(r.f.recipientLabel,"Аро");
 });
+
+test("two namesakes require the full registered display name",()=>{
+ const staff=[{chat:"-456",nick:"potomuchtova",name:"Анастасия — менеджер",objectName:"Гранд Фуд",bot:"999"},{chat:"-456",nick:"id_56789",name:"Анастасия — су-шеф ФАРШ",objectName:"Гранд Фуд",bot:"999"}];
+ const ambiguous=resolvePrivateTask("#Фарш Анастасия завтра до 12:00 инвентаризация",staff,now);
+ assert.ok(ambiguous.restart);assert.ok(ambiguous.question.includes("несколько исполнителей"));
+ const r=resolvePrivateTask("#Фарш Анастасия су-шеф ФАРШ, завтра до 12:00 инвентаризация",staff,now);
+ assert.equal(r.f.nick,"id_56789");assert.equal(r.f.recipientLabel,"Анастасия — су-шеф ФАРШ");
+});

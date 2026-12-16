@@ -75,7 +75,7 @@ function parsePreview(text,now){
 // Aliases are routing shortcuts, not permissions. Existing board remains canonical.
 const privateAliases={"тед":["Ресторан Тед","ТЕД"],"дельта":["Ресторан Тед","Дельта"],"бистро":["Ресторан Тед","Бистро"],"грандфуд":["Гранд Фуд","ГрандФуд"],"фарш":["Гранд Фуд","ФАРШ"],"азия":["Гранд Фуд","Азия"],"азиатскийквартал":["Гранд Фуд","Азия"]};
 const privatePrefix="Dumich COO · Уточнение поручения";
-const normalizeName=s=>s.toLowerCase().replace(/ё/g,"е").replace(/^давит$/,"давид");
+const normalizeName=s=>s.toLowerCase().replace(/ё/g,"е").replace(/[—–]/g," ").replace(/\s+/g," ").trim().replace(/^давит$/,"давид");
 const tagPrompt="Куда отправить? #ТЕД, #Дельта, #Бистро, #ГрандФуд, #Фарш или #Азия.";
 export function resolvePrivateTask(body,routes,now=Date.now()){
  if(typeof body!=="string"||body.length>1000)return {question:"Сократите текст поручения до 1000 символов.",restart:true};
@@ -97,9 +97,13 @@ export function resolvePrivateTask(body,routes,now=Date.now()){
   if(next&&next[1].toLowerCase()!==first[1].toLowerCase())return {question:"Указаны разные исполнители. Отправьте отдельное поручение для каждого.",restart:true};
   rest=first[1]+" "+tail;
  }
- const lead=/^(@[A-Za-z0-9_]{5,32}|[\p{L}][\p{L}-]*)(?:\s*[,:\-–—]\s*|\s+)([\s\S]+)$/u.exec(rest);
- const candidates=lead?scoped.filter(r=>lead[1][0]==="@"?r.nick===lead[1].slice(1).toLowerCase():normalizeName(r.name.split(/\s+/)[0])===normalizeName(lead[1])):[];
- if(candidates.length!==1)return {question:"Кто исполнитель? Ответьте его @username из выбранной группы.",prepend:true};
+ // Exact registered display name before a comma/colon wins over the first-name shortcut.
+ const nameAndTask=/^([^@,:\r\n]{1,120})[,:]\s*([\s\S]+)$/u.exec(rest);
+ const exact=nameAndTask?scoped.filter(r=>normalizeName(r.name)===normalizeName(nameAndTask[1])):[];
+ const lead=exact.length?nameAndTask:/^(@[A-Za-z0-9_]{5,32}|[\p{L}][\p{L}-]*)(?:\s*[,:\-–—]\s*|\s+)([\s\S]+)$/u.exec(rest);
+ const candidates=exact.length?exact:lead?scoped.filter(r=>lead[1][0]==="@"?r.nick===lead[1].slice(1).toLowerCase():normalizeName(r.name.split(/\s+/)[0])===normalizeName(lead[1])):[];
+ if(candidates.length>1)return {question:"Найдено несколько исполнителей с этим именем: "+candidates.map(r=>r.name).join("; ")+". Отправьте поручение заново с полным именем и запятой либо @username.",restart:true};
+ if(candidates.length!==1)return {question:"Кто исполнитель? Ответьте его @username или точным зарегистрированным именем.",prepend:true};
  const r=candidates[0],f=parseGroupTask("/task @"+r.nick+" "+lead[2],now);
  if(!f)return {question:"Уточните срок (например, завтра до 13:00). Если срок уже указан, отправьте новое поручение с одной однозначной датой.",restart:/(?:сегодня|завтра|послезавтра|20\d{2}-\d{2}-\d{2}|(?:до|к|в|на)\s+(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскресень))/i.test(lead[2])};
  const complete={...f,...(idNick(r.nick)?{recipientLabel:r.name}:{}),title:"#"+tag[1]+" "+f.title};
@@ -220,6 +224,7 @@ export async function handleRegistration({pool,id,secret,update,json,now=Date.no
   if(q)return answer("Вы уже подключены как руководитель.");
   return json({method:"sendMessage",chat_id:ch,text:"Сотрудники без @username: нажмите «Зарегистрироваться». Руководитель подтвердит ваше имя и подразделение. Доступ к доскам не предоставляется.",reply_markup:{inline_keyboard:[[{text:"Зарегистрироваться",callback_data:"d5:join"}]]}});
  }
+ if(typeof actor.username==="string"&&actor.username.trim())return q?answer("У вас есть @username. Попросите руководителя внести его в справочник."):json({method:"sendMessage",chat_id:ch,text:"Сотрудникам с @username достаточно сообщить его руководителю."});
  const name=(cmd?.[1]||[actor.first_name,actor.last_name].filter(v=>typeof v==="string").join(" ")).replace(/[\r\n\x00-\x1f|]+/g," ").replace(/\s+/g," ").trim().slice(0,120);
  if(!name)return json({ok:true});
  const expiry=Math.floor(now/1000)+600,button=(text,op)=>({text,callback_data:regToken(secret,id,ch,ctx,sender,name,expiry,op)});
