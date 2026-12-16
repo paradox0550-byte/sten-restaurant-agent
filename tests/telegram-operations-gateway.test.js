@@ -97,3 +97,33 @@ test("text fallback only after definitive photo rejection, never after timeout o
   else{await assert.rejects(g.publishApprovedTask(cardTask));assert.equal(calls.length,1);}
  }
 });
+
+
+import {connectedTelegramWebhook} from "../src/integrations/connect-telegram.js";
+test("external task contains exactly three buttons, no board access and no numeric employee ID",async()=>{
+ let body;
+ const g=cardGateway(async(url,options)=>{assert.ok(url.endsWith("/sendMessage"));body=JSON.parse(options.body);return msg();});
+ const task={state:"approved",approvedBy:"operator",chatId:"-100123",id:cardTask.id,username:"external_staff",title:"<Check>",objectName:"Fixture",deadline:"2030-01-01",criteria:"Report",revision:0};
+ assert.equal((await g.publishExternalTask(task)).messageId,7);
+ assert.deepEqual(body.reply_markup.inline_keyboard.flat().map(b=>b.text),["Принял","Перенос срока","Готово"]);
+ assert.deepEqual(body.reply_markup.inline_keyboard.flat().map(b=>b.callback_data),["accept","delay","done"].map(a=>"d2:"+a+":"+task.id+":0"));
+ assert.ok(body.reply_markup.inline_keyboard.flat().every(b=>!b.url&&Buffer.byteLength(b.callback_data)<=64));
+ assert.ok(body.text.includes("@external_staff"));assert.ok(body.text.includes("&lt;Check&gt;"));
+ await assert.rejects(g.publishExternalTask({...task,state:"draft"}),/task_not_authorized/);
+});
+test("external callbacks record actual sender for review, never impersonate a board actor",async()=>{
+ const flags={...dispatchEnv,DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED:"true"};
+ const id="10000000-0000-4000-8000-000000000003";
+ const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
+ const calls=[];
+ const run=async(op,env=flags,result="recorded")=>{
+  const update={update_id:9,callback_query:{id:"test_callback",data:"d2:"+op+":"+cardTask.id+":0",from:{id:123,is_bot:false,username:"another_user",first_name:"Other"},message:{message_id:7,chat:{id:-100123,type:"supergroup"},from:{id:12345,is_bot:true}}}};
+  return connectedTelegramWebhook({id,env,json,readJson:r=>r.json(),log:()=>{},request:new Request("https://example.test",{method:"POST",headers:{"x-telegram-bot-api-secret-token":"x".repeat(43)},body:JSON.stringify(update)}),pool:{query:async(sql,args)=>{calls.push({sql,args});return {rows:[{result}]};}}});
+ };
+ for(const op of ["accept","delay","done"]){const response=await run(op);assert.equal((await response.json()).method,"answerCallbackQuery");assert.equal(calls.at(-1).args[10],op);assert.equal(calls.at(-1).args[6],"another_user");}
+ assert.ok(calls.every(c=>c.sql.includes("capture_external_action")&&!c.sql.includes("move_task")));
+ const before=calls.length;
+ await run("done",{...flags,DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED:"false"});await run("done",{...flags,DUMICH_DEPLOYMENT_ENV:"production"});await run("invalid");
+ assert.equal(calls.length,before);
+ assert.match((await (await run("done",flags,"duplicate")).json()).text,/зафиксирован/);
+});
