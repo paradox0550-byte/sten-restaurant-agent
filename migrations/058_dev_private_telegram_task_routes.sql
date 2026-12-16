@@ -3,6 +3,7 @@ BEGIN;
 SET LOCAL lock_timeout='3s';
 GRANT dumich_card_acl TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
 GRANT CREATE ON SCHEMA dumich_connect TO dumich_card_acl;
+GRANT SELECT(display_name) ON dumich_connect.telegram_external_contacts TO dumich_card_acl;
 CREATE FUNCTION dumich_connect.private_task_routes(c uuid,secret text,sender text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 DECLARE result jsonb;
