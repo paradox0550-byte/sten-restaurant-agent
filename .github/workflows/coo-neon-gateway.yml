@@ -50,7 +50,17 @@ jobs:
             const profile=await probeNeonRoot(token);
             let accepted=false;
             if(profile)try{await verifyNeonRoot(token,neonRoot);accepted=true;}catch{}
-            return result(id,textResult({protocolVersion:VERSION,serverVersion:"1.0.0",profile,accepted}));
+            let compatibility={service:actorId==="api-token"};
+            if(!compatibility.service && token){
+              const [h,c]=token.split(".").slice(0,2).map(p=>JSON.parse(Buffer.from(p,"base64url").toString("utf8")));
+              const scopes=typeof c.scope==="string"?c.scope.split(" "):[];
+              compatibility={type:["at+jwt","JWT"].includes(h.typ)?h.typ:"other",issuer:c.iss===neonRoot.issuer,
+                audience:[c.aud].flat().includes(neonRoot.resource),audienceCount:[c.aud].flat().length,
+                client:c.client_id===neonRoot.client,azp:c.azp===neonRoot.client,issued:Number.isSafeInteger(c.iat),
+                short:Number.isSafeInteger(c.iat)&&c.exp-c.iat<=3600,openid:scopes.includes("openid"),
+                nonce:c.nonce!==undefined,scopeCount:scopes.length};
+            }
+            return result(id,textResult({protocolVersion:VERSION,serverVersion:"1.0.0",profile,accepted,compatibility}));
           }`);
           fs.writeFileSync(file,source);
           JS
