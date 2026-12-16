@@ -7,7 +7,7 @@ const text="/task @cook123 | 2026-12-17 | Подготовить меню | Ме
 const json=body=>body;
 test("strict task parser rejects ambiguous and expired commands",()=>{
  assert.deepEqual(parseGroupTask(text,now),{nick:"cook123",due:"2026-12-17",title:"Подготовить меню",criterion:"Меню согласовано"});
- for(const bad of [text.replace("2026-12-17","2026-02-31"),text.replace("2026-12-17","2026-12-15"),text+" | extra",text.replace("Подготовить меню","Подготовить\nменю"),"Привет"])assert.equal(parseGroupTask(bad,now),null);
+ for(const bad of [text.replace("2026-12-17","2026-02-31"),text.replace("2026-12-17","2026-12-15"),text+" | extra",text.replace("/task ","/task@OtherBot "),text.replace("Подготовить меню","Подготовить\nменю"),"Привет"])assert.equal(parseGroupTask(bad,now),null);
 });
 test("linked owner preview and signed same-sender confirmation create one task with existing outbox",async()=>{
  let previous=null,creates=0,queues=0;const calls=[];
@@ -22,6 +22,8 @@ test("linked owner preview and signed same-sender confirmation create one task w
  await confirm(from,{...card,text:card.text.replace("Подготовить меню","Другая задача")});assert.equal(creates,0);
  assert.equal((await confirm()).method,"sendMessage");assert.equal(creates,1);assert.equal(queues,1);
  await confirm();assert.equal(creates,1);assert.equal(queues,1);
+ assert.equal((await run({update_id:3,callback_query:{id:"callback123",data:"d3:confirm",from,message:card}})).method,"answerCallbackQuery");assert.equal(creates,1);
+ const expired=await handleGroupTask({pool,id,secret,update:{update_id:2,message:{chat,from,message_id:9,text:"/task_confirm",reply_to_message:card}},json,now:now+600001});assert.deepEqual(expired,{ok:true});
 });
 test("unknown sender receives no preview; no personal message saved",async()=>{
  const r=await handleGroupTask({pool:{query:async()=>({rows:[{result:null}]})},id,secret,update:{update_id:1,message:{chat,from,message_id:7,text}},json,now});

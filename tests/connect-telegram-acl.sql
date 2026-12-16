@@ -56,6 +56,7 @@ DO $group_test$ DECLARE ctx jsonb; k uuid:='90000000-0000-4000-8000-000000000111
  IF dumich_connect.enqueue_external_delivery(b,k,c,'-123',3,'cook123')<>'pending' THEN RAISE EXCEPTION 'external outbox not queued'; END IF;
  PERFORM dumich_connect.manage_external_contacts('disable',c,'-123','cook123');
  IF dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','cook123') IS NOT NULL THEN RAISE EXCEPTION 'disabled contact allowed'; END IF;
+ PERFORM dumich_connect.manage_external_contacts('save',c,'-123','cook123','Fixture cook','kitchen');
 END $group_test$;
 RESET ROLE;
 UPDATE dumich_connect.notify_recipients SET opted_in=false WHERE tenant_id='tenant-a' AND actor_id='alice';

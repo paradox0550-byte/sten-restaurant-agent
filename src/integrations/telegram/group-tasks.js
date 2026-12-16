@@ -12,7 +12,7 @@ export const groupTaskCallback=q=>q?.data==="d3:confirm";
 function fields(nick,due,title,criterion,now){nick=nick.toLowerCase();return nickOk(nick)&&dateOk(due,now)&&clean(title)&&clean(criterion)?{nick,due,title,criterion}:null;}
 export function parseGroupTask(text,now=Date.now()){
  const m=/^\/task(?:@([A-Za-z0-9_]{5,32}))?\s+@([A-Za-z0-9_]{5,32})\s*\|\s*(20\d{2}-\d{2}-\d{2})\s*\|\s*([^|\r\n]+)\s*\|\s*([^|\r\n]+)$/.exec(text);
- if(!m)return null;
+ if(!m||(m[1]&&m[1].toLowerCase()!=="dumichbot"))return null;
  return fields(m[2],m[3],m[4].trim(),m[5].trim(),now);
 }
 const signed=(secret,id,chat,sender,ctx,f,expiry,origin)=>createHmac("sha256",secret).update(JSON.stringify([id,chat,sender,ctx.tenant,ctx.actor,ctx.board,ctx.object,ctx.bot,ctx.revision,f.nick,f.due,f.title,f.criterion,expiry,origin])).digest("base64url");
@@ -26,7 +26,7 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
  const q=groupTaskCallback(update?.callback_query)?update.callback_query:null,m=q?q.message:update?.message;
  if(!isGroup(m)||!human(q?q.from:m.from)||!validId(m.message_id)||!Number.isSafeInteger(update.update_id)||update.update_id<0||m.sender_chat)return json({ok:true});
  const sender=String((q?q.from:m.from).id),chat=String(m.chat.id);
- const confirming=!!q||/^\/task_confirm(?:@[A-Za-z0-9_]{5,32})?$/.test(m.text||"");
+ const confirming=!!q||/^\/task_confirm(?:@DumichBot)?$/i.test(m.text||"");
  if(!confirming){
   const f=parseGroupTask(m.text,now);if(!f)return json({ok:true});
   const ctx=await auth(pool,id,secret,chat,sender,f.nick);if(!ctx)return json({ok:true});
