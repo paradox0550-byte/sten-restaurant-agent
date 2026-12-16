@@ -134,7 +134,13 @@ jobs:
           expected_knowledge="$(jq -er .revision dist/knowledge-core-manifest.json)"
           jq -e --arg revision "$expected_knowledge" '.knowledgeCore.revision==$revision and .status=="ok" and .database=="neondb" and .secureRuntime.ready==true and .secureRuntime.features.organization==true and .secureRuntime.features.connect==true and .knowledgeCore.status=="loaded" and .knowledgeCore.counts.process==77 and .knowledgeCore.counts.skill==28 and .knowledgeCore.counts.project==11 and .knowledgeCore.counts.knowledge==9 and .knowledgeCore.counts.domain==36' /tmp/health.json
           test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$url/v1/organization")" = 401
-          curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -H "Content-Type: application/json" --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$url/mcp" | jq -e '[.result.tools[].name] | index("dumich_prepare_telegram_task")==null' >/dev/null
+          # Delegated MCP rejects service credentials before tool discovery.
+          status=$(curl -o /tmp/mcp-service.json -w "%{http_code}" --silent --show-error --max-time 30 -H "Authorization: Bearer $DUMRAUF_API_TOKEN" -H "Content-Type: application/json" --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$url/mcp")
+          case "$status" in
+            401) jq -e '(.error=="invalid_token" or .error=="invalid_resource") and (has("result")|not)' /tmp/mcp-service.json >/dev/null ;;
+            200) jq -e '(.result.tools|type=="array") and ([.result.tools[].name] | index("dumich_prepare_telegram_task")==null)' /tmp/mcp-service.json >/dev/null ;;
+            *) echo "Unexpected MCP status $status"; exit 1 ;;
+          esac
   publish:
     needs: [build,api]
     runs-on: ubuntu-latest
