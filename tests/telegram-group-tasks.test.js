@@ -76,3 +76,9 @@ test("private draft uses authorized routes and separate origin; clarification on
  const prompt=await run({...m,text:"Давит, переделать меню завтра до 13:00"});assert.equal(prompt.reply_markup.force_reply,true);
  const filled=await run({...m,message_id:8,text:"#Дельта",reply_to_message:{text:prompt.text,date:Math.floor(now/1000),from:{id:999,is_bot:true}}});assert.ok(filled.reply_markup.inline_keyboard);assert.equal(writes,0);
 });
+
+test("date clarification retains previously stated exact time",()=>{
+ const p=resolvePrivateTask("#Дельта Давит, переделать меню до 13:00 завтра",routes,now);
+ assert.equal(p.f.time,"13:00");assert.equal(p.f.title,"#Дельта переделать меню");
+ assert.ok(!resolvePrivateTask("#Дельта Давит, переделать меню завтра до 13:00 к 14:00",routes,now).f);
+});

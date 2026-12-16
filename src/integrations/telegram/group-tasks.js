@@ -40,9 +40,16 @@ export function parseGroupTask(text,now=Date.now()){
  if(matches.length!==1)return null;
  const match=matches[0],word=(match[1]||match[2]).toLowerCase(),base=today(now);
  const due=word==="сегодня"?base:word==="завтра"?addDays(base,1):word==="послезавтра"?addDays(base,2):match[2]?addDays(base,(weekdays[word]-new Date(base).getUTCDay()+7)%7):word;
- const title=(body.slice(0,match.index)+" "+body.slice(match.index+match[0].length)).replace(/\s+/g," ").replace(/^[,.;\s]+|[,.;\s]+$/g,"").trim();
+ let rest=body.slice(0,match.index)+" "+body.slice(match.index+match[0].length);
+ const times=[...rest.matchAll(/(?:^|[\s;,])(?:к|до|в)\s+(\d{1,2}:\d{2})(?=\s|$|[.,;])/gi)];
+ if(times.length+(match[3]?1:0)>1)return null;
+ let time=normalizeTime(match[3]);
+ if(times.length===1){
+  time=normalizeTime(times[0][1]);rest=rest.slice(0,times[0].index)+" "+rest.slice(times[0].index+times[0][0].length);
+ }
+ const title=rest.replace(/\s+/g," ").replace(/^[,.;\s]+|[,.;\s]+$/g,"").trim();
  if(!title)return null;
- return fields(m[1],due,normalizeTime(match[3]),title,"Предоставить результат руководителю",now);
+ return fields(m[1],due,time,title,"Предоставить результат руководителю",now);
 }
 const auth=(db,id,secret,chat,sender,nick)=>db.query("SELECT dumich_connect.group_task_context($1::uuid,$2,$3,$4,$5) AS result",[id,sha(secret),chat,sender,nick]).then(r=>r.rows[0]?.result);
 const sign=(secret,id,chat,sender,ctx,f,expiry,origin,op)=>createHmac("sha256",secret).update(JSON.stringify([id,chat,sender,ctx.tenant,ctx.actor,ctx.board,ctx.object,ctx.objectName,ctx.bot,ctx.revision,f.nick,f.due,f.time,f.title,f.criterion,expiry,origin,op])).digest().subarray(0,16);
