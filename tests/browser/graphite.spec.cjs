@@ -30,7 +30,10 @@ test("Graphite 2.0 mobile shell, honest report empty state and navigation",async
  await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  await page.goto("http://127.0.0.1:4173/home?fixture=1");
- await expect(page.locator(".graphite-dashboard .kpi-card")).toHaveCount(4);
+ await expect(page.locator(".graphite-dashboard .kpi-card")).toHaveCount(7);
+ await expect(page.getByLabel("Вид финансового учёта")).toBeDisabled();
+ await expect(page.getByLabel("Вид финансового учёта").locator("option")).toHaveText(["Оперативные","Бухгалтерские"]);
+ await expect(page.getByLabel("Объект дашборда")).toBeDisabled();
  await expect(page.locator(".graphite-dashboard .kpi-empty").first()).toHaveText("—");
  await expect(page.locator(".mobile-nav-item")).toHaveCount(5);
  expect(await page.locator(".card").first().evaluate(e=>getComputedStyle(e).backgroundColor)).toBe("rgb(17, 27, 34)");
@@ -51,7 +54,8 @@ test("Every business route has a working workspace shell, no fake records or ext
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  for(const m of ["operations","people","marketing","audits","communications","finance","guests"]){
   await page.goto("http://127.0.0.1:4173/"+m+"?fixture=1");
-  await expect(page.locator(".business-workspace")).toBeVisible();
+  await expect(page.locator(".business-workspace:not(.finance-periods)")).toBeVisible();
+  if(m==="finance"){await expect(page.locator(".finance-periods")).toBeVisible();await expect(page.getByRole("heading",{name:"Бухгалтерский отчёт и закрытие месяца"})).toBeVisible();await expect(page.locator("[data-finance-period-action]")).toHaveCount(0);}
   await expect(page.locator('[data-business-filter="'+m+'"]')).toBeVisible();
   await expect(page.locator('[data-business-filter="'+m+'"] button')).toBeDisabled();
   await expect(page.locator(".business-record")).toHaveCount(0);
