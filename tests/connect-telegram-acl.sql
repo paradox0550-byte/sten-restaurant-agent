@@ -38,6 +38,33 @@ DO $$ DECLARE f jsonb; old_at text; BEGIN
  IF (dumich_connect.connection_facts()->'70000000-0000-4000-8000-000000000001'->'telegram'->>'lastIncomingAt') IS DISTINCT FROM old_at THEN RAISE EXCEPTION 'duplicate changed activity'; END IF;
  IF has_table_privilege(current_user,'dumich_connect.telegram_group_activity','SELECT') THEN RAISE EXCEPTION 'activity table exposed'; END IF;
 END $$;
+-- Group command authorization: real owner, explicit binding and registered contact.
+BEGIN;
+RESET ROLE;
+INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) VALUES('tenant-a','60000000-0000-4000-8000-000000000001','alice',1,'owner') ON CONFLICT DO NOTHING;
+INSERT INTO dumich_connect.notify_recipients(tenant_id,connection_id,actor_id,chat_id,bot_id,opted_in) VALUES('tenant-a','70000000-0000-4000-8000-000000000001','alice','12345','12345',true);
+SET ROLE dumich_app_dev;
+SELECT set_config('app.tenant_id','tenant-a',true),set_config('app.actor_id','alice',true);
+SELECT dumich_connect.set_telegram_chat('70000000-0000-4000-8000-000000000001',3,'-123',true,'10000000-0000-4000-8000-000000000001');
+SELECT dumich_connect.manage_external_contacts('save','70000000-0000-4000-8000-000000000001','-123','cook123','Fixture cook','kitchen');
+DO $group_test$ DECLARE ctx jsonb; k uuid:='90000000-0000-4000-8000-000000000111'; b uuid:='60000000-0000-4000-8000-000000000001'; c uuid:='70000000-0000-4000-8000-000000000001'; BEGIN
+ ctx:=dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','cook123');
+ IF ctx IS NULL OR ctx->>'actor'<>'alice' OR ctx->>'board'<>b::text OR ctx->>'revision'<>'3' THEN RAISE EXCEPTION 'valid owner group context missing'; END IF;
+ IF dumich_connect.group_task_context(c,repeat('b',64),'-123','12345','cook123') IS NOT NULL OR dumich_connect.group_task_context(c,repeat('a',64),'-999','12345','cook123') IS NOT NULL OR dumich_connect.group_task_context(c,repeat('a',64),'-123','99999','cook123') IS NOT NULL OR dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','unknown') IS NOT NULL THEN RAISE EXCEPTION 'group command authorization bypass'; END IF;
+ PERFORM set_config('app.task_plan',jsonb_build_object('task',k,'board',b,'key','decision.'||repeat('b',64),'digest',repeat('c',64),'source','manual','dueDate',to_char(current_date+1,'YYYY-MM-DD'),'criterion','Menu approved','priority','normal')::text,true);
+ PERFORM dumich_tasks.create_task(b,k,'Group task fixture','alice');
+ IF dumich_connect.enqueue_external_delivery(b,k,c,'-123',3,'cook123')<>'pending' THEN RAISE EXCEPTION 'external outbox not queued'; END IF;
+ PERFORM dumich_connect.manage_external_contacts('disable',c,'-123','cook123');
+ IF dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','cook123') IS NOT NULL THEN RAISE EXCEPTION 'disabled contact allowed'; END IF;
+END $group_test$;
+RESET ROLE;
+UPDATE dumich_connect.notify_recipients SET opted_in=false WHERE tenant_id='tenant-a' AND actor_id='alice';
+SET ROLE dumich_app_dev;
+DO $group_test$ BEGIN
+ IF dumich_connect.group_task_context('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','12345','cook123') IS NOT NULL THEN RAISE EXCEPTION 'revoked director allowed'; END IF;
+END $group_test$;
+ROLLBACK;
+
 -- A clean recheck preserves a current webhook, but a pause still revokes it.
 BEGIN;
 SELECT dumich_connect.manage('check','70000000-0000-4000-8000-000000000001','{"revision":3,"verified":true,"health":{"permission":"bot_chat_membership","authorization":"accepted","mapping":"chat_membership_confirmed"}}');
