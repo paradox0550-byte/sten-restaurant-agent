@@ -13,6 +13,19 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  try{return await tx(pool,actor,async c=>{
  const active=await c.query("SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=$1 AND auth_user_id=$2 AND status='active' AND role IN ('owner','admin')",[actor.tenantId,actor.id]);if(active.rowCount!==1)return json({error:"forbidden"},403);
+ if(path==="/v1/telegram/external-contacts"){
+  if(actor.role!=="owner"||!connected)return json({error:"forbidden"},403);
+  if(request.method==="GET"){
+   const contacts=(await c.query("SELECT dumich_connect.manage_external_contacts('list') AS result")).rows[0].result;
+   return json({contacts});
+  }
+  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
+  const x=await readJson(request,16384);
+  if(!x||!["save","disable"].includes(x.op)||typeof x.connectionId!=="string"||!/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(x.connectionId)||typeof x.chatId!=="string"||!/^-[0-9]{1,20}$/.test(x.chatId)||typeof x.username!=="string"||!/^@?[a-zA-Z0-9_]{5,32}$/.test(x.username))return json({error:"invalid_contact"},400);
+  if(x.op==="save"&&(typeof x.name!=="string"||!x.name.trim()||x.name.length>120||!["safety","engineering","kitchen","service","warehouse","people","bar","director"].includes(x.department)))return json({error:"invalid_contact"},400);
+  const contact=(await c.query("SELECT dumich_connect.manage_external_contacts($1,$2::uuid,$3,$4,$5,$6) AS result",[x.op,x.connectionId,x.chatId,x.username,x.op==="save"?x.name:null,x.op==="save"?x.department:null])).rows[0].result;
+  return contact?json({contact}):json({error:"not_found"},404);
+ }
  if(request.method==="GET"&&path==="/v1/telegram"){
   const tenant=[actor.tenantId];
   const chats=(await c.query("SELECT chat_id,enabled,notice_confirmed FROM dumich_telegram.chats WHERE tenant_id=$1",tenant)).rows;
