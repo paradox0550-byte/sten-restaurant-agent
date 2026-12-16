@@ -390,3 +390,34 @@ test("Board list survives a denied detail and membership errors explain access",
  await page.reload();
  await expect(page.getByRole("alert")).toContainText("нет доступа к организации (403)");
 });
+
+test("Shared board draft survives Yandex return once and never submits itself",async({page})=>{
+ const id="11111111-2222-4333-8444-555555555555";
+ const draft={id,boardId:id,objectId:null,title:"Проверка смены",criterion:"Акт",due:"2027-01-15",priority:"normal"};
+ const writes=[];
+ await page.route("**/*",route=>{
+  const req=route.request(),u=new URL(req.url());
+  if(u.origin==="http://127.0.0.1:4173")return route.continue();
+  if(u.hostname==="esm.sh")return route.fulfill({contentType:"text/javascript",body:'export function createInternalNeonAuth(){return {adapter:{getSession:async()=>({data:null})}}}'});
+  if(!u.pathname.startsWith("/v1/")&&!u.pathname.startsWith("/oauth/"))return route.abort();
+  const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type"};
+  if(req.method()==="OPTIONS")return route.fulfill({headers,status:204});
+  const send=json=>route.fulfill({headers,json});
+  if(u.pathname==="/oauth/yandex/redeem")return send({status:"authenticated",token:"dy1."+"a".repeat(43)});
+  if(req.method()!=="GET")writes.push(u.pathname);
+  if(u.pathname==="/v1/me")return send({user:{id:"local"},organization:{id:"test"},membership:{role:"owner"}});
+  const board={id,title:"Общая",objectId:null,role:"owner",members:[],tasks:[]};
+  if(u.pathname==="/v1/task-boards")return send({boards:[board]});
+  if(u.pathname==="/v1/task-boards/"+id)return send({board});
+  return send({objects:[],companies:[],routes:[]});
+ });
+ await page.goto("http://127.0.0.1:4173/tasks");
+ await page.evaluate(d=>{
+  sessionStorage.setItem("dumich.pendingTask",JSON.stringify({raw:JSON.stringify(d),expires:Date.now()+600000}));
+  sessionStorage.setItem("dumich.yandex.proof","test");
+ },draft);
+ await page.goto("http://127.0.0.1:4173/home#yandex_ticket=test");
+ await expect(page.locator('[data-native-form="task"] input[name="title"]')).toHaveValue(draft.title);
+ expect(await page.evaluate(()=>sessionStorage.getItem("dumich.pendingTask"))).toBeNull();
+ expect(writes).toEqual([]);
+});

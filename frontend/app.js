@@ -25,12 +25,20 @@ let yandexCallback=null;
 let mcpTaskDraft=null;
 {
  const q=new URLSearchParams(location.hash.slice(1));
+ if(yandexCallback){
+  try{
+   const pending=sessionStorage.getItem("dumich.pendingTask");
+   sessionStorage.removeItem("dumich.pendingTask");
+   const saved=JSON.parse(pending);
+   if(!yandexCallback.error&&saved?.expires>Date.now()&&typeof saved.raw==="string")q.set("taskDraft",saved.raw);
+  }catch{}
+ }
  if(q.has("taskDraft")){
   try{
    const raw=q.get("taskDraft");
    const v=raw.length<=3000?JSON.parse(raw):null;
    const uuid=x=>typeof x==="string"&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
-   if(v&&uuid(v.id)&&uuid(v.objectId)&&uuid(v.boardId)&&typeof v.title==="string"&&v.title.trim()&&v.title.length<=200&&typeof v.criterion==="string"&&v.criterion.trim()&&v.criterion.length<=500&&/^20\d{2}-\d{2}-\d{2}$/.test(v.due)&&Number.isFinite(Date.parse(v.due))&&new Date(v.due).toISOString().slice(0,10)===v.due&&["normal","high","critical"].includes(v.priority))
+   if(v&&uuid(v.id)&&(v.objectId===null||uuid(v.objectId))&&uuid(v.boardId)&&typeof v.title==="string"&&v.title.trim()&&v.title.length<=200&&typeof v.criterion==="string"&&v.criterion.trim()&&v.criterion.length<=500&&/^20\d{2}-\d{2}-\d{2}$/.test(v.due)&&Number.isFinite(Date.parse(v.due))&&new Date(v.due).toISOString().slice(0,10)===v.due&&["normal","high","critical"].includes(v.priority))
     mcpTaskDraft={id:v.id,objectId:v.objectId,boardId:v.boardId,title:v.title,criterion:v.criterion,due:v.due,priority:v.priority};
   }catch{}
   history.replaceState({},"",location.pathname+location.search);
@@ -165,7 +173,7 @@ function readRoute() {
   if (BASE_PATH !== "/" && path.startsWith(BASE_PATH)) path = "/" + path.slice(BASE_PATH.length);
   return path === "/" ? "/home" : path.replace(/\/$/,"");
 }
-let activePath = googleCallback ? "/integrations" : readRoute();
+let activePath = mcpTaskDraft ? "/tasks" : googleCallback ? "/integrations" : readRoute();
 let searchOpen = false;
 let noticeOpen = false;
 let profileOpen = false;
@@ -212,7 +220,7 @@ function clearPrivateState() {
  alexAnalysisSelection={source:"",focus:"diagnosis"};
  financeResults = {}; financeContexts = {}; financeDrafts = {}; iikoReport = null; localDocument = null; documentError = ""; documentGeneration++;
  yandexToken=null;
- sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
+ mcpTaskDraft=null; sessionEpoch++; authSession = null; currentUser = null; currentOrganization = null;
  conversations = []; activeConversationId = null; activeConversation = null; conversationMessages = []; lastExpertKnowledge = null;
  conversationError = ""; conversationsLoading = false; memoryResult = null; memoryError = ""; memoryBusy = false; chatBusy = false; chatDraft = "";
 }
@@ -298,6 +306,8 @@ async function startYandex(){
   const bytes=crypto.getRandomValues(new Uint8Array(32)),proof=btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(proof));
   const challenge=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join("");
+  sessionStorage.removeItem("dumich.pendingTask");
+  if(mcpTaskDraft)sessionStorage.setItem("dumich.pendingTask",JSON.stringify({raw:JSON.stringify(mcpTaskDraft),expires:Date.now()+600000}));
   sessionStorage.setItem("dumich.yandex.proof",proof);
   location.assign(API_BASE+"/oauth/yandex/start?challenge="+challenge);
  }catch{authError="Не удалось начать вход через Яндекс.";render();}
@@ -1206,7 +1216,7 @@ function nativeBoardPanel(){
  const roles={owner:"Владелец",editor:"Редактор",viewer:"Наблюдатель"};
  const canEdit=d&&["owner","editor"].includes(d.role)&&!disabled;
  const draft=mcpTaskDraft&&d?.id===mcpTaskDraft.boardId&&d.objectId===mcpTaskDraft.objectId&&d.role==="owner"?mcpTaskDraft:null;
- const draftPanel=mcpTaskDraft?`<section class="card"><h3>Черновик из ChatGPT</h3><p>${escapeHtml(mcpTaskDraft.title)}</p><p>Задача не создана. Проверьте поручение, назначьте сотрудника и выберите разрешённую группу Telegram.</p>${s.boards.some(b=>b.id===mcpTaskDraft.boardId&&b.objectId===mcpTaskDraft.objectId&&b.role==="owner")?`<button data-native-board="detail" data-board-id="${escapeHtml(mcpTaskDraft.boardId)}" ${disabled}>Открыть доску поручения</button>`:"<small>Откройте доску после проверки доступа.</small>"}<button type="button" data-mcp-draft-clear>Убрать черновик</button></section>`:"";
+ const draftPanel=mcpTaskDraft?`<section class="card"><h3>Черновик из ChatGPT</h3><p>${draft?escapeHtml(draft.title):"Проверяем доступ к доске поручения."}</p><p>Задача не создана. Проверьте поручение и назначьте сотрудника. Отправка в Telegram необязательна.</p>${s.boards.some(b=>b.id===mcpTaskDraft.boardId&&b.objectId===mcpTaskDraft.objectId&&b.role==="owner")?`<button data-native-board="detail" data-board-id="${escapeHtml(mcpTaskDraft.boardId)}" ${disabled}>Открыть доску поручения</button>`:"<small>Откройте доску после проверки доступа.</small>"}<button type="button" data-mcp-draft-clear>Убрать черновик</button></section>`:"";
  const statuses=Object.entries(boardStatusLabels);
  const memberOptions=(selected)=>'<option value="">Не назначен</option>'+d.members.map(m=>`<option value="${escapeHtml(m.actorId)}" ${selected===m.actorId?"selected":""}>${escapeHtml(personName(m))}</option>`).join("");
  return `<section class="card memory-card"><h2>Рабочие доски</h2>${boardFilters.company||boardFilters.object?`<button data-reset-boards>Показать все доски (${s.boards.length})</button>`:""}${draftPanel}<button data-native-board="list" ${disabled}>Обновить</button><details><summary>Создать рабочую доску</summary><form data-native-form="create"><label>Название доски<input name="title" required maxlength="200"></label><button ${disabled}>Создать доску</button></form></details><div class="center-filters">${companies.length?`<select aria-label="Компания" data-board-filter="company"><option value="">Все компании</option>${opts(companies,boardFilters.company)}</select>`:""}${objects.length?`<select aria-label="Ресторан" data-board-filter="object"><option value="">Все рестораны</option>${opts(objects,boardFilters.object)}</select>`:""}</div><p role="status">${escapeHtml(s.error||(s.busy||s.epoch!==sessionEpoch&&!LOCAL_FIXTURE?"Загрузка досок…":!boards.length&&!d?"Нет доступных досок по выбранным условиям.":""))}</p>${boards.map(b=>`<button data-native-board="detail" data-board-id="${escapeHtml(b.id)}" aria-pressed="${d?.id===b.id}" ${disabled}>${escapeHtml(b.title)}</button>`).join("")}${d?`<h3>${escapeHtml(d.title)}</h3>${assignmentPreview(d)}<details><summary>Настройки доски и участники</summary><p>Участники: ${d.members.length}/5 · ${roles[d.role]||""}</p><p>Объект: ${escapeHtml(objects.find(o=>o.id===d.objectId)?.name||(d.objectId?"Привязан":"Не привязан"))}</p>${d.role==="owner"?`<form data-native-form="link"><label>Ресторан<select name="objectId"><option value="">Без привязки к ресторану</option>${opts(s.registry?.objects||[],d.objectId)}</select></label><button ${disabled}>Сохранить привязку</button></form><details><summary>Управление участниками</summary>${d.members.map(m=>`<p>${escapeHtml(personName(m))} · ${roles[m.role]}</p>${m.role!=="owner"?`<form data-native-form="member-change"><input type="hidden" name="actorId" value="${escapeHtml(m.actorId)}"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option><option value="remove">Исключить</option></select><button ${disabled}>Применить</button></form>`:""}`).join("")}${d.members.length<5?memberPicker(d):"<p>Заняты все пять мест.</p>"}</details>`:""}</details>${canEdit?`<form data-native-form="task"><input name="title" required maxlength="200" placeholder="Новая задача" value="${escapeHtml(draft?.title||"")}"><select name="assigneeId" required>${memberOptions(null)}</select>${decisionFields(draft||{})}<input type="hidden" name="requestId" value="${escapeHtml(draft?.id||crypto.randomUUID())}"><label><input type="checkbox" name="confirmed" required> Подтверждаю назначение и выбранный маршрут отправки</label><button>Добавить</button></form>`:""}${d.role==="owner"?boardImportPanel(d,disabled):""}${boardWorkspace(d,canEdit,memberOptions,statuses)}`:""}</section>`;
