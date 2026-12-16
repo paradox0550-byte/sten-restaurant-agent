@@ -553,6 +553,7 @@
     "migrations/054_dev_telegram_external_dispatch.sql",
     "migrations/055_dev_telegram_group_activity.sql",
     "migrations/056_dev_telegram_group_tasks.sql",
+    "migrations/057_dev_private_telegram_task_confirm.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",

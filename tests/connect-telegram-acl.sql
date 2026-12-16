@@ -51,8 +51,11 @@ DO $group_test$ DECLARE ctx jsonb; k uuid:='90000000-0000-4000-8000-000000000111
  ctx:=dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','cook123');
  IF ctx IS NULL OR ctx->>'actor'<>'alice' OR ctx->>'board'<>b::text OR ctx->>'revision'<>'3' THEN RAISE EXCEPTION 'valid owner group context missing'; END IF;
  IF dumich_connect.group_task_context(c,repeat('b',64),'-123','12345','cook123') IS NOT NULL OR dumich_connect.group_task_context(c,repeat('a',64),'-999','12345','cook123') IS NOT NULL OR dumich_connect.group_task_context(c,repeat('a',64),'-123','99999','cook123') IS NOT NULL OR dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','unknown') IS NOT NULL THEN RAISE EXCEPTION 'group command authorization bypass'; END IF;
- PERFORM set_config('app.task_plan',jsonb_build_object('task',k,'board',b,'key','decision.'||repeat('b',64),'digest',repeat('c',64),'source','manual','dueDate',to_char(current_date+1,'YYYY-MM-DD'),'criterion','Menu approved','priority','normal')::text,true);
+ PERFORM set_config('app.task_plan',jsonb_build_object('task',k,'board',b,'key','decision.'||repeat('b',64),'digest',repeat('c',64),'source','manual','dueDate',to_char(current_date+1,'YYYY-MM-DD'),'criterion','Menu approved','priority','normal','dueTime','12:00')::text,true);
  PERFORM dumich_tasks.create_task(b,k,'Group task fixture','alice');
+ IF NOT EXISTS(SELECT 1 FROM dumich_tasks.tasks WHERE task_id=k AND audit_data->>'dueTime'='12:00' AND (due_at AT TIME ZONE 'Europe/Moscow')::time='12:00'::time) THEN RAISE EXCEPTION 'exact deadline missing'; END IF;
+ IF NOT dumich_connect.claim_group_task(c,repeat('a',64),'-123','12345','cook123','12345','1234','9001') OR dumich_connect.claim_group_task(c,repeat('a',64),'-123','12345','cook123','12345','1234','9002') THEN RAISE EXCEPTION 'group confirmation claim not idempotent'; END IF;
+ IF dumich_connect.claim_group_task(c,repeat('a',64),'-123','99999','cook123','12345','1235','9003') THEN RAISE EXCEPTION 'unauthorized claim'; END IF;
  IF dumich_connect.enqueue_external_delivery(b,k,c,'-123',3,'cook123')<>'pending' THEN RAISE EXCEPTION 'external outbox not queued'; END IF;
  PERFORM dumich_connect.manage_external_contacts('disable',c,'-123','cook123');
  IF dumich_connect.group_task_context(c,repeat('a',64),'-123','12345','cook123') IS NOT NULL THEN RAISE EXCEPTION 'disabled contact allowed'; END IF;

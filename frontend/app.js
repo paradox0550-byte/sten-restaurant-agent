@@ -1030,7 +1030,7 @@ const boardDateFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Moscow",
 const boardISO=d=>{const p=Object.fromEntries(boardDateFormat.formatToParts(d).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
 const boardDay=()=>boardISO(new Date());
 function taskDay(t){if(t.auditData?.dueDate)return t.auditData.dueDate;if(!t.dueAt)return "";const d=new Date(t.dueAt);return Number.isFinite(d.getTime())?boardISO(d):"";}
-const taskOverdue=t=>t.status!=="done"&&!!taskDay(t)&&taskDay(t)<boardDay();
+const taskOverdue=t=>t.status!=="done"&&!!taskDay(t)&&(t.auditData?.dueTime&&Number.isFinite(Date.parse(t.dueAt))?Date.parse(t.dueAt)<Date.now():taskDay(t)<boardDay());
 function boardImportPanel(d,disabled){
  const p=boardImport?.epoch===sessionEpoch&&boardImport.boardId===d.id?boardImport:null;
  return `<details data-persist-panel="action-plan-import"><summary>Импорт Action Plan</summary><p>Загрузите JSON-пакет Action Plan. Исходные статусы сохраняются; выполненные по отчёту задачи переходят на проверку до приёмки. Повторный импорт не создаёт дубли.</p><input type="file" accept=".json,application/json" data-board-import-file ${disabled}><p role="status">${escapeHtml(p?.status||"")}</p>${p?.rows?`<p>Пакет: ${escapeHtml(p.title)} · ${p.rows.length} строк · доска: ${escapeHtml(d.title)}</p><form data-board-import-confirm><label><input type="checkbox" required name="confirm"> Подтверждаю, что это правильная доска и организация</label><button ${disabled}>Импортировать ${p.rows.length} поручений</button></form>`:""}</details>`;
