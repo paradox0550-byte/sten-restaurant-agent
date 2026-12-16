@@ -3,6 +3,7 @@ import {createHash,randomBytes} from "node:crypto";
 import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
 import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
 import {captureTaskReply,replyStorageEnabled} from "./telegram/task-reply-storage.js";
+import {isGroupTaskCommand,groupTaskCallback,handleGroupTask} from "./telegram/group-tasks.js";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const cardsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_CARDS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
 const externalActionsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
@@ -76,6 +77,7 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  if(!isUuid(id)||! /^[A-Za-z0-9_-]{43}$/.test(secret))return json({error:"forbidden"},403);
  try{
  const update=await readJson(request,262144);
+ if(groupTaskCallback(update?.callback_query))return externalActionsEnabled(env)&&notificationsEnabled(env)?await handleGroupTask({pool,id,secret,update,json}):json({ok:true});
  if(update?.callback_query){
   const external=update.callback_query;
   if(typeof external.data==="string"&&external.data.startsWith("d2:")){
@@ -122,6 +124,13 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
   const cmd=notificationsEnabled(env)?parsePrivateCommand(update):null;
   if(cmd)await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);
   return json({ok:true});
+ }
+ if(isGroupTaskCommand(update?.message)&&["group","supergroup"].includes(update.message.chat?.type)){
+  const m=update.message;
+  if(Number.isSafeInteger(m.chat.id)&&m.chat.id<0&&Number.isSafeInteger(m.message_id)&&m.message_id>0&&Number.isSafeInteger(update.update_id)&&update.update_id>=0&&m.from?.is_bot===false&&!m.sender_chat){
+   await pool.query("SELECT dumich_connect.accept_telegram($1::uuid,$2,$3,$4,$5,$6,$7) AS accepted",[id,digest(secret),String(m.chat.id),String(m.message_id),String(update.update_id),null,null]);
+  }
+  return externalActionsEnabled(env)&&notificationsEnabled(env)?await handleGroupTask({pool,id,secret,update,json}):json({ok:true});
  }
  if(replyStorageEnabled(env)){try{await captureTaskReply({pool,env,id,secret,update});}catch{outcome("reply_capture_failed");return json({error:"reply_capture_unavailable"},503);}}
  const chat=String(update?.message?.chat?.id??"");
