@@ -76,11 +76,11 @@ test("Dev webhook diagnostics distinguish group filters from rejected bindings w
  });
  assert.equal((await run(message,true)).status,200);
  assert.equal((await run(message,false)).status,200);
- assert.equal((await run({...message,text:"Привет"},false)).status,200);
+ assert.equal((await run({...message,text:"Привет"},true)).status,200);
  assert.equal((await run(message,null)).status,503);
  await run(message,true,"production");
  await run({...message,chat:{type:"private"}},true);
- assert.deepEqual(log,["telegram webhook accepted_or_duplicate","telegram webhook binding_rejected","telegram webhook group_filtered","telegram webhook ingest_failed"]);
+ assert.deepEqual(log,["telegram webhook accepted_or_duplicate","telegram webhook binding_rejected","telegram webhook group_activity","telegram webhook ingest_failed"]);
 });
 
 test("iiko scopes discovery, verifies organization, handles unavailable aggregates and HTTP errors",async()=>{
@@ -144,4 +144,14 @@ test("approved callbacks use verified context only, in one transaction, no fallb
  for(const status of ["duplicate","stale",null])assert.ok(!(await run(status)).calls.some(x=>x.includes("move_task")));
  assert.equal((await run("authorized",false)).calls.length,0);
  update.callback_query.from.is_bot=true;assert.equal((await run("authorized")).calls.length,0);
+});
+
+test("ordinary group activity carries no text or sender and is distinct from issues",async()=>{
+ const secret=randomBytes(32).toString("base64url"),calls=[];
+ const pool={query:async(sql,params)=>{calls.push({sql,params});return {rows:[{accepted:true}]};}};
+ const run=message=>connectedTelegramWebhook({id,env,pool,json:(body,status=200)=>({body,status}),request:{method:"POST",headers:new Headers({"x-telegram-bot-api-secret-token":secret})},readJson:async()=>({update_id:2,message})});
+ const message={chat:{id:-123,type:"supergroup"},message_id:5,from:{id:123456,is_bot:false},text:"Обычный секретный текст"};
+ assert.equal((await run(message)).status,200);assert.deepEqual(calls[0].params.slice(2),["-123","5","2",null,null]);
+ assert.ok(!JSON.stringify(calls).includes(message.text));assert.ok(!JSON.stringify(calls).includes("123456"));
+ await run({...message,from:{is_bot:true}});await run({...message,chat:{id:123,type:"private"}});assert.equal(calls.length,1);
 });

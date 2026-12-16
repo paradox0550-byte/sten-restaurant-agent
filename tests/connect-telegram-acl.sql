@@ -24,6 +24,20 @@ DO $$ BEGIN
  IF NOT dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','1','1','kitchen','normal') THEN RAISE EXCEPTION 'duplicate not acknowledged';END IF;
  IF has_table_privilege(current_user,'dumich_connect.telegram_webhooks','SELECT') THEN RAISE EXCEPTION 'webhook secret digest exposed';END IF;
 END $$;
+-- Ordinary activity changes only the group high-water mark; no issue row.
+DO $ DECLARE f jsonb; old_at text; BEGIN
+ f:=dumich_connect.connection_facts()->'70000000-0000-4000-8000-000000000001'->'telegram';
+ IF f->>'lastIncomingAt' IS NULL OR f->>'lastIssueAt' IS NULL THEN RAISE EXCEPTION 'missing activity'; END IF;
+ old_at:=f->>'lastIssueAt';
+ IF NOT dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','10','10',NULL,NULL) THEN RAISE EXCEPTION 'ordinary group rejected'; END IF;
+ f:=dumich_connect.connection_facts()->'70000000-0000-4000-8000-000000000001'->'telegram';
+ IF f->>'lastIssueAt' IS DISTINCT FROM old_at OR f->>'lastIncomingAt' IS NULL OR jsonb_array_length(f->'groupActivity')<>1 THEN RAISE EXCEPTION 'ordinary changed issue or missing group'; END IF;
+ old_at:=f->>'lastIncomingAt';
+ PERFORM dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-123','10','10',NULL,NULL);
+ IF dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('b',64),'-123','11','11',NULL,NULL) OR dumich_connect.accept_telegram('70000000-0000-4000-8000-000000000001',repeat('a',64),'-999','11','11',NULL,NULL) THEN RAISE EXCEPTION 'unauthorized activity accepted'; END IF;
+ IF (dumich_connect.connection_facts()->'70000000-0000-4000-8000-000000000001'->'telegram'->>'lastIncomingAt') IS DISTINCT FROM old_at THEN RAISE EXCEPTION 'duplicate changed activity'; END IF;
+ IF has_table_privilege(current_user,'dumich_connect.telegram_group_activity','SELECT') THEN RAISE EXCEPTION 'activity table exposed'; END IF;
+END $;
 -- A clean recheck preserves a current webhook, but a pause still revokes it.
 BEGIN;
 SELECT dumich_connect.manage('check','70000000-0000-4000-8000-000000000001','{"revision":3,"verified":true,"health":{"permission":"bot_chat_membership","authorization":"accepted","mapping":"chat_membership_confirmed"}}');

@@ -126,13 +126,14 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  if(replyStorageEnabled(env)){try{await captureTaskReply({pool,env,id,secret,update});}catch{outcome("reply_capture_failed");return json({error:"reply_capture_unavailable"},503);}}
  const chat=String(update?.message?.chat?.id??"");
  const item=normalizeTelegramUpdate(update,new Set([chat]));
- if(!item){
-  if(["group","supergroup"].includes(update?.message?.chat?.type))outcome("group_filtered");
+ const msg=update?.message;
+ if(!msg||!["group","supergroup"].includes(msg.chat?.type)||!Number.isSafeInteger(msg.chat?.id)||msg.chat.id>=0||msg.from?.is_bot||!Number.isSafeInteger(msg.message_id)||msg.message_id<=0||!Number.isSafeInteger(update.update_id)||update.update_id<0){
+  if(["group","supergroup"].includes(msg?.chat?.type))outcome("group_filtered");
   return json({ok:true});
  }
- const result=await pool.query("SELECT dumich_connect.accept_telegram($1::uuid,$2,$3,$4,$5,$6,$7) AS accepted",[id,digest(secret),item.chatId,item.messageId,item.updateId,item.department,item.priority]);
- // True also covers duplicate deliveries. Only the inbox confirms a new row.
- outcome(result.rows[0]?.accepted===true?"accepted_or_duplicate":"binding_rejected");
+ // NULL classification updates only the group high-water mark, not the issue inbox.
+ const result=await pool.query("SELECT dumich_connect.accept_telegram($1::uuid,$2,$3,$4,$5,$6,$7) AS accepted",[id,digest(secret),chat,String(msg.message_id),String(update.update_id),item?.department??null,item?.priority??null]);
+ outcome(result.rows[0]?.accepted===true?(item?"accepted_or_duplicate":"group_activity"):"binding_rejected");
  return json({ok:true});
  }catch{outcome("ingest_failed");return json({error:"telegram_ingest_failed"},503);}
 }

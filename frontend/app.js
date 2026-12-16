@@ -1541,7 +1541,7 @@ function connectPanel(){
  <button ${disabled}>Сохранить настройки</button></form>`;
  };
  const btn=(c,action,label)=>`<button type="button" data-connect-action="${action}" data-id="${escapeHtml(c.connection_id)}" data-revision="${c.revision}" ${disabled}>${label}</button>`;
- const cards=d?d.connections.filter(c=>c.connection_id===s.open).map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p>${c.facts?.telegram?`<p>Вебхук · ${c.facts.telegram.registered?"зарегистрирован":"проверьте привязку"}</p><p>Дополнительные группы по объектам · ${c.facts.telegram.groups.map(g=>escapeHtml(g)).join(", ")||"нет"}</p>`:""}${c.facts?.coverage?`<p>Архив с 2024 года · обработано ${Number(c.facts.coverage.archive)} из ${Number(c.facts.coverage.expected)} календарных дней. Пустой ответ не подтверждает наличие продаж.</p>`:""}${googleProvider(c.provider)?`<p>Отзыв разрешений Google: <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Настройки аккаунта Google</a>. Отключение в DUMICH удаляет локальный токен.</p>`:""}
+ const cards=d?d.connections.filter(c=>c.connection_id===s.open).map(c=>`<section class="card memory-card"><h3>${escapeHtml(c.label)}</h3><p>${escapeHtml(d.objects.find(o=>o.id===c.object_id)?.name||"Неактивный объект")} · ${escapeHtml(hubNames[c.provider]||c.provider)} · ${escapeHtml(connectLabels[c.state]||c.state)} · ${c.enabled?"Включено":"Выключено"}</p>${c.facts?.telegram?`<p>Вебхук · ${c.facts.telegram.registered?"зарегистрирован":"проверьте привязку"}</p><p>Дополнительные группы по объектам · ${c.facts.telegram.groups.map(g=>escapeHtml(g)).join(", ")||"нет"}</p>${telegramActivityRows(c.facts.telegram)}`:""}${c.facts?.coverage?`<p>Архив с 2024 года · обработано ${Number(c.facts.coverage.archive)} из ${Number(c.facts.coverage.expected)} календарных дней. Пустой ответ не подтверждает наличие продаж.</p>`:""}${googleProvider(c.provider)?`<p>Отзыв разрешений Google: <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Настройки аккаунта Google</a>. Отключение в DUMICH удаляет локальный токен.</p>`:""}
  ${c.provider==="remarked"&&c.health?.mapping==="point_access_denied"?`<p>Токен принят, но доступ к указанной точке отклонён. ${Array.isArray(c.health.observedPointIds)&&c.health.observedPointIds.length?"Обнаруженные ID: "+escapeHtml(c.health.observedPointIds.join(", ")):"В недавней выборке точки не обнаружены."} Список не полный; подтвердите ID у ReMarked.</p>`:""}
  <p>Проверено: ${escapeHtml(c.checked_at?new Date(c.checked_at).toLocaleString("ru-RU"):"—")}</p><p>Состояние: ${escapeHtml(connectLabels[c.state]||"Не проверено")}</p>
  ${d.objects.some(o=>o.id===c.object_id)?`<details><summary>Изменить настройки / заменить ключ</summary>${form(c.provider,c)}</details>${c.configured?btn(c,googleProvider(c.provider)?"google/check":c.enabled&&c.state==="verified"&&["iiko","remarked","telegram"].includes(c.provider)?"probe":"check","Проверить доступ")+ (c.enabled?btn(c,"pause","Приостановить"):c.state==="verified"&&c.provider!=="premium_bonus"?btn(c,"resume","Включить"):"")+btn(c,"disconnect","Отключить и удалить ключ"):""}
@@ -1549,7 +1549,7 @@ function connectPanel(){
  return renderConnections(s,d,form,cards);
 }
 function connectionStatus(c,now=Date.now()){
- const f=c.facts,last=[f?.syncAt,f?.telegram?.sentAt,f?.telegram?.receivedAt].filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
+ const f=c.facts,last=[f?.syncAt,f?.telegram?.sentAt,f?.telegram?.lastIncomingAt,f?.telegram?.lastIssueAt].filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
  const status=(text,color="muted",hint="")=>({text,color,hint,last});
  if(c.state==="error"||f?.lastEvent?.outcome==="error"&&(!last||Date.parse(f.lastEvent.at)>=Date.parse(last)))return status("Требует внимания","bad","Последняя операция завершилась ошибкой. Откройте историю.");
  if(c.configured===false)return status("Не подключено");
@@ -1569,10 +1569,15 @@ function connectionStatus(c,now=Date.now()){
   return status("Требует внимания","warn","Проверьте актуальность данных, покрытие и расписание.");
  if(c.provider==="remarked"&&f.coverage?.recent===30&&f.coverage.archive<f.coverage.expected)return status("Последние 30 дней загружены","good","За более ранние даты есть пробелы.");
  if(c.provider==="iiko"&&!c.health?.dataVerified)return status("Требует внимания","warn","Нужна сверка OLAP.");
- if(c.provider==="telegram"&&(!f.telegram.receivedAt||!f.telegram.sentAt))return status("Требует внимания","warn","Двусторонний обмен ещё не подтверждён.");
+ if(c.provider==="telegram"&&(!f.telegram.lastIncomingAt||!f.telegram.sentAt))return status("Требует внимания","warn","Двусторонний обмен ещё не подтверждён.");
  return status("Работает","good");
 }
 const connectDate=v=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Moscow"}):"нет подтверждения";
+function telegramActivityRows(t){
+ if(!Array.isArray(t?.groupActivity))return "<p>Статистика входящих сообщений пока недоступна.</p>";
+ if(!t.groupActivity.length)return "<p>Нет активных разрешённых групп.</p>";
+ return t.groupActivity.map(g=>`<div class="connection-row"><div><b>${escapeHtml(g.objectName||"Рабочая группа")} · …${escapeHtml(g.chatSuffix||"")}</b>${g.primary?"<small>Основная группа</small>":""}</div><div><small>Последнее входящее · ${connectDate(g.lastIncomingAt)} МСК</small><small>Последняя проблема · ${connectDate(g.lastIssueAt)} МСК</small></div></div>`).join("");
+}
 function connectionSummary(c,d){
  const status=connectionStatus(c),f=c.facts,t=f?.telegram,h=f?.coverage;
  const object=d.objects.find(o=>o.id===c.object_id);
@@ -1580,7 +1585,7 @@ function connectionSummary(c,d){
  <div><h3>${escapeHtml(hubNames[c.provider]||c.provider)}</h3><span>${escapeHtml(object?.name||"Объект недоступен")}</span>
  <small>Ключ · ${c.configured===true?"сохранён":c.configured===false?"не сохранён":"нет сведений"}</small></div>
  <div><b class="state-dot ${status.color}">${status.text}</b>${status.hint?`<small>${escapeHtml(status.hint)}</small>`:""}
- ${t?`<small>Входящие · ${connectDate(t.receivedAt)}</small><small>Поручения · ${connectDate(t.sentAt)}</small>`:`<small>Обмен · ${connectDate(status.last)}</small>`}
+ ${t?`<small>Последнее входящее · ${connectDate(t.lastIncomingAt)}</small><small>Последняя проблема · ${connectDate(t.lastIssueAt)}</small><small>Поручения · ${connectDate(t.sentAt)}</small>`:`<small>Обмен · ${connectDate(status.last)}</small>`}
  ${h?`<small>Последние 30 дней · ${Number(h.recent)} / 30</small><small>Архив с 01.01.2024 · ${Number(h.archive)} из ${Number(h.expected)} дней${h.archive<h.expected?" · неполный":""}</small>`:""}
  ${c.schedule?.enabled?`<small>Далее · ${connectDate(c.schedule.next_at)} МСК</small>`:""}</div>
  <button data-conn-open="${escapeHtml(c.connection_id)}">Открыть</button></article>`;
