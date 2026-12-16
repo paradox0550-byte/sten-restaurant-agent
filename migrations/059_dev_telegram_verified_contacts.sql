@@ -30,14 +30,14 @@ ALTER FUNCTION dumich_connect.registration_context(uuid,text,text) OWNER TO dumi
 SET LOCAL ROLE dumich_card_acl;
 REVOKE ALL ON FUNCTION dumich_connect.registration_context(uuid,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_connect.registration_context(uuid,text,text) TO dumich_app_dev;
-CREATE FUNCTION dumich_connect.register_external_id(c uuid,secret text,ch text,director text,person text,label text,dept text,upd text) RETURNS text
+CREATE FUNCTION dumich_connect.register_external_id(c uuid,secret text,ch text,director text,person text,label text,dept text,request text,upd text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 DECLARE ctx jsonb; key text;
 BEGIN
- IF person IS NULL OR person !~ '^[1-9][0-9]{0,19}$' OR director=person OR label IS NULL OR length(btrim(label)) NOT BETWEEN 1 AND 120 OR label ~ '[[:cntrl:]]' OR dept NOT IN ('kitchen','service','bar','director','cancel') OR upd IS NULL OR upd !~ '^[0-9]{1,20}$' THEN RETURN 'denied'; END IF;
+ IF person IS NULL OR person !~ '^[1-9][0-9]{0,19}$' OR director=person OR label IS NULL OR length(btrim(label)) NOT BETWEEN 1 AND 120 OR label ~ '[[:cntrl:]]' OR dept NOT IN ('kitchen','service','bar','director','cancel') OR request IS NULL OR request !~ '^[0-9]{1,20}$' OR upd IS NULL OR upd !~ '^[0-9]{1,20}$' THEN RETURN 'denied'; END IF;
  ctx:=dumich_connect.registration_context(c,secret,ch);
  IF ctx IS NULL OR ctx->>'director' IS DISTINCT FROM director THEN RETURN 'denied'; END IF;
- key:=encode(sha256(convert_to(jsonb_build_array('external-id-registration-v1',c,ch,person,upd)::text,'UTF8')),'hex');
+ key:=encode(sha256(convert_to(jsonb_build_array('external-id-registration-v1',c,ch,person,request)::text,'UTF8')),'hex');
  INSERT INTO dumich_connect.card_updates(connection_id,update_id,callback_digest) VALUES(c,upd,key) ON CONFLICT DO NOTHING;
  IF NOT FOUND THEN RETURN 'duplicate'; END IF;
  IF dept='cancel' THEN RETURN 'cancelled'; END IF;
@@ -46,8 +46,8 @@ BEGIN
  IF NOT FOUND THEN RETURN 'existing'; END IF;
  RETURN 'registered';
 END $fn$;
-REVOKE ALL ON FUNCTION dumich_connect.register_external_id(uuid,text,text,text,text,text,text,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION dumich_connect.register_external_id(uuid,text,text,text,text,text,text,text) TO dumich_app_dev;
+REVOKE ALL ON FUNCTION dumich_connect.register_external_id(uuid,text,text,text,text,text,text,text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_connect.register_external_id(uuid,text,text,text,text,text,text,text,text) TO dumich_app_dev;
 CREATE OR REPLACE FUNCTION dumich_connect.capture_external_action(c uuid, secret text, ch text, msg text, bot text, sender text, nick text, label text, k uuid, rev bigint, op text, upd text) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $fn$
 DECLARE q record;

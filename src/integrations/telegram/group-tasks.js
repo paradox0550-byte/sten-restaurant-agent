@@ -208,7 +208,7 @@ export async function handleRegistration({pool,id,secret,update,json,now=Date.no
   if(Number(ch)>=0||!Number.isSafeInteger(Number(ch))||!validId(Number(person))||expiry<Math.floor(now/1000)||expiry>Math.floor(now/1000)+600)return answer("Запрос устарел. Попросите сотрудника повторить регистрацию.");
   const ctx=await regAuth(pool,id,secret,ch);
   if(!ctx||ctx.director!==sender||ctx.bot!==String(m.from.id)||ctx.objectName!==card[1]||!timingSafeEqual(b.subarray(20),regMac(secret,id,ch,ctx,person,name,expiry,op)))return json({ok:true});
-  const result=(await pool.query("SELECT dumich_connect.register_external_id($1::uuid,$2,$3,$4,$5,$6,$7,$8) AS result",[id,sha(secret),ch,sender,person,name,regRoles[op],String(update.update_id)])).rows[0]?.result;
+  const result=(await pool.query("SELECT dumich_connect.register_external_id($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9) AS result",[id,sha(secret),ch,sender,person,name,regRoles[op],String(expiry),String(update.update_id)])).rows[0]?.result;
   return answer(result==="registered"?"Сотрудник зарегистрирован.":result==="existing"?"Сотрудник уже зарегистрирован.":result==="cancelled"?"Регистрация отменена.":"Запрос уже обработан или недоступен.");
  }
  if(!isGroup(m))return json({ok:true});
