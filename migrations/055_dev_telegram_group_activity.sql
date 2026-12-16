@@ -32,23 +32,14 @@ BEGIN
  AND x.provider='telegram' AND x.enabled AND x.state='verified' AND o.active AND ch.enabled AND ch.notice_confirmed
  AND ((x.external_id=c AND NOT EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings blocked WHERE blocked.tenant_id=x.tenant_id AND blocked.chat_id=c)) OR EXISTS(SELECT 1 FROM dumich_connect.telegram_chat_bindings b WHERE b.tenant_id=x.tenant_id AND b.connection_id=k AND b.chat_id=c AND b.revision=x.revision AND b.enabled AND EXISTS(SELECT 1 FROM dumich_org.objects target WHERE target.tenant_id=b.tenant_id AND target.object_id=b.object_id AND target.active)));
  IF t IS NULL THEN RETURN false; END IF;
- IF m IS NULL OR u IS NULL OR m !~ '^[0-9]{1,20}
+ IF m IS NULL OR u IS NULL OR m !~ '^[0-9]{1,20}$' OR u !~ '^[0-9]{1,20}$' THEN RAISE EXCEPTION 'Invalid message' USING ERRCODE='22023'; END IF;
+ IF m::numeric<=0 OR (d IS NULL)<>(p IS NULL) OR (d IS NOT NULL AND (d NOT IN ('safety','engineering','kitchen','service','warehouse','people','bar') OR p NOT IN ('urgent','normal'))) THEN RAISE EXCEPTION 'Invalid message' USING ERRCODE='22023'; END IF;
  PERFORM set_config('app.tenant_id',t,true);
  INSERT INTO dumich_connect.telegram_group_activity(tenant_id,connection_id,chat_id,last_message_id,last_incoming_at) VALUES(t,k,c,m::numeric,clock_timestamp())
  ON CONFLICT(tenant_id,connection_id,chat_id) DO UPDATE SET last_message_id=excluded.last_message_id,last_incoming_at=greatest(telegram_group_activity.last_incoming_at,excluded.last_incoming_at) WHERE excluded.last_message_id>telegram_group_activity.last_message_id;
  IF d IS NOT NULL THEN
   INSERT INTO dumich_telegram.inbox(tenant_id,chat_id,message_id,update_id,department,priority) VALUES(t,c,m,u,d,p) ON CONFLICT DO NOTHING;
  END IF;
- RETURN true;
-END $$;
- OR u !~ '^[0-9]{1,20}
- PERFORM set_config('app.tenant_id',t,true);
- INSERT INTO dumich_telegram.inbox(tenant_id,chat_id,message_id,update_id,department,priority) VALUES(t,c,m,u,d,p) ON CONFLICT DO NOTHING;
- RETURN true;
-END $$;
- OR m::numeric<=0 OR (d IS NULL)<>(p IS NULL) OR (d IS NOT NULL AND (d NOT IN ('safety','engineering','kitchen','service','warehouse','people','bar') OR p NOT IN ('urgent','normal'))) THEN RAISE EXCEPTION 'Invalid message' USING ERRCODE='22023'; END IF;
- PERFORM set_config('app.tenant_id',t,true);
- INSERT INTO dumich_telegram.inbox(tenant_id,chat_id,message_id,update_id,department,priority) VALUES(t,c,m,u,d,p) ON CONFLICT DO NOTHING;
  RETURN true;
 END $$;
 
