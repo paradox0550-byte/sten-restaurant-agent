@@ -17,7 +17,7 @@ test("Graphite unified lifecycle without external services",async({page,context}
  await expect(page.locator("pre").filter({hasText:'"executionStatus": "done"'})).toBeVisible();
  await page.reload();
  await expect(page.locator('[data-unified="fact"]')).toBeVisible();
- await page.locator(".nav-workspace").filter({has:page.locator('[data-route="/integrations"]')}).locator("summary").click();
+ await expect(page.locator('.side-nav [data-route="/integrations"]')).toBeVisible();
  await page.locator('[data-route="/integrations"]').filter({visible:true}).first().click();
  await expect(page.locator("[data-core-check]")).toBeDisabled();
  await page.reload();
@@ -30,12 +30,13 @@ test("Graphite 2.0 mobile shell, honest report empty state and navigation",async
  await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  await page.goto("http://127.0.0.1:4173/home?fixture=1");
- await expect(page.locator(".graphite-dashboard .kpi-card")).toHaveCount(7);
- await expect(page.getByLabel("Вид финансового учёта")).toBeDisabled();
- await expect(page.getByLabel("Вид финансового учёта").locator("option")).toHaveText(["Оперативные","Бухгалтерские"]);
+ await expect(page.locator(".graphite-dashboard .kpi-card")).toHaveCount(6);
+ await expect(page.getByRole("heading",{name:"Контроль исполнения"})).toBeVisible();
+ await expect(page.getByLabel("Вид финансового учёта")).toHaveCount(0);
  await expect(page.getByLabel("Объект дашборда")).toBeDisabled();
  await expect(page.locator(".graphite-dashboard .kpi-empty").first()).toHaveText("—");
  await expect(page.locator(".mobile-nav-item")).toHaveCount(5);
+ await expect(page.locator(".mobile-nav [data-route]")).toHaveText(["Главная","Задачи","Финансы","ALEX"]);
  expect(await page.locator(".card").first().evaluate(e=>getComputedStyle(e).backgroundColor)).toBe("rgb(17, 27, 34)");
  for(const path of ["/analytics","/objects","/tasks","/integrations","/finance","/knowledge","/guests","/alex"]){
   await page.goto("http://127.0.0.1:4173"+path+"?fixture=1");
@@ -55,7 +56,7 @@ test("Every business route has a working workspace shell, no fake records or ext
  for(const m of ["operations","people","marketing","audits","communications","finance","guests"]){
   await page.goto("http://127.0.0.1:4173/"+m+"?fixture=1");
   await expect(page.locator(".business-workspace:not(.finance-periods)")).toBeVisible();
-  if(m==="finance"){await expect(page.locator(".finance-periods")).toBeVisible();await expect(page.getByRole("heading",{name:"Бухгалтерский отчёт и закрытие месяца"})).toBeVisible();await expect(page.locator("[data-finance-period-action]")).toHaveCount(0);}
+  if(m==="finance"){await expect(page.locator(".finance-periods")).toHaveCount(0);await expect(page.locator(".section-index button")).toHaveCount(5);await page.locator('[data-scroll-section="finance-investment"]').click();await expect(page.locator("#finance-investment")).toBeFocused();await expect(page.locator("[data-finance-period-action]")).toHaveCount(0);}
   await expect(page.locator('[data-business-filter="'+m+'"]')).toBeVisible();
   await expect(page.locator('[data-business-filter="'+m+'"] button')).toBeDisabled();
   await expect(page.locator(".business-record")).toHaveCount(0);
@@ -208,8 +209,8 @@ for(const width of [375,430,768,1440])test("One scoped connection center at "+wi
  expect(await center.evaluate(x=>x.scrollWidth<=x.clientWidth+1)).toBeTruthy();
  if(width<500){
   await page.locator('[data-action="more"]').click();
-  await expect(page.locator("#more-drawer .nav-group-label")).toHaveCount(4);
-  await expect(page.locator("#more-drawer")).not.toContainText("Маркетинг");
+  await expect(page.locator("#more-drawer .nav-group-label")).toHaveCount(3);
+  await expect(page.locator('#more-drawer [data-route="/marketing"]')).toBeVisible();
   await page.locator('#more-drawer [data-route="/objects"]').click();
   await expect(page.locator("#more-drawer")).toBeHidden();
   await page.goBack();await expect(center).toBeVisible();
@@ -476,4 +477,52 @@ test("Mobile version check detects stale HTML and only reloads on confirmation",
  page.once("dialog",dialog=>dialog.accept());
  await notice.getByText("Обновить",{exact:true}).click();
  await page.waitForURL(u=>u.pathname==="/settings"&&u.searchParams.get("build")===sha&&u.searchParams.has("refresh"));
+});
+
+test("Director navigation reaches every workspace and stage two stays disabled",async({page,context})=>{
+ const origin="http://127.0.0.1:4173";
+ await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto(origin+"/home?fixture=1");
+ const paths=await page.locator(".side-nav [data-route]").evaluateAll(els=>els.map(x=>x.dataset.route));
+ expect(paths.length).toBe(15);
+ expect(new Set(paths).size).toBe(15);
+ await page.setViewportSize({width:375,height:812});
+ await page.locator('[data-action="more"]').click();
+ const mobile=await page.locator(".mobile-nav [data-route],#more-drawer [data-route]").evaluateAll(els=>els.map(x=>x.dataset.route));
+ expect(mobile.sort()).toEqual(paths.sort());
+ await expect(page.locator('[data-action="more"]')).toHaveAttribute("aria-expanded","true");
+ await page.keyboard.press("Escape");
+ await expect(page.locator("#more-drawer")).toBeHidden();
+ await page.locator('.mobile-nav [data-route="/finance"]').click();
+ await expect(page.locator("#finance-journal")).toBeVisible();
+ await expect(page.locator(".finance-periods")).toHaveCount(0);
+});
+
+for(const [width,height,name] of [[1440,1000,"desktop"],[430,932,"mobile"]])test("Director visual preview with synthetic data "+name,async({page,context})=>{
+ const origin="http://127.0.0.1:4173";
+ const failures=[];page.on("pageerror",e=>failures.push(e.message));
+ await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ await page.route(/\/app\.js(?:\?|$)/,async route=>{
+  const response=await route.fetch();
+  const body=(await response.text()).replace('function dashboardAllowed(){return !LOCAL_FIXTURE&&["owner","admin"].includes(currentRole);}','function dashboardAllowed(){return LOCAL_FIXTURE;}')+`
+ if(LOCAL_FIXTURE){
+  const ob="00000000-0000-4000-8000-000000000001", s=dashboardState();
+  currentOrganization={id:"synthetic",name:"Демонстрационные данные"};
+  Object.assign(s,{attempted:true,objectId:ob,objects:[{id:ob,name:"Демонстрационный ресторан",active:true}],start:"2026-12-01",end:"2026-12-02"});
+  s.summary=summarizeJournalFinance({total:2,records:["2026-12-01","2026-12-02"].map(workDate=>({objectId:ob,workDate,status:"done",payload:{currency:"RUB",taxBasis:"Без НДС",revenue:621250,cost:175000,labor:202500,rent:35000,other:87500}}))},{objectId:ob,start:s.start,end:s.end});
+  nativeBoards={epoch:sessionEpoch,boards:[],detail:{id:"synthetic",objectId:ob,tasks:[{status:"open",dueAt:"2000-01-01"},{status:"open",dueAt:null},{status:"done",dueAt:null}]},error:"",busy:false};
+  render();
+  document.querySelector(".director-header p").textContent="Демонстрационные данные · не фактический отчёт";
+ }`;
+  await route.fulfill({response,body});
+ });
+ await page.setViewportSize({width,height});
+ await page.goto(origin+"/home?fixture=1");
+ await expect(page.locator(".scope-object select")).toHaveValue("00000000-0000-4000-8000-000000000001");
+ await expect(page.locator(".kpi-empty").first()).toContainText(/1[\s\u00a0\u202f]242[\s\u00a0\u202f]500/);
+ await expect(page.locator(".director-tasks")).toContainText("Просрочено");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await page.screenshot({path:"test-results/coo-redesign/"+name+".png",fullPage:true,animations:"disabled"});
+ expect(failures).toEqual([]);
 });

@@ -59,7 +59,7 @@ const NAV = [
   },
   {
     "id": "alex",
-    "label": "Алекс — ИИ-ассистент",
+    "label": "ALEX",
     "path": "/alex",
     "icon": "spark",
     "mobile": true
@@ -72,13 +72,13 @@ const NAV = [
   },
   {
     "id": "operations",
-    "label": "Операционное управление",
+    "label": "Операции",
     "path": "/operations",
     "icon": "clipboard"
   },
   {
     "id": "tasks",
-    "label": "Доски и задачи",
+    "label": "Задачи",
     "path": "/tasks",
     "icon": "check",
     "mobile": true
@@ -109,7 +109,7 @@ const NAV = [
   },
   {
     "id": "knowledge",
-    "label": "Документы и база знаний",
+    "label": "Документы и знания",
     "path": "/knowledge",
     "icon": "book"
   },
@@ -121,14 +121,14 @@ const NAV = [
   },
   {
     "id": "analytics",
-    "label": "Отчёты и прогнозирование",
+    "label": "Аналитика и отчёты",
     "path": "/analytics",
     "icon": "chart",
     "mobile": true
   },
   {
     "id": "integrations",
-    "label": "Центр интеграций",
+    "label": "Интеграции",
     "path": "/integrations",
     "icon": "plug"
   },
@@ -141,27 +141,20 @@ const NAV = [
   },
   {
     "id": "settings",
-    "label": "Настройки и безопасность",
+    "label": "Настройки и доступ",
     "path": "/settings",
     "icon": "settings"
   }
 ];
-const MOBILE = ["home", "analytics", "alex", "tasks", "more"];
+const MOBILE = ["home","tasks","finance","alex","more"];
 const NAV_GROUPS=[
- ["Главная",["home"]],
- ["Бизнес",["analytics","finance","guests","marketing"]],
- ["Операции",["operations","people","audits","communications"]],
- ["ALEX",["alex"]],
- ["Задачи",["tasks"]],
- ["Управление",["objects","knowledge","integrations","settings"]]
+ ["Рабочий день",["home","tasks","alex"]],
+ ["Управление бизнесом",["finance","operations","people","guests","marketing","audits","communications"]],
+ ["Аналитика и знания",["analytics","knowledge"]],
+ ["Администрирование",["objects","integrations","settings"]]
 ];
-const MORE_GROUPS=[
- ["Организация",[["objects","Компании и рестораны"],["settings","Сотрудники и доступ","access"]]],
- ["Операции",[["operations","Операционный контроль"],["audits","Аудиты"],["people","Персонал"],["communications","Рабочие коммуникации"]]],
- ["Ресурсы",[["knowledge","Документы"],["integrations","Интеграции"]]],
- ["Настройки",[["settings","Профиль"],["settings","Безопасность","security"],["integrations","Уведомления","notify"],["integrations","Расширенная диагностика","advanced"]]]
-];
-const MOBILE_LABELS={home:"Главная",alex:"ALEX",tasks:"Задачи",analytics:"Бизнес"};
+const MORE_GROUPS=NAV_GROUPS.map(([label,ids])=>[label,ids.filter(id=>!MOBILE.includes(id)).map(id=>[id,NAV.find(n=>n.id===id).label])]).filter(([,rows])=>rows.length);
+const MOBILE_LABELS={home:"Главная",alex:"ALEX",tasks:"Задачи",finance:"Финансы"};
 const app = document.querySelector("#app");
 const BASE_PATH = document.querySelector('meta[name="app-base-path"]')?.content || "/";
 const appUrl = path => `${BASE_PATH}${String(path).replace(/^\/+/, "")}${LOCAL_FIXTURE?"?fixture=1":""}`;
@@ -183,6 +176,8 @@ let noticeOpen = false;
 let profileOpen = false;
 let moreOpen = false;
 const CONFIG = LOCAL_FIXTURE ? {} : (window.DUMICH_CONFIG || {});
+// Monthly closing is stage two; do not expose controls or call a missing migration.
+const FINANCE_PERIOD_UI=CONFIG.financePeriodsEnabled===true;
 const API_BASE = String(CONFIG.apiBaseUrl || "").replace(/\/$/, "");
 const neonAuth = CONFIG.neonAuthBaseUrl ? createInternalNeonAuth(CONFIG.neonAuthBaseUrl) : null;
 const authClient = neonAuth?.adapter || null;
@@ -452,39 +447,37 @@ async function sendChat(text) {
 const icon = (name, cls = "") => `<svg class="icon icon--${name} ${cls}" aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`;
 const brandMark = () => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-dumich"></use></svg>`;
 const navItem = (item, compact = false) => `<a class="nav-link ${activePath === item.path ? "is-active" : ""} ${compact ? "nav-link--mobile" : ""}" href="${appUrl(item.path)}" data-route="${item.path}" aria-current="${activePath === item.path ? "page" : "false"}">${icon(item.icon)}<span>${item.label}</span></a>`;
-const statusPill = () => `<span class="system-status" role="status" aria-label="Рабочее пространство"><span>Рабочее пространство</span></span>`;
-const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") => `<div class="page-heading"><div class="eyebrow">${eyebrow}</div><h1>${label}</h1></div>`;
+const navVisible = id => id!=="integrations"||LOCAL_FIXTURE||["owner","admin"].includes(currentRole);
+const pageTitle = label => `<div class="page-heading"><h1>${label}</h1></div>`;
 
 function sidebar() {
   return `<aside class="sidebar">
     <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная">
-      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>${buildLabel||"ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ"}</small></span>
+      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>Операционное управление</small></span>
     </a>
-    <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>{const items=ids.map(id=>NAV.find(n=>n.id===id));return items.length===1?navItem({...items[0],label}):`<details class="nav-workspace" ${items.some(n=>n.path===activePath)?"open":""}><summary class="nav-link">${icon(items[0].icon)}<span>${label}</span>${icon("chevron")}</summary>${items.map(n=>navItem(n)).join("")}</details>`;}).join("")}</nav>
+    <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>`<div class="nav-section"><div class="nav-group-label">${label}</div>${ids.filter(navVisible).map(id=>navItem(NAV.find(n=>n.id===id))).join("")}</div>`).join("")}</nav>
     <button class="profile-button" data-action="profile"><span class="avatar">D</span><span class="profile-copy"><b>Профиль</b><small>Настройки аккаунта</small></span>${icon("chevron")}</button>
   </aside>`;
 }
 function topbar() {
   return `<header class="topbar">
     <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>${buildLabel||"by DUMICH AI"}</small></span></a>
-    <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
+    <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Найти раздел…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
-      ${statusPill()}
-      <span class="topbar-divider"></span>
+      <span class="organization-label">${escapeHtml(currentOrganization?.name||"")}</span>
       <span class="date-label">${icon("calendar")}<span id="today-label"></span></span>
-      <button class="icon-button" data-action="notifications" aria-label="Уведомления">${icon("bell")}<i class="notification-dot"></i></button>
+      <button class="icon-button" data-action="notifications" aria-label="Уведомления">${icon("bell")}</button>
       <button class="icon-button profile-icon" data-action="profile" aria-label="Профиль">${icon("user")}</button>
     </div>
     <div class="popover notice-popover" id="notice-popover" hidden><b>Уведомления</b><p>Пока нет подключённых источников событий.</p></div>
     <div class="popover profile-popover" id="profile-popover" hidden><b>${escapeHtml(authSession?.user?.name || authSession?.user?.email || "Профиль")}</b><span>${escapeHtml(currentOrganization?.name || currentOrganization?.id || "Организация")}</span><a href="${appUrl("/settings")}" data-route="/settings">Настройки</a><a href="${appUrl("/integrations")}" data-route="/integrations">Подключения</a><button data-action="signout">Выйти</button></div>
   </header>`;
 }
-function alexFeature() {
-  return `<section class="card alex-feature">
-    <div class="alex-art" aria-hidden="true"><div class="orb"></div><div class="wave wave-a"></div><div class="wave wave-b"></div><div class="wave wave-c"></div></div>
-    <div class="alex-content"><div class="alex-kicker">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><div class="alex-title-row"><h2>АЛЕКС — ПОМОЩНИК РУКОВОДИТЕЛЯ</h2><span class="status-tag status-tag--muted"><i></i> Управленческий анализ</span></div>
-    <p>Единое рабочее пространство для анализа, управленческих решений и контроля исполнения.</p>
-    <a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть АЛЕКСА ${icon("arrow")}</a></div>
+function alexFeature(available=false) {
+  return `<section class="card director-alex">
+    <div class="director-panel-head"><span class="director-icon">${icon("spark")}</span><h2>ALEX</h2></div>
+    <p>Проанализируйте показатели и подготовьте управленческие решения.</p>
+    <div class="director-actions"><a class="outline-button" href="${appUrl("/alex")}" data-route="/alex">Открыть ALEX ${icon("arrow")}</a><button type="button" data-management-share ${available?"":"disabled"}>Разобрать показатели</button></div>
   </section>`;
 }
 
@@ -504,6 +497,7 @@ async function loadDashboard(change=null){
   Object.assign(s,change);
   if(switching&&s.mode==="accounting"){const d=new Date(s.start),last=new Date(s.end);if(Number.isFinite(d.getTime())&&Number.isFinite(last.getTime())){s.start=s.start.slice(0,8)+"01";s.end=monthEnd(s.end.slice(0,8)+"01");if(s.start===moscowMonth()){const prev=new Date(s.start);prev.setUTCMonth(prev.getUTCMonth()-1);s.start=prev.toISOString().slice(0,10);s.end=monthEnd(s.start);}}}
  }
+ if(!FINANCE_PERIOD_UI)s.mode="operational";
  const {start,end}=s;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start||(Date.parse(end)-Date.parse(start))/86400000>366){s.error="Проверьте период (до 366 дней).";s.summary=null;render();return;}
  const epoch=sessionEpoch;
@@ -541,9 +535,16 @@ async function loadDashboard(change=null){
 }
 function dashboardSelector(){
  const s=dashboardState(),disabled=s.busy||!dashboardAllowed()?"disabled":"";
- const reason={whole_months:"Бухгалтерские показатели доступны только за полные календарные месяцы.",not_approved:"Не все выбранные месяцы утверждены. Откройте закрытие месяца в разделе «Финансы».",empty:"За выбранный период нет действующих финансовых записей.",truncated:"Более 200 записей: сократите период.",scope:"Проверьте соответствие записей выбранному объекту.",duplicate:"Есть несколько записей за один день. Проверьте журнал, чтобы не удвоить показатели.",basis:"Валюта или учёт НДС различаются. Суммирование отключено."};
- const f=s.summary?.finance;
- return `<section class="card dashboard-scope"><h2>Объект и период</h2><form data-dashboard-scope><label>Учёт<select name="mode" aria-label="Вид финансового учёта" ${disabled}><option value="operational" ${s.mode==="operational"?"selected":""}>Оперативные</option><option value="accounting" ${s.mode==="accounting"?"selected":""}>Бухгалтерские</option></select></label><label>Объект<select name="objectId" aria-label="Объект дашборда" ${disabled}><option value="">Выберите объект</option>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===s.objectId?"selected":""}>${escapeHtml(o.name+(o.active?"":" (неактивен)"))}</option>`).join("")}</select></label><label>С<input type="date" name="start" value="${escapeHtml(s.start)}" required ${disabled}></label><label>По<input type="date" name="end" value="${escapeHtml(s.end)}" required ${disabled}></label><button type="submit" ${disabled}>${icon("chart")} Обновить</button></form><p role="status">${escapeHtml(!dashboardAllowed()?"Финансовый журнал доступен владельцу и администратору.":s.busy?"Загрузка сохранённых данных…":s.error||(!s.objectId?"Выберите объект для расчёта.":f?(s.mode==="accounting"?"Утверждённые отчёты · "+s.summary.records+" мес. · "+(s.summary.pendingCorrections?"есть версии на пересмотре · ":""):"Финансовый журнал · "+s.summary.days+" дней с записями · ")+f.taxBasis:reason[s.summary?.reason]||""))}</p><p>Сводные объекты выбираются отдельно от ресторанов. Пустые показатели не считаются нулём.</p></section>`;
+ const reason={whole_months:"Бухгалтерские показатели доступны только за полные календарные месяцы.",not_approved:"Не все выбранные месяцы утверждены.",empty:"За выбранный период нет записей.",truncated:"Более 200 записей: сократите период.",scope:"Проверьте объект.",duplicate:"Есть несколько записей за день.",basis:"Валюта или учёт НДС различаются. Суммирование отключено."};
+ const f=s.summary?.finance,check=s.summary?.reason==="ok";
+ const status=!dashboardAllowed()?"Данные доступны владельцу и администратору.":s.busy?"Загрузка…":s.error||(!s.objectId?"Выберите объект.":f?(s.mode==="accounting"?"Утверждённые отчёты · "+s.summary.records+" мес. · "+(s.summary.pendingCorrections?"есть версии на пересмотре · ":""):"Финансовый журнал · "+s.summary.days+" дней с записями · ")+f.taxBasis:reason[s.summary?.reason]||"");
+ return `<section class="card dashboard-scope director-scope" aria-label="Объект и период отчёта">
+ <form data-dashboard-scope>
+ <label class="scope-object">Объект<select name="objectId" aria-label="Объект дашборда" ${disabled}><option value="">Выберите объект</option>${s.objects.map(o=>`<option value="${escapeHtml(o.id)}" ${o.id===s.objectId?"selected":""}>${escapeHtml(o.name+(o.active?"":" (неактивен)"))}</option>`).join("")}</select></label>
+ ${FINANCE_PERIOD_UI?`<label>Учёт<select name="mode" aria-label="Вид финансового учёта" ${disabled}><option value="operational" ${s.mode==="operational"?"selected":""}>Оперативные</option><option value="accounting" ${s.mode==="accounting"?"selected":""}>Бухгалтерские</option></select></label>`:""}
+ <label>С<input type="date" name="start" value="${escapeHtml(s.start)}" required ${disabled}></label><label>По<input type="date" name="end" value="${escapeHtml(s.end)}" required ${disabled}></label>
+ <button class="scope-refresh" type="submit" ${disabled}>Обновить</button></form>
+ <p class="scope-status ${check?"scope-status--ready":""}" role="status">${escapeHtml(status)}</p></section>`;
 }
 document.addEventListener("submit",e=>{const f=e.target;if(!f.matches("[data-dashboard-scope]"))return;e.preventDefault();const d=new FormData(f);void loadDashboard({mode:String(d.get("mode")||"operational"),objectId:String(d.get("objectId")||""),start:String(d.get("start")||""),end:String(d.get("end")||"")});});
 document.addEventListener("change",e=>{const f=e.target.closest("[data-dashboard-scope]");if(!f||!["objectId","mode"].includes(e.target.name))return;if(f.checkValidity())f.requestSubmit();});
@@ -569,23 +570,41 @@ function overviewKpi(label,value,glyph,note,unit=""){
  const shown=typeof value==="number"&&Number.isFinite(value)?value.toLocaleString("ru-RU",{maximumFractionDigits:2})+(unit?" "+ruCurrency(unit):""):"—";
  return `<article class="card kpi-card"><div class="kpi-top"><span>${label}</span>${icon(glyph)}</div><div class="kpi-empty">${escapeHtml(shown)}</div><p>${escapeHtml(note)}</p></article>`;
 }
+function sectionIndex(items){return `<nav class="section-index" aria-label="Разделы страницы">${items.map(([id,label])=>`<button type="button" data-scroll-section="${id}">${label}</button>`).join("")}</nav>`;}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-scroll-section]");if(!b)return;const el=document.getElementById(b.dataset.scrollSection);if(el){el.scrollIntoView({block:"start",behavior:"auto"});el.focus({preventScroll:true});}});
 function quickLinks(items){
  return `<div class="quick-actions">${items.map(([path,glyph,label])=>`<a class="quick-action" href="${appUrl(path)}" data-route="${path}">${icon(glyph)}<span>${label}</span></a>`).join("")}</div>`;
 }
 function dashboard() {
- const o=managementOverview(),f=o.finance,b=o.operations;
- const s=dashboardState(),object=s.objects.find(o=>o.id===s.objectId);const scope=f?"Источник: "+(s.mode==="accounting"?"утверждённый бухгалтерский отчёт":"финансовый журнал")+" · "+(object?.name||"Объект")+" · "+f.period.start+" — "+f.period.end:"Выберите объект и период для финансовой сводки";
- const hour=new Date().getHours(),greeting=hour<6?"Доброй ночи":hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
- return `<main class="workspace graphite-dashboard">
- <section class="welcome-row"><div>${pageTitle(greeting,"УПРАВЛЕНЧЕСКИЙ ЦЕНТР")}<p class="page-subtitle">Ваш бизнес · доступные данные</p></div></section>
+ const o=managementOverview(),f=o.finance,b=o.operations,s=dashboardState();
+ const basis=f?.currency,source=s.mode==="accounting"?"Утверждённый отчёт":"Оперативный учёт";
+ const num=v=>typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("ru-RU",{maximumFractionDigits:2}):"—";
+ const metric=(label,v,glyph,unit=basis)=>overviewKpi(label,v,glyph,v==null?"Нет данных":source,unit);
+ return `<main class="workspace graphite-dashboard director-dashboard">
+ <div class="director-header"><div><h1>Обзор бизнеса</h1><p><span id="today-context"></span></p></div><a class="outline-button director-report-link" data-route="/analytics" href="${appUrl("/analytics")}">${icon("chart")} Отчёты</a></div>
  ${dashboardSelector()}
- <p class="page-subtitle">${escapeHtml(scope)}. Данные разных объектов и периодов не объединяются.</p>
- <section class="kpi-grid" aria-label="Ключевые показатели">${overviewKpi("Выручка",f?.revenue,"wallet",f?(s.mode==="accounting"?"Утверждённый отчёт":"Финансовый журнал"):"Нет данных",f?.currency)}${overviewKpi("Операционная прибыль",f?.operatingProfit,"chart",f?.operatingProfit==null?"Нет данных":(s.mode==="accounting"?"Утверждённый отчёт":"Финансовый журнал"),f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"database",f?.foodCost==null?"Нет данных":(s.mode==="accounting"?"Утверждённый отчёт":"Финансовый журнал"),"%")}${overviewKpi("ФОТ",f?.labor,"users",f?.labor==null?"Нет данных":(s.mode==="accounting"?"Утверждённый отчёт":"Финансовый журнал"),f?.currency)}${overviewKpi("ФОТ / выручка",f?.laborCost,"chart",f?.laborCost==null?"Нет данных":(s.mode==="accounting"?"Утверждённый отчёт":"Финансовый журнал"),"%")}${overviewKpi("Себестоимость",f?.cost,"receipt",f?.cost==null?"Нет данных":(s.mode==="accounting"?"Утверждённый отчёт":"Финансовый журнал"),f?.currency)}${s.mode==="accounting"?overviewKpi("Чистая прибыль",f?.netProfit,"chart",f?"Утверждённый отчёт":"Нет данных",f?.currency):""}${overviewKpi("Открытые задачи",b?.open,"check",b?"Выбранная доска":"Выберите доску")}</section>
+ <section class="director-metrics"><div class="director-section-head"><div><h2>Финансы</h2><p>${source}</p></div><a href="${appUrl("/finance")}" data-route="/finance">Подробнее ${icon("arrow")}</a></div>
+ <div class="kpi-grid" aria-label="Ключевые финансовые показатели">
+ ${metric("Выручка",f?.revenue,"wallet")}
+ ${metric("Операционная прибыль",f?.operatingProfit,"chart")}
+ ${metric("Себестоимость",f?.cost,"receipt")}
+ ${metric("ФОТ",f?.labor,"users")}
+ ${metric("Себестоимость / выручка",f?.foodCost,"database","%")}
+ ${metric("ФОТ / выручка",f?.laborCost,"chart","%")}
+ ${s.mode==="accounting"?metric("Чистая прибыль",f?.netProfit,"chart"):""}
+ </div></section>
  ${s.mode==="accounting"&&f?'<section class="card memory-card"><h2>Расходы утверждённого отчёта</h2><dl>'+[["Себестоимость",f.cost],["ФОТ",f.labor],["Аренда",f.rent],["Прочие операционные",f.other],["Внереализационные расходы",f.nonOperatingExpense],["Налог на прибыль",f.incomeTax]].map(([label,v])=>'<dt>'+label+'</dt><dd>'+(v==null?"—":escapeHtml(v.toLocaleString("ru-RU",{maximumFractionDigits:2})+" "+ruCurrency(f.currency)))+'</dd>').join("")+'</dl><a data-route="/finance" href="'+appUrl("/finance")+'">Статьи, сверка и архив</a></section>':""}
- <section><h2>Что сделать сейчас</h2>${quickLinks([["/tasks","plus","Открыть доски"],["/analytics","chart","Оценить бизнес"],["/operations","clipboard","Проверить операции"],["/alex","spark","Спросить ALEX"]])}</section>
- <section class="dashboard-grid">${alexFeature()}<article class="card"><h2>Требует внимания</h2><p>${b?.overdue==null?"Нет проверенных данных о просроченных задачах.":escapeHtml(String(b.overdue))+" · просрочено на выбранной доске"}</p><a class="outline-button" href="${appUrl("/tasks")}" data-route="/tasks">Открыть задачи ${icon("arrow")}</a></article></section>
- ${managementPanel()}
- <footer class="workspace-footer">${PRODUCT.workspaceSignature} <span>Если данных нет, показатель не рассчитывается.</span></footer></main>`;
+ <section class="director-decision-grid">
+  <article class="card director-tasks">
+   <div class="director-panel-head"><span class="director-icon">${icon("check")}</span><h2>Контроль исполнения</h2></div>
+   <div class="director-counts"><div><span>Открыто</span><strong>${num(b?.open)}</strong></div><div><span>Просрочено</span><strong class="${b?.overdue>0?"director-overdue":""}">${num(b?.overdue)}</strong></div><div><span>Выполнено</span><strong>${num(b?.completed)}</strong></div></div>
+   <p>${b?"Только выбранная доска и загруженные задачи.":"Выберите рабочую доску для этого объекта."}</p>
+   <a class="outline-button" href="${appUrl("/tasks")}" data-route="/tasks">Открыть задачи ${icon("arrow")}</a>
+  </article>
+  ${alexFeature(!!(f||b))}
+ </section>
+ <section class="director-workspaces"><h2>Рабочие разделы</h2>${quickLinks([["/operations","clipboard","Операции"],["/people","users","Персонал"],["/guests","heart","Гости и лояльность"],["/marketing","megaphone","Маркетинг"],["/audits","shield","Аудиты"],["/objects","building","Организация и объекты"]])}</section>
+ </main>`;
 }
 
 let periodCompare={epoch:-1,form:{},objects:[],busy:false,result:null,error:""};
@@ -645,10 +664,9 @@ document.addEventListener("click",e=>{if(!e.target.closest("[data-compare-alex]"
 
 function reportsPage(){
  const o=managementOverview(),f=o.finance;
- return `<main class="workspace">${pageTitle("Бизнес","ПОКАЗАТЕЛИ И РЕШЕНИЯ")}<p class="page-subtitle">Доступные отчёты, показатели и инструменты анализа</p>
- <section class="kpi-grid">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Текущий отчёт":"Нет данных",f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"chart",f?"Текущий отчёт":"Нет данных","%")}</section>
- <section class="card"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","Доходы, расходы и инвестиции"],["/guests","users","Гости и лояльность","Посещения и ценность гостей"],["/marketing","chart","Маркетинг","Кампании и результаты"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
- ${periodComparisonPanel()}${businessUI.reportPanel()}${managementPanel()}<section class="card"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
+ return `<main class="workspace">${pageTitle("Аналитика и отчёты")}${sectionIndex([["report-sources","Источники"],["report-periods","Сравнение"],["report-journals","Журналы"],["report-management","Сводка"],["report-forecast","Прогноз"]])}
+ <section class="card workspace-section" id="report-sources" tabindex="-1"><h2>Источники и отчёты</h2><div class="report-links">${[["/finance","wallet","Финансы и экономика","Доходы, расходы и инвестиции"],["/guests","users","Гости и лояльность","Посещения и ценность гостей"],["/marketing","chart","Маркетинг","Кампании и результаты"],["/knowledge","book","Документы","Анализ доступных файлов"],["/integrations","link","Подключения","Источники данных и диагностика"]].map(([path,glyph,label,desc])=>`<a class="report-link" href="${appUrl(path)}" data-route="${path}"><span class="section-symbol">${icon(glyph)}</span><div><b>${label}</b><small>${desc}</small></div>${icon("arrow")}</a>`).join("")}</div></section>
+ <div class="workspace-section" id="report-periods" tabindex="-1">${periodComparisonPanel()}</div><div class="workspace-section" id="report-journals" tabindex="-1">${businessUI.reportPanel()}</div><div class="workspace-section" id="report-management" tabindex="-1">${managementPanel()}</div><section class="card workspace-section" id="report-forecast" tabindex="-1"><h2>Прогнозирование</h2><p>Сценарные инвестиционные расчёты доступны в финансовом разделе. Прогноз динамики выручки требует исторического ряда; автоматический прогноз пока недоступен.</p><a class="outline-button" href="${appUrl("/finance")}" data-route="/finance">Перейти к расчётам ${icon("arrow")}</a></section></main>`;
 }
 function memoryPage() {
  return `<main class="workspace memory-workspace">
@@ -860,10 +878,10 @@ function iikoLivePanel(){
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-iiko-snapshot]");if(!b||LOCAL_FIXTURE||iikoLive.busy)return;const objectId=b.form.elements.objectId.value;if(!objectId)return;const epoch=sessionEpoch;iikoLive={epoch,objectId,busy:true,report:null,error:""};try{const data=await apiRequest("/v1/finance/iiko/latest?objectId="+encodeURIComponent(objectId));if(epoch===sessionEpoch){iikoLive.report=data.snapshot?.report??null;if(!iikoLive.report)iikoLive.error="Загруженных данных пока нет";}}catch{if(epoch===sessionEpoch)iikoLive.error="Сохранённый отчёт недоступен";}finally{if(epoch===sessionEpoch){iikoLive.busy=false;if(activePath==="/finance")render();}}});
 document.addEventListener("submit",e=>{if(e.target.matches("[data-iiko-live]")){e.preventDefault();void loadIikoLive(e.target);}});
 function financePage() {
- return `<main class="workspace"><h1>Финансы и экономика</h1>${businessUI.panel("finance")}${financePeriodsUI.panel()}${iikoLivePanel()}<p>Расчёты в этом блоке выполняются на устройстве и не сохраняются. Передача сводки АЛЕКСУ только после отправки сообщения.</p>
- <section class="card memory-card"><h2>Доходы, расходы и показатели</h2><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Учёт НДС<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label>${financeTable()}<label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
- <section class="card memory-card"><h2>Отчёты iiko</h2><form class="memory-form" data-finance="iiko"><label>Вид отчёта<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель столбцов в текстовом файле<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа таблицы<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}${iikoReport?mappingForm(iikoReport):""}${financeResults.mapping||""}</section>
- <section class="card memory-card"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label>Начало проекта<input name="start" type="month" required></label><label>Выручка<select name="revenueBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label><label>Месяцев прогноза<input name="months" type="number" min="1" max="120" required></label>${[["revenue","Выручка в месяц"],["capex","Начальные инвестиции"],["foodCost","Себестоимость %"],["payroll","ФОТ %"],["undistributed","Операционные расходы %"],["fixed","Постоянные расходы %"],["discountRate","Дисконтирование %"],["profitTaxRate","Налог на прибыль %"],["vatRate","НДС %"]].map(([k,label])=>`<label>${label}<input name="${k}" type="number" min="0" step="any" required ${["foodCost","payroll","undistributed","fixed","profitTaxRate","vatRate"].includes(k)?`max="100"`:""}></label>`).join("")}<p>Ставки вводятся в процентах. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
+ return `<main class="workspace finance-workspace">${pageTitle("Финансы и экономика")}${sectionIndex([["finance-journal","Оперативный журнал"],["finance-iiko","iiko"],["finance-iiko-upload","Выгрузки"],["finance-calculations","Расчёты"],["finance-investment","Инвестиции"],...(FINANCE_PERIOD_UI?[["finance-close","Закрытие месяца"]]:[])])}<div class="workspace-section" id="finance-journal" tabindex="-1">${businessUI.panel("finance")}</div>${FINANCE_PERIOD_UI?`<div id="finance-close" class="workspace-section" tabindex="-1">${financePeriodsUI.panel()}</div>`:""}<div class="workspace-section" id="finance-iiko" tabindex="-1">${iikoLivePanel()}</div>
+ <section class="card memory-card workspace-section" id="finance-iiko-upload" tabindex="-1"><h2>Проверка выгрузок iiko</h2><form class="memory-form" data-finance="iiko"><label>Вид отчёта<select name="profile"><option value="sales_revenue">Продажи</option><option value="cost_prices">Закупочные цены</option><option value="incoming_invoices">Накладные</option><option value="labor_payroll">ФОТ</option><option value="pnl_expenses">Расходы</option></select></label><label>Файл выгрузки<input name="file" type="file" accept=".json,.csv,.xlsx" required></label><label>Разделитель столбцов в текстовом файле<select name="delimiter"><option value=";">;</option><option value=",">,</option></select></label><label>Номер листа таблицы<input name="sheet" type="number" min="1" value="1" required></label><button class="outline-button">Проверить выгрузку</button></form>${financeResults.iiko||""}${iikoReport?mappingForm(iikoReport):""}${financeResults.mapping||""}</section>
+ <section class="card memory-card workspace-section" id="finance-calculations" tabindex="-1"><h2>Доходы, расходы и показатели</h2><p>Локальные расчёты не сохраняются автоматически. Передача данных ALEX — только после отправки сообщения.</p><form class="memory-form" data-finance="pnl"><label>Объект<input name="scope" required></label><label>Период<input name="period" placeholder="2026-12" required></label><label>Валюта<input name="currency" placeholder="RUB" required></label><label>Учёт НДС<select name="taxBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label>${financeTable()}<label><input type="checkbox" name="confirm" required> Доходы положительные, расходы отрицательные; один объект и период</label><button class="outline-button">Рассчитать</button></form>${financeResults.pnl||""}</section>
+ <section class="card memory-card workspace-section" id="finance-investment" tabindex="-1"><h2>Инвестиционная модель · прогноз</h2><form class="memory-form" data-finance="investment"><label>Начало проекта<input name="start" type="month" required></label><label>Выручка<select name="revenueBasis" required><option value="">Выберите</option><option value="net">Без НДС</option><option value="gross">С НДС</option></select></label><label>Месяцев прогноза<input name="months" type="number" min="1" max="120" required></label>${[["revenue","Выручка в месяц"],["capex","Начальные инвестиции"],["foodCost","Себестоимость %"],["payroll","ФОТ %"],["undistributed","Операционные расходы %"],["fixed","Постоянные расходы %"],["discountRate","Дисконтирование %"],["profitTaxRate","Налог на прибыль %"],["vatRate","НДС %"]].map(([k,label])=>`<label>${label}<input name="${k}" type="number" min="0" step="any" required ${["foodCost","payroll","undistributed","fixed","profitTaxRate","vatRate"].includes(k)?`max="100"`:""}></label>`).join("")}<p>Ставки вводятся в процентах. Незаполненные допущения могут приниматься за ноль; проверяйте предупреждения.</p><button class="outline-button">Рассчитать прогноз</button></form>${financeResults.investment||""}</section></main>`;
 }
 const financeDetails = v => {
  const labels={...financeLabels,missing:"Недостающие данные",metrics:"Показатели",mapping:"Сопоставление столбцов",warnings:"Предупреждения",rejected:"Отклонённые строки",preview:"Пример строк",errors:"Ошибки",completeness:"Полнота данных",npv:"Чистая приведённая стоимость",irr:"Внутренняя норма доходности",payback:"Окупаемость",periods:"Периоды",value:"Значение",status:"Состояние",reason:"Причина",row:"Строка",column:"Столбец",amount:"Сумма",category:"Статья",source:"Источник",dimensions:"Разрезы",article:"Статья",id:"Номер",code:"Причина",message:"Описание"};
@@ -1834,18 +1852,18 @@ async function checkCore(){
 function placeholderPage(){return `<main class="workspace">${pageTitle("Страница не найдена")}<section class="card"><p>Проверьте адрес или вернитесь в рабочий центр.</p><a class="outline-button" href="${appUrl("/home")}" data-route="/home">На главную</a></section></main>`;}
 function mobileNav() {
  const items = MOBILE.map(id => {
-   if (id === "more") return `<button class="mobile-nav-item ${moreOpen ? "is-active" : ""}" data-action="more">${icon("menu")}<span>Ещё</span></button>`;
+   if (id === "more") return `<button class="mobile-nav-item ${moreOpen||!MOBILE.some(i=>NAV.find(n=>n.id===i)?.path===activePath) ? "is-active" : ""}" data-action="more" aria-expanded="${moreOpen}" aria-controls="more-drawer">${icon("menu")}<span>Ещё</span></button>`;
    const item = NAV.find(n => n.id === id);
-   return `<a class="mobile-nav-item ${activePath === item.path ? "is-active" : ""}" href="${appUrl(item.path)}" data-route="${item.path}">${icon(item.icon)}<span>${MOBILE_LABELS[item.id]||item.label}</span></a>`;
+   return `<a class="mobile-nav-item ${activePath === item.path ? "is-active" : ""}" href="${appUrl(item.path)}" data-route="${item.path}" aria-current="${activePath===item.path?"page":"false"}">${icon(item.icon)}<span>${MOBILE_LABELS[item.id]||item.label}</span></a>`;
  }).join("");
- return `<nav class="mobile-nav" aria-label="Мобильная навигация">${items}</nav><div class="more-drawer" id="more-drawer" ${moreOpen ? "" : "hidden"}><div class="drawer-head"><b>Все разделы</b><button data-action="more-close" aria-label="Закрыть">×</button></div>${MORE_GROUPS.map(([label,rows])=>`<div class="nav-group-label">${label}</div>${rows.filter(([id])=>id!=="integrations"||LOCAL_FIXTURE||["owner","admin"].includes(currentRole)).map(([id,title,section])=>{
+ return `<nav class="mobile-nav" aria-label="Мобильная навигация">${items}</nav><div class="more-drawer" id="more-drawer" ${moreOpen ? "" : "hidden"}><div class="drawer-head"><b>Все разделы</b><button data-action="more-close" aria-label="Закрыть">×</button></div>${MORE_GROUPS.map(([label,rows])=>`<div class="nav-group-label">${label}</div>${rows.filter(([id])=>navVisible(id)).map(([id,title,section])=>{
  const item=NAV.find(n=>n.id===id);
- return `<a class="nav-link nav-link--mobile" data-route="${item.path}" data-section="${section||''}" href="${appUrl(item.path)}${section?'#'+section:''}">${icon(item.icon)}<span>${title}</span></a>`;
+ return `<a class="nav-link nav-link--mobile ${activePath===item.path?"is-active":""}" aria-current="${activePath===item.path?"page":"false"}" data-route="${item.path}" data-section="${section||''}" href="${appUrl(item.path)}${section?'#'+section:''}">${icon(item.icon)}<span>${title}</span></a>`;
  }).join("")}`).join("")}</div>`;
 }
 function setDates() {
  const now = new Date();
- const fmt = new Intl.DateTimeFormat("ru-RU", {day:"numeric", month:"short", year:"numeric"});
+ const fmt = new Intl.DateTimeFormat("ru-RU", {timeZone:"Europe/Moscow",day:"numeric", month:"short", year:"numeric"});
  const date = fmt.format(now);
  const a = document.querySelector("#today-label");
  const b = document.querySelector("#today-context");
@@ -2060,7 +2078,7 @@ function render() {
  setDates();
  if(activePath==="/finance")restoreFinanceDrafts();
  businessUI.ensure(activePath.slice(1));
- financePeriodsUI.ensure();
+ if(FINANCE_PERIOD_UI)financePeriodsUI.ensure();
  if(activePath==="/home"&&dashboardAllowed()&&!dashboardState().attempted&&!dashboardState().busy)queueMicrotask(()=>{if(activePath==="/home"&&dashboardAllowed()&&!dashboardState().attempted)void loadDashboard();});
  if(["/settings","/tasks"].includes(activePath)&&!LOCAL_FIXTURE&&["owner","admin"].includes(currentRole)&&staff.epoch!==sessionEpoch)queueMicrotask(()=>{if(authSession?.user&&staff.epoch!==sessionEpoch)void loadStaff();});
  if(activePath==="/tasks"&&nativeBoards.epoch!==sessionEpoch&&!LOCAL_FIXTURE)queueMicrotask(()=>{if(activePath==="/tasks"&&authSession?.user&&nativeBoards.epoch!==sessionEpoch)void boardAction("list");});
@@ -2123,8 +2141,8 @@ document.addEventListener("click", event => {
    document.querySelector("#profile-popover").hidden = !profileOpen;
    document.querySelector("#notice-popover").hidden = true;
  }
- if (action === "more") { moreOpen = !moreOpen; document.querySelector("#more-drawer").hidden = !moreOpen; }
- if (action === "more-close") { moreOpen = false; document.querySelector("#more-drawer").hidden = true; }
+ if (action === "more") { moreOpen = !moreOpen; document.querySelector("#more-drawer").hidden = !moreOpen; document.querySelector('[data-action="more"]')?.setAttribute("aria-expanded",String(moreOpen)); }
+ if (action === "more-close") { moreOpen = false; document.querySelector("#more-drawer").hidden = true; document.querySelector('[data-action="more"]')?.setAttribute("aria-expanded","false"); }
  if (action === "new-conversation") createConversation();
  if (action === "signout") {
    const token=yandexToken;
@@ -2192,7 +2210,7 @@ document.addEventListener("input", event => {
  const q = event.target.value.trim().toLocaleLowerCase("ru");
  const box = document.querySelector("#search-results");
  if (!q) { box.hidden = true; box.innerHTML = ""; return; }
- const matches = NAV.filter(n => n.label.toLocaleLowerCase("ru").includes(q));
+ const matches = NAV.filter(n => navVisible(n.id)&&n.label.toLocaleLowerCase("ru").includes(q));
  box.innerHTML = matches.length ? matches.map(n => `<a href="${appUrl(n.path)}" data-route="${n.path}">${icon(n.icon)}<span>${n.label}</span></a>`).join("") : `<p>Раздел не найден</p>`;
  box.hidden = false;
 });

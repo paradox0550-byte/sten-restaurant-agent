@@ -31,3 +31,10 @@ jobs:
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4173/index.html >/dev/null && break; sleep 1; done
           curl -fsS -H 'X-Local-Preview: 1' -H 'Authorization: Bearer fixture-manager' http://127.0.0.1:4173/__local/unified/fact | jq -e '.mode=="synthetic" and .finding.delta==5' >/dev/null
           npx playwright test tests/browser/graphite.spec.cjs --workers=1
+      - name: Upload synthetic director workspace previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coo-redesign-preview
+          path: test-results/coo-redesign/
+          if-no-files-found: ignore
