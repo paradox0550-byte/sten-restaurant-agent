@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {readChatgptAccess} from "./chatgpt-access.js";
 import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
 import {createPostgresTaskBoardRepository} from "../core/postgres-task-board-repository.js";
@@ -29,6 +30,7 @@ export const businessSpecs=[
  ["dumich_business_list","Список доступных предприятий организации.",{},[]],
  ["dumich_business_profile","Карточка выбранного предприятия.",{objectId:id},["objectId"]],
  ...journalSpecs.map(([m,d])=>["dumich_"+m,d,period,periodKeys]),
+ ["dumich_prepare_telegram_task","Подготовить черновик поручения для ручного подтверждения в Graphite. Не создаёт задачу и не отправляет сообщение.",{objectId:id,boardId:id,title:{type:"string",maxLength:200},criterion:{type:"string",maxLength:500},dueDate:date,priority:{type:"string",enum:["normal","high","critical"]}},["objectId","boardId","title","criterion","dueDate","priority"]],
  ["dumich_tasks","Доски, открытые поручения, сроки, просрочки, явные приоритеты и обезличенная загрузка по количеству задач выбранного объекта. Только доски с действующим членством; это срез, не оценка производительности или отчёт за прошлые сутки.",{objectId:id},["objectId"]],
  ["dumich_daily_report","Предварительный отчёт директору на текущую дату объекта: открытые задачи, просрочки, приёмка, приоритеты, обезличенная загрузка. События с начала ведения журнала показываются отдельно. Telegram не читается. Не отправляет сообщения.",{objectId:id},["objectId"]],
  ["dumich_telegram_issues","Только классифицированные операционные сигналы разрешённых и действующих рабочих групп, связанные с доступными досками выбранного предприятия; период UTC до 31 дня. Не является чтением переписки или ответов.",period,periodKeys],
@@ -44,6 +46,7 @@ export function validateBusinessToolArgs(name,args){
  if(!spec||!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).some(k=>!spec[3].includes(k))||spec[3].some(k=>!Object.hasOwn(args,k)))throw fail("invalid_arguments","Укажите только предусмотренные параметры.");
  if(spec[3].includes("objectId")&&!validBusinessId(args.objectId))throw fail("invalid_arguments","Выберите объект из списка предприятий.");
  if(spec[3].includes("start")&&(!validBusinessDate(args.start)||!validBusinessDate(args.end)||args.end<args.start||(Date.parse(args.end)-Date.parse(args.start))/86400000>365))throw fail("invalid_arguments","Укажите корректный период не более 366 дней.");
+ if(name==="dumich_prepare_telegram_task"&&(!validBusinessId(args.boardId)||!validBusinessDate(args.dueDate)||!/^20\d{2}-\d{2}-\d{2}$/.test(args.dueDate)||typeof args.title!=="string"||!args.title.trim()||args.title.length>200||typeof args.criterion!=="string"||!args.criterion.trim()||args.criterion.length>500||!["normal","high","critical"].includes(args.priority)))throw fail("invalid_arguments","Проверьте черновик поручения.");
  if(name==="dumich_remarked_analytics"&&(Date.parse(args.end)-Date.parse(args.start))/86400000>364)throw fail("invalid_arguments","Период до 365 дней включительно.");
  if(name==="dumich_telegram_issues"&&(Date.parse(args.end)-Date.parse(args.start))/86400000>30)throw fail("invalid_arguments","Период до 31 дня включительно (UTC).");
  return {...args,...(args.objectId?{objectId:args.objectId.toLowerCase()}:{})};
@@ -219,8 +222,9 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
  if(env.DUMICH_MCP_ACCESS_ENABLED!=="true")throw fail("forbidden","Доступ не настроен.");
  const grants=await readChatgptAccess(pool,actor);
  const allowed=new Map(grants.map(g=>[g.objectId,new Set(g.sections)]));
- const allowedSection=name==="dumich_remarked_analytics"?"marketing":name==="dumich_daily_report"?"tasks":name==="dumich_telegram_issues"?"communications":name.slice("dumich_".length);
+ const allowedSection=name==="dumich_prepare_telegram_task"?"tasks":name==="dumich_remarked_analytics"?"marketing":name==="dumich_daily_report"?"tasks":name==="dumich_telegram_issues"?"communications":name.slice("dumich_".length);
  if(args.objectId&&(!allowed.has(args.objectId)||(!["business_profile","business_audit"].includes(allowedSection)&&!allowed.get(args.objectId).has(allowedSection))))throw fail("forbidden","Разрешение на объект или раздел отсутствует.");
+ if(name==="dumich_prepare_telegram_task"&&(env.DUMICH_MCP_TELEGRAM_DRAFT_ENABLED!=="true"||env.DUMICH_TASK_BOARDS_ENABLED!=="true"||!allowed.get(args.objectId)?.has("communications")))throw fail("forbidden","Для черновика нужны разрешения tasks и communications.");
  if(name==="dumich_telegram_issues"&&!allowed.get(args.objectId)?.has("tasks"))throw fail("forbidden","Для связи Telegram с задачами нужны разрешения communications и tasks.");
  const registry=await createOrganizationRepository({pool,actor}).list();
  if(!registry.organization||registry.organization.id!==actor.tenantId)throw fail("forbidden","Организация недоступна.");
@@ -234,6 +238,16 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
   if(!object)throw fail("object_unavailable","Объект недоступен. Выберите его из списка предприятий.");
   const module=name.slice("dumich_".length);
   if(name==="dumich_business_profile")value={organization:registry.organization.name,object:profile(object)};
+  else if(name==="dumich_prepare_telegram_task"){
+   const repo=createPostgresTaskBoardRepository({pool,actor});
+   const board=(await repo.list()).find(b=>b.id===args.boardId.toLowerCase()&&b.objectId===object.id&&b.role==="owner");
+   if(!board)throw fail("object_unavailable","Выберите доступную доску ресторана, которой вы управляете.");
+   const delivery=await repo.telegram({boardId:board.id});
+   if(!Array.isArray(delivery?.routes)||delivery.routes.length===0)throw fail("object_unavailable","Нет разрешённых групп для доски.");
+   const draft={id:randomUUID(),objectId:object.id,boardId:board.id,title:args.title.trim(),criterion:args.criterion.trim(),due:args.dueDate,priority:args.priority};
+   const fragment=new URLSearchParams({taskDraft:JSON.stringify(draft)}).toString();
+   value={status:"draft_only",draft,boardTitle:board.title,availableRouteCount:delivery.routes.length,reviewUrl:"https://app.dumrauf.online/tasks#"+fragment,message:"Откройте ссылку в Graphite, выберите ответственного и разрешённую группу, проверьте срок и подтвердите. Задача ещё не создана, сообщение не отправлено."};
+  }
   else if(name==="dumich_remarked_analytics")value=await createConnectRuntime({pool,actor,env}).historicalGuestAnalytics(object.id,{start:args.start,end:args.end});
   else if(journalSpecs.some(([m])=>m===module))value=env.DUMICH_BUSINESS_ENABLED==="true"?await readJournal(pool,actor,module,args):unavailable();
   else if(name==="dumich_business_audit"){
