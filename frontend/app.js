@@ -66,7 +66,7 @@ const NAV = [
   },
   {
     "id": "tasks",
-    "label": "Задачи и поручения",
+    "label": "Доски и задачи",
     "path": "/tasks",
     "icon": "check",
     "mobile": true
@@ -228,7 +228,11 @@ function escapeHtml(value) {
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
 }
-function userError(value,status){
+function userError(value,status=value?.status){
+ const code=value?.code||value;
+ if(["tenant_membership_required","membership_required"].includes(code))return "Вход выполнен, но нет доступа к организации (403). Войдите под аккаунтом владельца или попросите администратора проверить привязку.";
+ if(["forbidden_origin","INVALID_ORIGIN"].includes(code))return "Адрес входа отклонён (403). Откройте приложение по ссылке ниже в обычном браузере.";
+ if(code==="EMAIL_NOT_VERIFIED")return "Подтвердите адрес электронной почты и повторите вход.";
  const s=String(value?.message||value||"");
  const labels={feature_disabled:"Раздел пока недоступен.",forbidden:"У вас нет прав на это действие.",record_conflict:"Запись уже изменена. Обновите данные.",invalid_record:"Проверьте заполненные поля.",invalid_filter:"Проверьте выбранный период.",invalid_credentials:"Неверная электронная почта или пароль.",tenant_membership_required:"Нет доступа к организации. Обратитесь к администратору."};
  if(labels[s])return labels[s];
@@ -254,7 +258,7 @@ function authScreen() {
       ${signup ? '<label>Имя<input name="name" autocomplete="name" required maxlength="120"></label>' : ''}
       <label>Электронная почта<input name="email" type="email" autocomplete="email" required></label>
       <label>Пароль<input name="password" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required></label>
-      ${authError ? `<div class="auth-error" role="alert">${escapeHtml(authError)}</div>` : ''}
+      ${authError ? `<div class="auth-error" role="alert">${escapeHtml(authError)} <a href="https://app.dumrauf.online/tasks/">Открыть доски на сайте</a></div>` : ''}
       <button class="auth-submit" type="submit" ${authBusy || !authClient || !API_BASE ? "disabled" : ""}>${authBusy ? "Проверяем…" : signup ? "Создать аккаунт" : "Войти"}</button>
     </form>
     ${!signup&&CONFIG.yandexAuthEnabled===true?'<div class="auth-divider">или</div><button class="auth-submit" type="button" data-yandex-signin><span class="yandex-logo" aria-hidden="true">Я</span>Войти через Яндекс</button>':""}
@@ -302,7 +306,8 @@ async function finishYandex(cb){
  const proof=sessionStorage.getItem("dumich.yandex.proof");sessionStorage.removeItem("dumich.yandex.proof");
  if(cb.error||!proof||!cb.ticket)throw Error("Вход через Яндекс не завершён. Попробуйте снова.");
  const r=await fetch(API_BASE+"/oauth/yandex/redeem",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ticket:cb.ticket,proof}),cache:"no-store",redirect:"error"});
- const d=await r.json();
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw Object.assign(Error(),{status:r.status,code:d.error});
  if(r.ok&&d.status==="link_required"&&/^[a-f0-9-]{36}$/.test(d.requestId))throw Error("Требуется подтверждение привязки администратором. Номер заявки: "+d.requestId);
  if(!r.ok||d.status!=="authenticated"||!/^dy1\.[A-Za-z0-9_-]{43}$/.test(d.token))throw Error("Не удалось завершить вход через Яндекс.");
  yandexToken=d.token;
@@ -324,7 +329,7 @@ async function restoreSession() {
       if(yandexCallback){const cb=yandexCallback;yandexCallback=null;return await finishYandex(cb);}
       if(yandexToken){const me=await apiRequest("/v1/me");return {session:{user:me.user},me};}
       const result = await authClient.getSession();
-      if (result?.error) throw new Error(result.error.message || "Ошибка сессии");
+      if (result?.error) throw result.error;
       const data = result?.data;
       const session = data?.session && data?.user ? { ...data.session, user: data.user } : null;
       if (!session?.user) return { session: null, me: null };
@@ -493,7 +498,7 @@ function dashboard() {
  <section class="welcome-row"><div>${pageTitle(greeting,"УПРАВЛЕНЧЕСКИЙ ЦЕНТР")}<p class="page-subtitle">Ваш бизнес · доступные данные</p></div></section>
  <p class="page-subtitle">${escapeHtml(scope)}. Данные разных объектов и периодов не объединяются.</p>
  <section class="kpi-grid" aria-label="Ключевые показатели">${overviewKpi("Выручка",f?.revenue,"wallet",f?"Загруженный отчёт":"Нет данных",f?.currency)}${overviewKpi("Операционная прибыль",f?.operatingProfit,"chart",f?.operatingProfit==null?"Нет данных":"Загруженный отчёт",f?.currency)}${overviewKpi("Доля себестоимости",f?.foodCost,"database",f?.foodCost==null?"Нет данных":"Загруженный отчёт","%")}${overviewKpi("Открытые задачи",b?.open,"check",b?"Выбранная доска":"Выберите доску")}</section>
- <section><h2>Что сделать сейчас</h2>${quickLinks([["/tasks","plus","Проверить задачи"],["/analytics","chart","Оценить бизнес"],["/operations","clipboard","Проверить операции"],["/alex","spark","Спросить ALEX"]])}</section>
+ <section><h2>Что сделать сейчас</h2>${quickLinks([["/tasks","plus","Открыть доски"],["/analytics","chart","Оценить бизнес"],["/operations","clipboard","Проверить операции"],["/alex","spark","Спросить ALEX"]])}</section>
  <section class="dashboard-grid">${alexFeature()}<article class="card"><h2>Требует внимания</h2><p>${b?.overdue==null?"Нет проверенных данных о просроченных задачах.":escapeHtml(String(b.overdue))+" · просрочено на выбранной доске"}</p><a class="outline-button" href="${appUrl("/tasks")}" data-route="/tasks">Открыть задачи ${icon("arrow")}</a></article></section>
  ${managementPanel()}
  <footer class="workspace-footer">${PRODUCT.workspaceSignature} <span>Если данных нет, показатель не рассчитывается.</span></footer></main>`;
@@ -958,7 +963,9 @@ async function boardAction(action,body={}){
   id=focus[2];boardFilters={};boardZone="";
  }
  if(id&&!list.boards.some(b=>b.id===id))id=null;
- if(!id&&list.boards.length===1)id=list.boards[0].id;
+ if(!id&&list.boards.length)id=list.boards.find(b=>b.id===mcpTaskDraft?.boardId)?.id||list.boards[0].id;
+ if(epoch!==sessionEpoch)return;
+ Object.assign(nativeBoards,{boards:list.boards,registry});
  if(id!==nativeBoards.detail?.id){boardZone="";boardFilters.person=boardFilters.due="";}
  if(epoch!==sessionEpoch)return;
  const detail=id?await apiRequest(root+"/"+encodeURIComponent(id)):null;
@@ -1202,7 +1209,7 @@ function nativeBoardPanel(){
  const draftPanel=mcpTaskDraft?`<section class="card"><h3>Черновик из ChatGPT</h3><p>${escapeHtml(mcpTaskDraft.title)}</p><p>Задача не создана. Проверьте поручение, назначьте сотрудника и выберите разрешённую группу Telegram.</p>${s.boards.some(b=>b.id===mcpTaskDraft.boardId&&b.objectId===mcpTaskDraft.objectId&&b.role==="owner")?`<button data-native-board="detail" data-board-id="${escapeHtml(mcpTaskDraft.boardId)}" ${disabled}>Открыть доску поручения</button>`:"<small>Откройте доску после проверки доступа.</small>"}<button type="button" data-mcp-draft-clear>Убрать черновик</button></section>`:"";
  const statuses=Object.entries(boardStatusLabels);
  const memberOptions=(selected)=>'<option value="">Не назначен</option>'+d.members.map(m=>`<option value="${escapeHtml(m.actorId)}" ${selected===m.actorId?"selected":""}>${escapeHtml(personName(m))}</option>`).join("");
- return `<section class="card memory-card"><h2>Рабочие доски</h2>${draftPanel}<button data-native-board="list" ${disabled}>Обновить</button><details><summary>Создать рабочую доску</summary><form data-native-form="create"><label>Название доски<input name="title" required maxlength="200"></label><button ${disabled}>Создать доску</button></form></details><div class="center-filters">${companies.length?`<select aria-label="Компания" data-board-filter="company"><option value="">Все компании</option>${opts(companies,boardFilters.company)}</select>`:""}${objects.length?`<select aria-label="Ресторан" data-board-filter="object"><option value="">Все рестораны</option>${opts(objects,boardFilters.object)}</select>`:""}</div><p role="status">${escapeHtml(s.error||(s.busy||s.epoch!==sessionEpoch&&!LOCAL_FIXTURE?"Загрузка досок…":!boards.length&&!d?"Нет доступных досок по выбранным условиям.":""))}</p>${boards.map(b=>`<button data-native-board="detail" data-board-id="${escapeHtml(b.id)}" ${disabled}>${escapeHtml(b.title)}</button>`).join("")}${d?`<h3>${escapeHtml(d.title)}</h3>${assignmentPreview(d)}<details><summary>Настройки доски и участники</summary><p>Участники: ${d.members.length}/5 · ${roles[d.role]||""}</p><p>Объект: ${escapeHtml(objects.find(o=>o.id===d.objectId)?.name||(d.objectId?"Привязан":"Не привязан"))}</p>${d.role==="owner"?`<form data-native-form="link"><label>Ресторан<select name="objectId"><option value="">Без привязки к ресторану</option>${opts(s.registry?.objects||[],d.objectId)}</select></label><button ${disabled}>Сохранить привязку</button></form><details><summary>Управление участниками</summary>${d.members.map(m=>`<p>${escapeHtml(personName(m))} · ${roles[m.role]}</p>${m.role!=="owner"?`<form data-native-form="member-change"><input type="hidden" name="actorId" value="${escapeHtml(m.actorId)}"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option><option value="remove">Исключить</option></select><button ${disabled}>Применить</button></form>`:""}`).join("")}${d.members.length<5?memberPicker(d):"<p>Заняты все пять мест.</p>"}</details>`:""}</details>${canEdit?`<form data-native-form="task"><input name="title" required maxlength="200" placeholder="Новая задача" value="${escapeHtml(draft?.title||"")}"><select name="assigneeId" required>${memberOptions(null)}</select>${decisionFields(draft||{})}<input type="hidden" name="requestId" value="${escapeHtml(draft?.id||crypto.randomUUID())}"><label><input type="checkbox" name="confirmed" required> Подтверждаю назначение и выбранный маршрут отправки</label><button>Добавить</button></form>`:""}${d.role==="owner"?boardImportPanel(d,disabled):""}${boardWorkspace(d,canEdit,memberOptions,statuses)}`:""}</section>`;
+ return `<section class="card memory-card"><h2>Рабочие доски</h2>${boardFilters.company||boardFilters.object?`<button data-reset-boards>Показать все доски (${s.boards.length})</button>`:""}${draftPanel}<button data-native-board="list" ${disabled}>Обновить</button><details><summary>Создать рабочую доску</summary><form data-native-form="create"><label>Название доски<input name="title" required maxlength="200"></label><button ${disabled}>Создать доску</button></form></details><div class="center-filters">${companies.length?`<select aria-label="Компания" data-board-filter="company"><option value="">Все компании</option>${opts(companies,boardFilters.company)}</select>`:""}${objects.length?`<select aria-label="Ресторан" data-board-filter="object"><option value="">Все рестораны</option>${opts(objects,boardFilters.object)}</select>`:""}</div><p role="status">${escapeHtml(s.error||(s.busy||s.epoch!==sessionEpoch&&!LOCAL_FIXTURE?"Загрузка досок…":!boards.length&&!d?"Нет доступных досок по выбранным условиям.":""))}</p>${boards.map(b=>`<button data-native-board="detail" data-board-id="${escapeHtml(b.id)}" aria-pressed="${d?.id===b.id}" ${disabled}>${escapeHtml(b.title)}</button>`).join("")}${d?`<h3>${escapeHtml(d.title)}</h3>${assignmentPreview(d)}<details><summary>Настройки доски и участники</summary><p>Участники: ${d.members.length}/5 · ${roles[d.role]||""}</p><p>Объект: ${escapeHtml(objects.find(o=>o.id===d.objectId)?.name||(d.objectId?"Привязан":"Не привязан"))}</p>${d.role==="owner"?`<form data-native-form="link"><label>Ресторан<select name="objectId"><option value="">Без привязки к ресторану</option>${opts(s.registry?.objects||[],d.objectId)}</select></label><button ${disabled}>Сохранить привязку</button></form><details><summary>Управление участниками</summary>${d.members.map(m=>`<p>${escapeHtml(personName(m))} · ${roles[m.role]}</p>${m.role!=="owner"?`<form data-native-form="member-change"><input type="hidden" name="actorId" value="${escapeHtml(m.actorId)}"><select name="role"><option value="editor">Редактор</option><option value="viewer">Наблюдатель</option><option value="remove">Исключить</option></select><button ${disabled}>Применить</button></form>`:""}`).join("")}${d.members.length<5?memberPicker(d):"<p>Заняты все пять мест.</p>"}</details>`:""}</details>${canEdit?`<form data-native-form="task"><input name="title" required maxlength="200" placeholder="Новая задача" value="${escapeHtml(draft?.title||"")}"><select name="assigneeId" required>${memberOptions(null)}</select>${decisionFields(draft||{})}<input type="hidden" name="requestId" value="${escapeHtml(draft?.id||crypto.randomUUID())}"><label><input type="checkbox" name="confirmed" required> Подтверждаю назначение и выбранный маршрут отправки</label><button>Добавить</button></form>`:""}${d.role==="owner"?boardImportPanel(d,disabled):""}${boardWorkspace(d,canEdit,memberOptions,statuses)}`:""}</section>`;
 }
 let draggedTask=null;
 document.addEventListener("dragstart",e=>{const c=e.target.closest('[data-drag-task][draggable="true"]');if(!c)return;draggedTask={taskId:c.dataset.dragTask,revision:c.dataset.revision,boardId:nativeBoards.detail?.id,epoch:sessionEpoch};e.dataTransfer.setData("text/plain",c.dataset.dragTask);e.dataTransfer.effectAllowed="move";});
@@ -1210,7 +1217,7 @@ document.addEventListener("dragover",e=>{const l=e.target.closest("[data-drop-st
 document.addEventListener("dragleave",e=>{const l=e.target.closest("[data-drop-status]");if(l&&!l.contains(e.relatedTarget))l.classList.remove("drop-ready");});
 document.addEventListener("dragend",()=>{draggedTask=null;document.querySelectorAll(".drop-ready").forEach(l=>l.classList.remove("drop-ready"));});
 document.addEventListener("drop",e=>{const l=e.target.closest("[data-drop-status]");if(!l||!draggedTask)return;e.preventDefault();const d=draggedTask;draggedTask=null;l.classList.remove("drop-ready");if(d.epoch===sessionEpoch&&d.boardId===nativeBoards.detail?.id){const t=nativeBoards.detail.tasks.find(t=>t.id===d.taskId);if(t?.auditData&&(l.dataset.dropStatus==="done"||t.status==="done")){nativeBoards.error="Для закрытия замечания откройте карточку и подтвердите приёмку.";render();return;}void boardAction("move",{...d,status:l.dataset.dropStatus});}});
-document.addEventListener("click",e=>{if(e.target.closest("[data-mcp-draft-clear]")){mcpTaskDraft=null;render();return;}const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
+document.addEventListener("click",e=>{if(e.target.closest("[data-reset-boards]")){boardFilters={};boardZone="";render();return;}if(e.target.closest("[data-mcp-draft-clear]")){mcpTaskDraft=null;render();return;}const b=e.target.closest("[data-native-board]");if(b)void boardAction(b.dataset.nativeBoard,{boardId:b.dataset.boardId});});
 document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.preventDefault();
  const body=Object.fromEntries(new FormData(e.target));
  if(e.target.dataset.nativeForm==="task"){
@@ -1233,7 +1240,7 @@ document.addEventListener("submit",e=>{if(e.target.dataset.nativeForm){e.prevent
   if(!t||!confirm([t.title,boardObjectName(d),body.assigneeId?memberName(body.assigneeId,d):"Снять назначение",taskDay(t)||"Срок не задан","Подтвердить изменение?"].join("\n")))return;
  }
  void boardAction(e.target.dataset.nativeForm,body);}});
-function tasksPage(){return `<main class="workspace">${pageTitle("Задачи и поручения","КОНТРОЛЬ ИСПОЛНЕНИЯ")}${googleReadPanel("google_calendar")}${nativeBoardPanel()}<section class="card"><h2>Инструменты управленческих решений</h2>${LOCAL_FIXTURE?`<details data-persist-panel="unified" open><summary>Проверка учебного сценария</summary>${unifiedPanel()}</details>`:""}<details data-persist-panel="decision"><summary>Анализ отклонений</summary>${decisionPanel()}</details></section></main>`;}
+function tasksPage(){return `<main class="workspace">${pageTitle("Доски и задачи","КОНТРОЛЬ ИСПОЛНЕНИЯ")}${nativeBoardPanel()}${googleReadPanel("google_calendar")}<section class="card"><h2>Инструменты управленческих решений</h2>${LOCAL_FIXTURE?`<details data-persist-panel="unified" open><summary>Проверка учебного сценария</summary>${unifiedPanel()}</details>`:""}<details data-persist-panel="decision"><summary>Анализ отклонений</summary>${decisionPanel()}</details></section></main>`;}
 let hubState={epoch:-1,busy:false,providers:null,error:""};
 const hubNames={iiko:"iiko",r_keeper:"r_keeper",quick_resto:"Quick Resto",poster:"Poster",bitrix24:"Битрикс24",kaiten:"Kaiten",clickup:"ClickUp",premium_bonus:"Premium Bonus",remarked:"ReMarked",telegram:"Telegram",gmail:"Gmail",google_drive:"Google Drive",google_calendar:"Google Calendar","1c":"1С",travelline:"TravelLine",bnovo:"Bnovo",opera:"Opera"};
 const hubCategories={pos:"Кассы и ресторанный учёт",tasks:"Управление задачами",loyalty:"Гости и лояльность",communications:"Коммуникации",documents:"Документы",finance:"Финансы",pms:"Управление отелями"};
@@ -1707,8 +1714,11 @@ document.addEventListener("click",e=>{if(e.target.closest("[data-engine-status]"
 function advancedIntegrations(){
  return `<section class="card"><details data-persist-panel="telegram-agent"><summary>Telegram — рабочий агент</summary>${telegramPanel()}</details><details data-persist-panel="telegram-notifications"><summary>Уведомления</summary>${notificationPanel()}</details><details><summary>Фоновая диагностика</summary>${enginePanel()}</details></section><section class="card memory-card"><h2>Работоспособность платформы</h2><button data-core-check ${LOCAL_FIXTURE||integrationBusy?"disabled":""}>Проверить работу платформы</button><pre role="status">${escapeHtml(integrationStatus?integrationStatus.core==="available"?"Платформа доступна. Права подтверждены.":"Проверка не пройдена. Повторите позже.":"Не проверено")}</pre></section>`;
 }
+function workspaceLinks(){
+ return quickLinks([["/tasks","check","Доски и задачи"],["/objects","building","Компании и объекты"],["/integrations","link","Подключения сервисов"],["/settings","settings","Аккаунт и доступ"]].filter(([path])=>path!==activePath));
+}
 function integrationsPage(){
- return `<main class="workspace connection-center">${pageTitle("Центр интеграций","ПОДКЛЮЧЕНИЯ")}${connectPanel()}</main>`;
+ return `<main class="workspace connection-center">${pageTitle("Центр интеграций","ПОДКЛЮЧЕНИЯ")}${workspaceLinks()}${connectPanel()}</main>`;
 }
 document.addEventListener("click",e=>{if(e.target.closest("[data-hub-refresh]"))void loadHub();const b=e.target.closest("[data-hub-provider]");if(b)void loadHub({provider:b.dataset.hubProvider,enabled:b.dataset.hubEnabled==="true"});});
 async function checkCore(){
@@ -1836,7 +1846,7 @@ const businessUI=createBusinessUI({api:apiRequest,escape:escapeHtml,icon,route:a
 const marketingUI=createMarketingUI({api:apiRequest,escape:escapeHtml,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});
 function businessPage(module){const def=BUSINESS_MODULES[module];return `<main class="workspace">${pageTitle(def.label,"УПРАВЛЕНИЕ БИЗНЕСОМ")}${module==="marketing"?marketingUI.panel():""}${businessUI.panel(module)}${module==="communications"?`${googleReadPanel("gmail")}<section class="card"><h2>Внешние каналы</h2><p>Telegram и Google подключаются отдельно. Внутренний журнал не отправляет сообщения автоматически.</p><a class="outline-button" href="${appUrl("/integrations")}" data-route="/integrations">Настроить интеграции</a></section>`:""}</main>`;}
 let chatgptAccessState={epoch:-1,data:null,busy:false,error:"",link:null,code:null};
-const CHATGPT_ACCESS_LABELS={finance:"Финансы",operations:"Операционное управление",people:"Персонал (общие показатели)",guests:"Гости (общие показатели)",marketing:"Маркетинг",audits:"Аудиты",communications:"Сводка коммуникаций",tasks:"Задачи и поручения",documents:"Список документов",integrations:"Состояние подключений"};
+const CHATGPT_ACCESS_LABELS={finance:"Финансы",operations:"Операционное управление",people:"Персонал (общие показатели)",guests:"Гости (общие показатели)",marketing:"Маркетинг",audits:"Аудиты",communications:"Сводка коммуникаций",tasks:"Доски и задачи",documents:"Список документов",integrations:"Состояние подключений"};
 function chatgptLinkPanel(s){
  const l=s.link?.link,disabled=s.busy?"disabled":"";
  if(!s.link)return '<p>Обновите разрешения для проверки привязки аккаунта.</p>';
@@ -1933,7 +1943,7 @@ document.addEventListener("click",e=>{
  const s=e.target.closest("[data-reply-stop]");if(s&&confirm("Удалить мои сохранённые ответы этой группы и отозвать согласие?"))void replyConsentAction({op:"stop",groupId:s.dataset.replyStop,confirm:true});
 });
 
-function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}${["owner","admin","manager"].includes(currentRole)?notificationPanel():""}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${replyConsentPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
+function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}${workspaceLinks()}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd>${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}${["owner","admin","manager"].includes(currentRole)?notificationPanel():""}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${replyConsentPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">'+PRODUCT.workspace+' <span>Проверка защищённой сессии…</span></div>';
@@ -2067,7 +2077,7 @@ document.addEventListener("submit", async event => {
    const result = authMode === "signup"
      ? await authClient.signUp.email({ name: String(data.get("name") || "").trim(), email, password })
      : await authClient.signIn.email({ email, password });
-   if (result?.error) throw new Error(result.error.message || "Не удалось выполнить вход.");
+   if (result?.error) throw result.error;
    await restoreSession();
  } catch (error) {
    authBusy = false;

@@ -367,3 +367,26 @@ test("Маршрут предлагает только исполнителей 
  await expect(form.locator("option[value=staff]")).toHaveText(/Telegram подтверждён/);
  await expect(form.locator("button")).toBeDisabled();
 });
+
+test("Board list survives a denied detail and membership errors explain access",async({page})=>{
+ let denied=false;
+ await page.route("**/*",route=>{
+  const url=new URL(route.request().url());
+  if(url.origin==="http://127.0.0.1:4173")return route.continue();
+  if(url.hostname==="esm.sh")return route.fulfill({contentType:"text/javascript",body:'export function createInternalNeonAuth(){return {getJWTToken:async()=>"fixture",adapter:{getSession:async()=>({data:{session:{},user:{id:"local"}}})}}}'});
+  if(!url.pathname.startsWith("/v1/"))return route.abort();
+  const headers={"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type"};
+  if(route.request().method()==="OPTIONS")return route.fulfill({headers,status:204});
+  const send=(json,status=200)=>route.fulfill({headers,json,status});
+  if(url.pathname==="/v1/me")return denied?send({error:"tenant_membership_required"},403):send({user:{id:"local"},organization:{id:"test"},membership:{role:"owner"}});
+  if(url.pathname==="/v1/task-boards")return send({boards:[{id:"first",title:"Первая"},{id:"second",title:"Вторая"}]});
+  return send({error:"forbidden"},403);
+ });
+ const detail=page.waitForRequest(r=>r.url().endsWith("/v1/task-boards/first"));
+ await page.goto("http://127.0.0.1:4173/tasks");
+ await detail;
+ await expect(page.locator('[data-board-id="second"]')).toBeVisible();
+ denied=true;
+ await page.reload();
+ await expect(page.getByRole("alert")).toContainText("нет доступа к организации (403)");
+});

@@ -67,7 +67,7 @@
     {
       "id": "tasks",
       "path": "/tasks",
-      "label": "Задачи и поручения",
+      "label": "Доски и задачи",
       "purpose": "Контроль исполнения",
       "icon": "list-checks",
       "mobile_primary": true
