@@ -56,6 +56,8 @@ jobs:
               const scopes=typeof c.scope==="string"?c.scope.split(" "):[];
               compatibility={type:["at+jwt","JWT"].includes(h.typ)?h.typ:"other",issuer:c.iss===neonRoot.issuer,
                 audience:[c.aud].flat().includes(neonRoot.resource),audienceCount:[c.aud].flat().length,
+                uniqueAud:new Set([c.aud].flat()).size,clientAud:[c.aud].flat().includes(neonRoot.client),issuerAud:[c.aud].flat().includes(neonRoot.issuer),originAud:[c.aud].flat().includes(new URL(neonRoot.resource).origin),userinfoAud:[c.aud].flat().includes(neonRoot.issuer+"/oauth2/userinfo"),userinfoAlt:[c.aud].flat().includes(neonRoot.issuer+"/oauth2/user-info"),
+                headerOk:Object.keys(h).every(k=>["kid","typ","alg"].includes(k)),scopesOk:scopes.every(x=>["email","profile","offline_access","openid"].includes(x)),
                 client:c.client_id===neonRoot.client,azp:c.azp===neonRoot.client,issued:Number.isSafeInteger(c.iat),
                 short:Number.isSafeInteger(c.iat)&&c.exp-c.iat<=3600,openid:scopes.includes("openid"),
                 nonce:c.nonce!==undefined,scopeCount:scopes.length};
