@@ -29,6 +29,12 @@ function check(file){
  }
 }
 check(path.join(root,'app.js'));
+const {execFileSync}=await import('node:child_process');
+const revision=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+for(const file of seen){
+ const source=fs.readFileSync(file,'utf8');
+ fs.writeFileSync(file,source.replace(/((?:^|\n)\s*(?:import|export)\s+[^\n]*?\bfrom\s*["']\.[^"']+\.js)(["'])/g,(_,url,quote)=>url+'?v='+revision+quote));
+}
 NODE
 for module in _site/frontend/*.js; do node --check "$module"; done
 sed -i 's|__BASE_PATH__|/|g' _site/404.html
@@ -45,7 +51,7 @@ const auth = html.match(/neonAuthBaseUrl:\s*"([^"]+)"/)?.[1];
 const api = html.match(/apiBaseUrl:\s*"([^"]+)"/)?.[1];
 if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) || !auth || !api) throw Error('Invalid build identity');
 const marker = '<div id="build-identity" style="display:none">Версия '+version+' · '+sha.slice(0,12)+'</div>';
-html = html.replace(/(href="\.\/[^"\s]+\.css)"/g, (_,url)=>url+'?v='+sha+'"').replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
+html = html.replace('src="/vendor/exceljs.min.js"','src="/vendor/exceljs.min.js?v='+sha+'"').replace(/(href="\.\/[^"\s]+\.css)"/g, (_,url)=>url+'?v='+sha+'"').replace('</body>',marker+'</body>').replace('src="./app.js"','src="./app.js?v='+sha+'"').replace('</head>','<meta name="dumich-build" content="'+sha+'"></head>');
 fs.writeFileSync('_site/index.html',html);
 // Pages serves a static shell per known route, including task links with fragments.
 // Use the existing navigation registry and the same versioned JS/CSS everywhere.

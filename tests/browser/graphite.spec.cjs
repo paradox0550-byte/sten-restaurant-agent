@@ -449,3 +449,27 @@ test("Mobile integrations separate recent coverage, archive and webhook registra
  await expect(center).toContainText("Приём настроен");
  await expect(center).not.toContainText("Включить получение сообщений Telegram");
 });
+
+test("Mobile version check detects stale HTML and only reloads on confirmation",async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ const sha="a".repeat(40);
+ await page.route("**/*",route=>{
+  const u=new URL(route.request().url());
+  if(u.origin!=="http://127.0.0.1:4173")return route.abort();
+  if(u.pathname==="/version.json")return route.fulfill({json:{product:"Dumich COO",sha}});
+  return route.continue();
+ });
+ await page.goto("http://127.0.0.1:4173/settings?fixture=1");
+ const notice=page.locator(".release-notice");
+ await expect(page.locator(".mobile-brand small")).toHaveText(/Сборка [a-f0-9]{7}/);
+ await expect(notice).toContainText("Доступна новая сборка aaaaaaa");
+ await notice.getByText("Закрыть").click();
+ await page.locator("[data-check-build]").click();
+ await expect(notice).toBeVisible();
+ page.once("dialog",dialog=>dialog.dismiss());
+ await notice.getByText("Обновить",{exact:true}).click();
+ expect(page.url()).not.toContain("build=");
+ page.once("dialog",dialog=>dialog.accept());
+ await notice.getByText("Обновить",{exact:true}).click();
+ await page.waitForURL(u=>u.pathname==="/settings"&&u.searchParams.get("build")===sha&&u.searchParams.has("refresh"));
+});

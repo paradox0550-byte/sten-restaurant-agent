@@ -6,6 +6,8 @@ import {analyzePremiumBonusImport} from "./frontend/premium-bonus-import.js";
 import {buildManagementOverview} from "./frontend/management-overview.js";
 import {analyzeGuests} from "./frontend/guest-analytics.js";
 import {readFinanceFile, financeContext, mapIikoActual} from "./frontend/finance-input.js";
+const buildId=document.querySelector('meta[name="dumich-build"]')?.content||"";
+const buildLabel=/^[a-f0-9]{40}$/.test(buildId)?"Сборка "+buildId.slice(0,7):"";
 const LOCAL_FIXTURE = location.origin==="http://127.0.0.1:4173" && new URLSearchParams(location.search).get("fixture")==="1";
 // Capture authorization code in memory only and remove query before remote imports.
 let googleCallback=null;
@@ -257,7 +259,7 @@ const ruCurrency=s=>({RUB:"₽",USD:"долл. США",EUR:"евро",GBP:"фу�
 function authScreen() {
   const signup = authMode === "signup";
   return `<main class="auth-screen"><section class="auth-card">
-    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>${PRODUCT.workspace}</b><small>ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ</small></div></div>
+    <div class="auth-brand"><span class="brand-mark">${brandMark()}</span><div><b>${PRODUCT.workspace}</b><small>${buildLabel||"ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ"}</small></div></div>
     <div class="eyebrow">ЗАЩИЩЁННЫЙ ДОСТУП</div>
     <h1>${signup ? "Создать аккаунт" : "Войти в "+PRODUCT.workspace}</h1>
     <p>Единое рабочее пространство для управления бизнесом. Войдите по электронной почте или через Яндекс ID.</p>
@@ -454,7 +456,7 @@ const pageTitle = (label, eyebrow = "РАБОЧЕЕ ПРОСТРАНСТВО") =
 function sidebar() {
   return `<aside class="sidebar">
     <a class="brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная">
-      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ</small></span>
+      <span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>${buildLabel||"ОПЕРАЦИОННОЕ УПРАВЛЕНИЕ"}</small></span>
     </a>
     <nav class="side-nav" aria-label="Основная навигация">${NAV_GROUPS.map(([label,ids])=>{const items=ids.map(id=>NAV.find(n=>n.id===id));return items.length===1?navItem({...items[0],label}):`<details class="nav-workspace" ${items.some(n=>n.path===activePath)?"open":""}><summary class="nav-link">${icon(items[0].icon)}<span>${label}</span>${icon("chevron")}</summary>${items.map(n=>navItem(n)).join("")}</details>`;}).join("")}</nav>
     <button class="profile-button" data-action="profile"><span class="avatar">D</span><span class="profile-copy"><b>Профиль</b><small>Настройки аккаунта</small></span>${icon("chevron")}</button>
@@ -462,7 +464,7 @@ function sidebar() {
 }
 function topbar() {
   return `<header class="topbar">
-    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>by DUMICH AI</small></span></a>
+    <a class="mobile-brand" href="${appUrl("/home")}" data-route="/home" aria-label="${PRODUCT.workspace} — Главная"><span class="brand-mark">${brandMark()}</span><span class="brand-copy"><b>${PRODUCT.workspace}</b><small>${buildLabel||"by DUMICH AI"}</small></span></a>
     <div class="search-wrap">${icon("search")}<input id="global-search" type="search" placeholder="Поиск по платформе…" autocomplete="off" aria-label="Поиск по разделам"><div id="search-results" class="search-results" hidden></div></div>
     <div class="topbar-actions">
       ${statusPill()}
@@ -1957,7 +1959,7 @@ document.addEventListener("click",e=>{
  const s=e.target.closest("[data-reply-stop]");if(s&&confirm("Удалить мои сохранённые ответы этой группы и отозвать согласие?"))void replyConsentAction({op:"stop",groupId:s.dataset.replyStop,confirm:true});
 });
 
-function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}${workspaceLinks()}<section class="card"><h2>Мой аккаунт</h2><dl><dt>Организация</dt><dd style="overflow-wrap:anywhere;min-width:0">${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${replyConsentPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
+function settingsPage(){return `<main class="workspace">${pageTitle("Настройки и безопасность","АДМИНИСТРИРОВАНИЕ")}${workspaceLinks()}<section class="card"><h2>Мой аккаунт</h2>${buildLabel?`<p>${buildLabel} · <button type="button" data-check-build>Проверить обновления</button></p>`:""}<dl><dt>Организация</dt><dd style="overflow-wrap:anywhere;min-width:0">${escapeHtml(currentOrganization?.name||currentOrganization?.id||"—")}</dd><dt>Роль</dt><dd>${escapeHtml(({owner:"Владелец",admin:"Администратор",manager:"Менеджер",analyst:"Аналитик",viewer:"Наблюдатель"})[currentRole]||"Не подтверждена")}</dd><dt>Текущий вход</dt><dd>${yandexToken?"Яндекс":"Электронная почта"}</dd></dl><button data-action="signout">Выйти из аккаунта</button></section>${staffPanel()}<section class="card" id="security-settings"><h2>Управление доступом и подключениями</h2><p>Права доступа назначаются администратором. Не сохраняйте пароли и ключи в рабочих сведениях.</p><a class="outline-button" data-route="/objects" href="${appUrl("/objects")}">Организация и объекты</a> <a class="outline-button" data-route="/integrations" href="${appUrl("/integrations")}">Интеграции</a></section>${chatgptAccessPanel()}${replyConsentPanel()}${["owner","admin"].includes(currentRole)?`<details data-persist-panel="settings-memory"><summary>Расширенная память организации</summary>${memoryPage().replace(/^<main[^>]*>/,"").replace(/<\/main>$/,"")}</details>`:""}</main>`;}
 function render() {
  if (!authReady) {
    app.innerHTML = '<div class="boot-state">'+PRODUCT.workspace+' <span>Проверка защищённой сессии…</span></div>';
@@ -2114,3 +2116,57 @@ window.addEventListener("popstate", () => { activePath = readRoute(); applySecti
 restoreSession();
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&moreOpen)document.querySelector('[data-action="more-close"]')?.click();});
 document.addEventListener("click",e=>{if(moreOpen&&!e.target.closest('#more-drawer,[data-action="more"]'))document.querySelector('[data-action="more-close"]')?.click();});
+
+// Keep the live session and any unsaved input until the user chooses to reload.
+if(buildLabel){
+ const notice=document.createElement("aside");
+ notice.className="release-notice";
+ notice.hidden=true;
+ notice.setAttribute("aria-live","polite");
+ document.body.append(notice);
+ let lastCheck=0,checking=false;
+ function showVersion(message,latest){
+  const label=document.createElement("span");
+  label.textContent=message;
+  const close=document.createElement("button");
+  close.textContent="Закрыть";
+  close.onclick=()=>{notice.hidden=true;};
+  notice.replaceChildren(label);
+  if(latest){
+   const update=document.createElement("button");
+   update.textContent="Обновить";
+   update.onclick=()=>{
+    if(!confirm("Сохраните изменения перед обновлением. Возможно, потребуется повторный вход. Обновить сейчас?"))return;
+    const url=new URL(location.href);
+    url.searchParams.set("build",latest);
+    url.searchParams.set("refresh",String(Date.now()));
+    location.replace(url.href);
+   };
+   notice.append(update);
+  }
+  notice.append(close);
+  notice.hidden=false;
+ }
+ async function checkBuild(manual=false){
+  if(checking||(!manual&&Date.now()-lastCheck<60000))return;
+  checking=true;
+  lastCheck=Date.now();
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),8000);
+  try{
+   const res=await fetch("/version.json?check="+lastCheck,{cache:"no-store",credentials:"omit",signal:controller.signal});
+   if(!res.ok)throw Error();
+   const info=await res.json();
+   if(info.product!==PRODUCT.workspace||!/^[a-f0-9]{40}$/.test(info.sha))throw Error();
+   if(info.sha!==buildId)showVersion("Доступна новая сборка "+info.sha.slice(0,7),info.sha);
+   else if(manual)showVersion(buildLabel+" актуальна");
+   else notice.hidden=true;
+  }catch{if(manual)showVersion("Не удалось проверить обновления. Повторите позже.");}
+  finally{clearTimeout(timer);checking=false;}
+ }
+ document.addEventListener("click",event=>{if(event.target.closest("[data-check-build]"))void checkBuild(true);});
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)void checkBuild();});
+ window.addEventListener("pageshow",()=>void checkBuild());
+ setInterval(()=>{if(!document.hidden)void checkBuild();},300000);
+ void checkBuild();
+}
