@@ -38,6 +38,22 @@ export function createTelegramGateway({token,chatId,fetchImpl=globalThis.fetch})
    const name=[member.user.first_name,member.user.last_name].filter(x=>typeof x==="string").join(" ").trim().slice(0,200);
    return {assigneeName:name||"Ответственный сотрудник"};
   },
+  async verifyExternalGroup({botId}){
+   if(!/^[1-9][0-9]{0,19}$/.test(botId)||token.split(":")[0]!==botId)throw fail("task_not_authorized");
+   const bot=await call("getChatMember",{chat_id:chatId,user_id:botId});
+   if(!isMember(bot)||String(bot?.user?.id)!==botId||bot.user.is_bot!==true)throw fail("chat_access_unverified");
+  },
+  async publishExternalTask(task){
+   if(task?.state!=="approved"||typeof task.approvedBy!=="string"||!task.approvedBy||String(task.chatId)!==chatId||
+    typeof task.username!=="string"||!/^[a-z0-9_]{5,32}$/.test(task.username)||typeof task.id!=="string"||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(task.id)||
+    !Number.isSafeInteger(task.revision)||task.revision<0||task.revision>999999999)throw fail("task_not_authorized");
+   if([task.title,task.objectName,task.deadline,task.criteria].some(v=>typeof v!=="string"||!v.trim()||v.length>600))throw fail("invalid_task");
+   const text=["<b>Dumich COO · Поручение</b>",html(task.title),"Объект: "+html(task.objectName),"Исполнитель: @"+html(task.username),"Срок: "+html(task.deadline),"Критерий: "+html(task.criteria),"Ответы передаются руководителю на проверку."].join("\n");
+   const reply_markup={inline_keyboard:[[{text:"Принял",callback_data:"d2:accept:"+task.id+":"+task.revision}],[{text:"Перенос срока",callback_data:"d2:delay:"+task.id+":"+task.revision}],[{text:"Готово",callback_data:"d2:done:"+task.id+":"+task.revision}]]};
+   const result=await call("sendMessage",{chat_id:chatId,text,parse_mode:"HTML",reply_markup,link_preview_options:{is_disabled:true}});
+   if(!Number.isSafeInteger(result?.message_id)||result.message_id<=0||String(result?.chat?.id)!==chatId)throw fail("telegram_invalid_response");
+   return {messageId:result.message_id};
+  },
   async publishApprovedTask(task,edit=null){
    if(task?.state!=="approved"||typeof task.approvedBy!=="string"||!task.approvedBy||String(task.chatId)!==chatId||!/^[1-9][0-9]{0,19}$/.test(String(task.assigneeTelegramId)))throw fail("task_not_authorized");
    const fields=[task.id,task.title,task.objectName,task.assigneeName,task.deadline,task.criteria];
