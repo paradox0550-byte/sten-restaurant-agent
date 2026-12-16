@@ -12,27 +12,37 @@ const deadline=(f,now)=>dateOk(f.due,now)&&(!f.time||timeOk(f.time)&&Date.parse(
 export const isGroupTaskCommand=m=>typeof m?.text==="string"&&/^\/tasks?(?:_confirm)?(?:@DumichBot)?(?:\s|$)/i.test(m.text);
 export const groupTaskCallback=q=>typeof q?.data==="string"&&(/^d4:[cx]:/.test(q.data)||q.data==="d3:confirm");
 function fields(nick,due,time,title,criterion,now){const f={nick:nick.toLowerCase(),due,time:time||null,title,criterion};return nickOk(f.nick)&&clean(title)&&clean(criterion)&&deadline(f,now)?f:null;}
+const weekdays={"понедельника":1,"понедельник":1,"вторника":2,"вторник":2,"среды":3,"среду":3,"четверга":4,"четверг":4,"пятницы":5,"пятницу":5,"субботы":6,"субботу":6,"воскресенья":0,"воскресенье":0};
+const addDays=(day,n)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);
+const normalizeTime=s=>s?s.padStart(5,"0"):null;
+function commandParts(text){
+ if(typeof text!=="string"||text.length>2000)return null;
+ return /^\/tasks?(?:@DumichBot)?\s+@([A-Za-z0-9_]{5,32})\s+([\s\S]+)$/i.exec(text);
+}
 export function parseGroupTask(text,now=Date.now()){
- const m=/^\/tasks?(?:@DumichBot)?\s+@([A-Za-z0-9_]{5,32})\s+(.+)$/i.exec(text);
+ const m=commandParts(text);
  if(!m)return null;
- const body=m[2].trim();
- if(body.startsWith("|")){
-  const x=/^\|\s*(20\d{2}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?\s*\|\s*([^|\r\n]+)\s*\|\s*([^|\r\n]+)$/.exec(body);
+ const raw=m[2].trim();
+ if(raw.startsWith("|")){
+  const x=/^\|\s*(20\d{2}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?\s*\|\s*([^|\r\n]+)\s*\|\s*([^|\r\n]+)$/.exec(raw);
   if(!x)return null;
   let time=x[2]||null;
-  const times=[...x[3].matchAll(/(?:^|\s)(?:к|до|в)\s+(\d{1,2}:\d{2})(?=\s|$|[.,])/gi)].map(y=>y[1].padStart(5,"0"));
+  const times=[...x[3].matchAll(/(?:^|\s)(?:к|до|в)\s+(\d{1,2}:\d{2})(?=\s|$|[.,])/gi)].map(y=>normalizeTime(y[1]));
   if(!time&&times.length===1)time=times[0];
   return fields(m[1],x[1],time,x[3].trim(),x[4].trim(),now);
  }
- // Deliberately limited natural-language grammar: explicit command, single recipient, today/tomorrow or ISO date.
- // No date guessing from ordinary discussion.
- const matches=[...body.matchAll(/(?:^|\s)(сегодня|завтра|20\d{2}-\d{2}-\d{2})(?:\s+(?:в|к|до)\s+(\d{1,2}:\d{2}))?(?=\s|$|[.,])/gi)];
+ // Flatten line breaks only in natural-language commands. Retain management context.
+ const body=raw.replace(/\r?\n+/g,"; ").replace(/\s+/g," ").trim();
+ if(/@[A-Za-z0-9_]|[|]/.test(body))return null;
+ // A bare weekday in a description is not a deadline. Only an explicit preposition qualifies.
+ const re=/(?:^|[\s;,])(?:(?:(?:до|к|в|на)\s+)?(сегодня|завтра|послезавтра|20\d{2}-\d{2}-\d{2})|(?:до|к|в|на)\s+(понедельника|понедельник|вторника|вторник|среды|среду|четверга|четверг|пятницы|пятницу|субботы|субботу|воскресенья|воскресенье))(?:\s+включительно)?(?:\s+(?:в|к|до)\s+(\d{1,2}:\d{2}))?(?=\s|$|[.,;])/gi;
+ const matches=[...body.matchAll(re)];
  if(matches.length!==1)return null;
- const match=matches[0],word=match[1].toLowerCase();
- const due=word==="сегодня"?today(now):word==="завтра"?new Date(Date.parse(today(now))+86400000).toISOString().slice(0,10):word;
- const title=(body.slice(0,match.index)+" "+body.slice(match.index+match[0].length)).replace(/\s+/g," ").trim().replace(/^[,.\s]+|[,.\s]+$/g,"");
- if(/@[A-Za-z0-9_]|[|]/.test(title))return null;
- return fields(m[1],due,match[2]?.padStart(5,"0"),title,"Предоставить результат руководителю",now);
+ const match=matches[0],word=(match[1]||match[2]).toLowerCase(),base=today(now);
+ const due=word==="сегодня"?base:word==="завтра"?addDays(base,1):word==="послезавтра"?addDays(base,2):match[2]?addDays(base,(weekdays[word]-new Date(base).getUTCDay()+7)%7):word;
+ const title=(body.slice(0,match.index)+" "+body.slice(match.index+match[0].length)).replace(/\s+/g," ").replace(/^[,.;\s]+|[,.;\s]+$/g,"").trim();
+ if(!title)return null;
+ return fields(m[1],due,normalizeTime(match[3]),title,"Предоставить результат руководителю",now);
 }
 const auth=(db,id,secret,chat,sender,nick)=>db.query("SELECT dumich_connect.group_task_context($1::uuid,$2,$3,$4,$5) AS result",[id,sha(secret),chat,sender,nick]).then(r=>r.rows[0]?.result);
 const sign=(secret,id,chat,sender,ctx,f,expiry,origin,op)=>createHmac("sha256",secret).update(JSON.stringify([id,chat,sender,ctx.tenant,ctx.actor,ctx.board,ctx.object,ctx.objectName,ctx.bot,ctx.revision,f.nick,f.due,f.time,f.title,f.criterion,expiry,origin,op])).digest().subarray(0,16);
@@ -60,8 +70,10 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
  const sender=String((q?q.from:m.from).id);
  if(!q){
   if(!isGroup(m))return json({ok:true});
-  const f=parseGroupTask(m.text,now);if(!f)return json({ok:true});
-  const chat=String(m.chat.id),ctx=await auth(pool,id,secret,chat,sender,f.nick);if(!ctx)return json({ok:true});
+  const parts=commandParts(m.text);if(!parts)return json({ok:true});
+  const chat=String(m.chat.id),ctx=await auth(pool,id,secret,chat,sender,parts[1].toLowerCase());if(!ctx)return json({ok:true});
+  const f=parseGroupTask(m.text,now);
+  if(!f)return json({method:"sendMessage",chat_id:sender,text:"Не удалось однозначно определить поручение или срок. Укажите одну дату и одного исполнителя. Например: /task @"+parts[1]+" до пятницы подготовить отчёт. Задача не создана."});
   const expiry=Math.floor(now/1000)+600,origin=m.message_id;
   // Telegram webhook response targets the linked director's PRIVATE chat only.
   return json({method:"sendMessage",chat_id:sender,text:preview(ctx,f),reply_markup:{inline_keyboard:[[{text:"Подтвердить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"c")},{text:"Отменить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"x")}]]}});

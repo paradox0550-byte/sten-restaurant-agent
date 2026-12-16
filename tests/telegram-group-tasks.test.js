@@ -40,3 +40,18 @@ test("unknown sender receives no preview",async()=>{
  const r=await handleGroupTask({pool:{query:async()=>({rows:[{result:null}]})},id,secret,update:{update_id:1,message:{chat,from,message_id:7,text}},json,now});
  assert.deepEqual(r,{ok:true});
 });
+
+test("multiline real-world task with historical weekday and inclusive Friday deadline",()=>{
+ const f=parseGroupTask("/tasks @arrow15199 на тебе фото бизнес ланчей\nЗа два дня только понедельник сделали\nДо пятницы включительно все фотографируем",now);
+ assert.equal(f.due,"2026-12-18");assert.equal(f.time,null);assert.equal(f.nick,"arrow15199");
+ assert.ok(f.title.includes("За два дня только понедельник сделали"));
+ assert.ok(f.title.includes("все фотографируем"));
+ assert.equal(parseGroupTask("/task @cook123 до пятницы к 12:00 подготовить меню",now).time,"12:00");
+ assert.equal(parseGroupTask("/task @cook123 послезавтра подготовить меню",now).due,"2026-12-18");
+ assert.equal(parseGroupTask("/task @cook123 до пятницы или завтра подготовить меню",now),null);
+});
+test("ambiguous command yields private guidance only for linked owner",async()=>{
+ const {run,stats}=fixture();
+ const response=await run({update_id:1,message:{chat,from,message_id:7,text:"/task @cook123 подготовь меню"}});
+ assert.equal(response.method,"sendMessage");assert.equal(response.chat_id,"12345");assert.equal(stats().creates,0);assert.ok(response.text.includes("Задача не создана"));
+});
