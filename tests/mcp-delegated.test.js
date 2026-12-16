@@ -81,3 +81,12 @@ test("signed Telegram read claim is distinct, exact and never inferred from ordi
  assert.equal((await verifyDelegatedToken(make({permissions:["dumich.telegram.read"]}),config,{fetchImpl,now})).telegramRead,false);
  await assert.rejects(verifyDelegatedToken(make({scope:"openid dumich.telegram.read"}),config,{fetchImpl,now}),e=>e.code==="insufficient_scope");
 });
+test("Unpaired Neon gateway preserves diagnostics, withholds data and offers pairing",async()=>{
+ const pool=fixturePool();
+ const run=async(method,name)=> (await handleDelegatedMcp({request:request(method,{name}),pool,env,verifyToken:token,localConsent:true})).json();
+ const tools=(await run("tools/list")).result.tools;
+ assert.equal(tools.length,6);
+ assert.ok(tools.every(t=>t.securitySchemes[0].scopes.join()==="openid"));
+ assert.equal(JSON.parse((await run("tools/call","dumich_version")).result.content[0].text).serverVersion,"2.0.0");
+ assert.ok((await run("tools/call","dumich_tasks")).error);
+});

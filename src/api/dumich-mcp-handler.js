@@ -22,7 +22,7 @@ function discoveryLog(event, details = {}) {
   // Fixed fields only: never record access tokens, actor IDs, request arguments or business data.
   console.info("[DUMICH_MCP]", JSON.stringify({ event, ...details }));
 }
-const diagnostics = [
+export const diagnostics = [
   tool("dumich_list_integrations", "Каталог систем интеграции. Не подтверждает подключение или доступность бизнес-данных."),
   tool("dumich_health", "Проверка доступности MCP-обработчика. Не проверяет внешние сервисы."),
   tool("dumich_database_health", "Проверка соединения с базой в текущем рабочем пространстве. Не читает бизнес-данные."),

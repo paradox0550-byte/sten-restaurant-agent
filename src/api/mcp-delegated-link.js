@@ -1,6 +1,6 @@
 import {createHash,randomBytes} from "node:crypto";
 import {delegatedConfig,verifyDelegatedToken} from "./mcp-delegated-auth.js";
-import {handleDumichMcp} from "./dumich-mcp-handler.js";
+import {handleDumichMcp,diagnostics} from "./dumich-mcp-handler.js";
 import {createTenantScopedPool} from "../runtime/tenant-scoped-pool.js";
 import {PostgresAuditSink} from "../runtime/postgres-audit.js";
 import {BUSINESS_READ_SCOPE} from "./dumich-mcp-business.js";
@@ -70,9 +70,19 @@ export async function handleDelegatedMcp({request,pool,env,clock,localConsent=fa
  if(message.method.startsWith("notifications/"))return new Response(null,{status:202});
  if(message.method==="initialize")return rpc(id,{protocolVersion:"2025-03-26",capabilities:{tools:{listChanged:false}},serverInfo:{name:"dumich-ai",version:"2.0.0"},instructions:"Сначала свяжите аккаунты в Настройки → Доступ ChatGPT. Получите одноразовый код в кабинете, вызовите dumich_link_account и подтвердите совпадающий отпечаток в DUMICH. Затем обновите инструменты. Не передавайте пароль или токен."});
  if(message.method==="ping")return rpc(id,{});
- if(message.method==="tools/list"){
-  const securitySchemes=[{type:"oauth2",scopes:["openid"]}];
-  return rpc(id,{tools:[localConsent?{...linkTool,securitySchemes,_meta:{securitySchemes}}:linkTool]});
+ const securitySchemes=[{type:"oauth2",scopes:["openid"]}];
+ const visible=localConsent?[linkTool,...diagnostics.filter(t=>t.name!=="dumich_list_integrations")].map(t=>({...t,securitySchemes,_meta:{securitySchemes}})):[linkTool];
+ if(message.method==="tools/list")return rpc(id,{tools:visible});
+ // Before pairing, retain only the installed client's non-business diagnostics.
+ if(localConsent&&message.method==="tools/call"){
+  const name=message.params?.name;
+  const reply=value=>rpc(id,{content:[{type:"text",text:JSON.stringify(value)}],isError:false});
+  if(name==="dumich_version")return reply({protocolVersion:"2025-03-26",serverVersion:"2.0.0"});
+  if(name==="dumich_capabilities")return reply({tools:visible.map(t=>t.name)});
+  if(name==="dumich_health")return reply({mcp:"available",upstreamVerified:false});
+  if(name==="dumich_integration_status")return reply({account:"link_required"});
+  // resolve() has already performed an authenticated database round trip.
+  if(name==="dumich_database_health")return reply({database:"available"});
  }
  if(message.method!=="tools/call"||message.params?.name!==linkTool.name)return err(id,-32602,"Link account before accessing business data");
  const args=message.params.arguments;

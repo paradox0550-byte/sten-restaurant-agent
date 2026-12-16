@@ -69,6 +69,12 @@ export const neonRoot = Object.freeze({
  client:"https://chatgpt.com/oauth/client.json",
  get jwks(){return this.issuer+"/.well-known/jwks.json";}
 });
+// Managed Neon adds its own OIDC UserInfo endpoint when user scopes are present.
+// Never accept another resource, a repeated recipient, or UserInfo alone.
+function matchesNeonAudience(aud){
+ return aud.includes(neonRoot.resource)&&(aud.length===1||
+   (aud.length===2&&aud.includes(neonRoot.issuer+"/oauth2/userinfo")));
+}
 async function signedNeon(token,{fetchImpl=globalThis.fetch,now=Date.now()}={}){
   if(typeof token!=="string"||token.length>16384)throw fail();
   const parts=token.split(".");
@@ -89,7 +95,7 @@ export async function probeNeonRoot(token,options){
  try{
   const {h,c,t}=await signedNeon(token,options);
   const aud=[c.aud].flat();
-  if(c.iss!==neonRoot.issuer||aud.length!==1||aud[0]!==neonRoot.resource||
+  if(c.iss!==neonRoot.issuer||!matchesNeonAudience(aud)||
    !Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.exp<=t||c.iat>t+30||c.iat>=c.exp)return null;
   const scopes=new Set(typeof c.scope==="string"?c.scope.split(" "):[]);
   return {verified:true,alg:"EdDSA",type:h.typ==="at+jwt"?"at+jwt":h.typ==="JWT"?"JWT":"other",
@@ -105,7 +111,7 @@ export async function verifyNeonRoot(token,config,options){
   const {h,c,t}=await signedNeon(token,options);
   if(h.typ!=="at+jwt"||Object.keys(h).some(k=>!["kid","typ","alg"].includes(k)))throw fail();
   const aud=[c.aud].flat(),scopes=typeof c.scope==="string"?c.scope.split(" "):[];
-  if(c.iss!==config.issuer||aud.length!==1||aud[0]!==config.resource||
+  if(c.iss!==config.issuer||!matchesNeonAudience(aud)||
    c.client_id!==config.client||(c.azp!==undefined&&c.azp!==config.client)||
    typeof c.sub!=="string"||!c.sub.trim()||c.sub.length>512||c.sub.endsWith("@clients")||
    c.nonce!==undefined||c.at_hash!==undefined||c.cnf!==undefined||c.gty==="client-credentials"||

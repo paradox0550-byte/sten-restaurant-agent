@@ -69,6 +69,15 @@ test("Neon signed access token is subject + client + resource identity, never an
  assert.deepEqual(diag,{verified:true,alg:"EdDSA",type:"JWT",clientIdMatch:true,azpMatch:false,subjectPresent:true,ttlSeconds:3600,scopes:["openid","email","offline_access"]});
  assert.equal(await probeNeonRoot(make({aud:"other"}),{fetchImpl,now}),null);
  const verify=t=>verifyNeonRoot(t,neonRoot,{fetchImpl,now});
+ const info=neonRoot.issuer+"/oauth2/userinfo";
+ for(const aud of [[ROOT_RESOURCE,info],[info,ROOT_RESOURCE]]){
+  assert.ok((await verify(make({aud,azp:neonRoot.client}))).identity);
+  assert.ok((await probeNeonRoot(make({aud}),{fetchImpl,now})).verified);
+ }
+ for(const aud of [[info],[ROOT_RESOURCE,ROOT_RESOURCE],[info,ROOT_RESOURCE,"other"],[ROOT_RESOURCE,info+"/"]]){
+  await assert.rejects(verify(make({aud})));
+  assert.equal(await probeNeonRoot(make({aud}),{fetchImpl,now}),null);
+ }
  assert.deepEqual(Object.keys(await verify(make())),["identity","expiresAt"]);
  for(const over of [{iss:"other"},{aud:neonRoot.client},{aud:[ROOT_RESOURCE,"other"]},{client_id:null},{client_id:"other"},{azp:"other"},{sub:""},{exp:iat},{exp:iat+3601},{scope:"openid dumich.business.read"},{nonce:"id-token"}])
   await assert.rejects(verify(make(over)));
