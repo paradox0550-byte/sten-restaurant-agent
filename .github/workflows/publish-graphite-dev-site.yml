@@ -10,6 +10,10 @@ on:
         description: 'Enter PUBLISH COO after reviewing CI and recovery readiness'
         type: string
         required: true
+      activate_mcp_task_write:
+        description: "Enable explicitly authorized MCP task writes in Dev (migration 060 required)"
+        type: boolean
+        default: false
       activate_telegram_tasks:
         description: 'Activate accepted Telegram group commands and external task delivery in Dev (migration 056 required)'
         type: boolean
@@ -151,6 +155,7 @@ jobs:
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           ACTIVATE_TELEGRAM_TASKS: ${{ inputs.activate_telegram_tasks }}
+          ACTIVATE_MCP_TASK_WRITE: ${{ inputs.activate_mcp_task_write }}
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
@@ -163,6 +168,7 @@ jobs:
           old_id=$(jq -er .id <<<"$before")
           jq -e '.status=="completed" and (.secrets|type=="array")' <<<"$before" >/dev/null
           names=$(jq -c '.secrets' <<<"$before")
+          if [[ "$ACTIVATE_MCP_TASK_WRITE" == "true" ]]; then args+=(--env DUMICH_MCP_TASK_WRITE_ENABLED=true); fi
           npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs --env DUMICH_MCP_TELEGRAM_DRAFT_ENABLED=true --env DUMICH_MCP_BUSINESS_READ_ENABLED=true --env DUMICH_CONNECT_NOTIFY_ENABLED=true --env DUMICH_TELEGRAM_ENABLED=true --env DUMICH_CONNECT_TELEGRAM_ENABLED=true --env DUMICH_MCP_TELEGRAM_METADATA_ENABLED=true --env DUMICH_CONNECT_GOOGLE_ENABLED=true --env DUMICH_CONNECT_YOUGILE_ENABLED=true --env DUMICH_CONNECT_REMARKED_ENABLED=true --env DUMICH_IIKO_ENABLED=true --env DUMICH_BUSINESS_ENABLED=true --env DUMICH_INTEGRATION_HUB_ENABLED=true --env DUMICH_REMARKED_HISTORY_ENABLED=true --env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=true "${args[@]}"
           for i in $(seq 1 12); do
             after=$(get_api)

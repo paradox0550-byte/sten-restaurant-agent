@@ -32,9 +32,9 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Explicit task write permission required' USING ERRCODE='42501'; END IF;
 END $fn$;
 REVOKE ALL ON FUNCTION dumich_business.require_task_write(uuid,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION dumich_business.require_task_write(uuid,boolean) TO dumich_board_acl,dumich_app_dev;
 RESET ROLE;
 GRANT USAGE ON SCHEMA dumich_business,dumich_connect TO dumich_board_acl;
-GRANT EXECUTE ON FUNCTION dumich_business.require_task_write(uuid,boolean) TO dumich_board_acl,dumich_app_dev;
 GRANT UPDATE(title,due_at) ON dumich_tasks.tasks TO dumich_board_acl;
 GRANT SELECT(tenant_id,board_id,task_id) ON dumich_connect.telegram_task_dispatch TO dumich_board_acl;
 CREATE POLICY mcp_write_dispatch_read ON dumich_connect.telegram_task_dispatch FOR SELECT TO dumich_board_acl USING(tenant_id=current_setting('app.tenant_id',true));
@@ -47,7 +47,7 @@ BEGIN
  IF dumich_tasks.board_role(t,b) IS DISTINCT FROM 'owner' OR NOT EXISTS(SELECT 1 FROM dumich_tasks.boards WHERE tenant_id=t AND board_id=b AND object_id=o) OR op IS NULL OR op NOT IN ('create','update','calendar') OR n IS NULL OR length(btrim(n)) NOT BETWEEN 1 AND 200 OR n ~ '[[:cntrl:]]' OR day IS NULL OR day<'2000-01-01'::date OR day>'2099-12-31'::date OR (tm IS NOT NULL AND tm !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$') OR crit IS NULL OR length(btrim(crit)) NOT BETWEEN 1 AND 500 OR prio IS NULL OR prio NOT IN ('normal','high','critical') OR k IS NULL THEN RAISE EXCEPTION 'Invalid task or board' USING ERRCODE='42501'; END IF;
  IF op='calendar' AND (cal IS NULL OR jsonb_typeof(cal)<>'object' OR cal->>'eventKey' IS NULL OR cal->>'eventKey' !~ '^[0-9a-f]{64}$' OR cal->>'from' IS NULL OR cal->>'to' IS NULL OR assigned IS DISTINCT FROM a) THEN RAISE EXCEPTION 'Invalid calendar event' USING ERRCODE='22023'; END IF;
  IF op<>'calendar' AND cal IS NOT NULL THEN RAISE EXCEPTION 'Unexpected calendar event' USING ERRCODE='22023'; END IF;
- IF op<>'update' AND (key IS NULL OR key !~ '^decision[.][0-9a-f]{64}$' OR rev IS NOT NULL OR assigned IS NULL OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(dumich_tasks.people(b)) candidate WHERE candidate->>'actorId'=assigned)) THEN RAISE EXCEPTION 'Invalid task source or assignee' USING ERRCODE='42501'; END IF;
+ IF op<>'update' AND (key IS NULL OR key !~ '^decision[.][0-9a-f]{64}$' OR rev IS NOT NULL OR assigned IS NULL OR NOT EXISTS(SELECT 1 FROM dumich_tasks.members m JOIN public.dumrauf_auth_memberships u ON u.tenant_id=m.tenant_id AND u.auth_user_id=m.actor_id WHERE m.tenant_id=t AND m.board_id=b AND m.actor_id=assigned AND u.status='active')) THEN RAISE EXCEPTION 'Invalid task source or assignee' USING ERRCODE='42501'; END IF;
  IF op='update' AND (rev IS NULL OR rev<0 OR key IS NOT NULL OR assigned IS NOT NULL) THEN RAISE EXCEPTION 'Invalid revision' USING ERRCODE='22023'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(t||':'||b::text,0));
  IF NOT EXISTS(SELECT 1 FROM dumich_tasks.boards WHERE tenant_id=t AND board_id=b AND object_id=o) THEN RAISE EXCEPTION 'Board changed' USING ERRCODE='42501'; END IF;
@@ -71,7 +71,7 @@ BEGIN
   END IF;
  END IF;
  SELECT task_id,board_id,status,revision,assignee_id,audit_data INTO previous FROM dumich_tasks.tasks WHERE tenant_id=t AND board_id=b AND task_id=k FOR UPDATE;
- IF NOT FOUND OR previous.revision<>rev OR previous.status NOT IN ('new','in_progress') OR EXISTS(SELECT 1 FROM dumich_connect.telegram_task_dispatch d WHERE d.tenant_id=t AND d.board_id=b AND d.task_id=k) THEN RETURN jsonb_build_object('status','conflict'); END IF;
+ IF NOT FOUND OR previous.revision<>rev OR previous.status NOT IN ('new','in_progress') OR previous.audit_data IS NULL OR EXISTS(SELECT 1 FROM dumich_connect.telegram_task_dispatch d WHERE d.tenant_id=t AND d.board_id=b AND d.task_id=k) THEN RETURN jsonb_build_object('status','conflict'); END IF;
  data:=CASE WHEN previous.audit_data IS NULL THEN NULL ELSE (previous.audit_data-'dueTime')||jsonb_build_object('dueDate',day,'criterion',crit,'priority',prio)||CASE WHEN tm IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('dueTime',tm) END END;
  IF op='calendar' THEN data:=data||jsonb_build_object('calendar',cal,'calendarDigest',fp,'calendarRevision',(rev+1)::text);END IF;
  UPDATE dumich_tasks.tasks SET title=btrim(n),due_at=due,audit_data=data,revision=revision+1 WHERE tenant_id=t AND board_id=b AND task_id=k AND revision=rev RETURNING revision INTO v;

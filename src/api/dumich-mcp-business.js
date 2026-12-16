@@ -274,7 +274,8 @@ export async function runBusinessTool({name,args,actor,pool,tenantPool,env,audit
      const d=await repo.detail({boardId:b.id,includeMembers:false});
      if(d.objectId!==object.id)continue;
      // Task titles are deliberately omitted: they may contain private staff information.
-     const tasks=d.tasks.map(t=>safeTask(t,asOf));
+     const canWrite=env.DUMICH_MCP_TASK_WRITE_ENABLED==="true"&&actor.role==="owner"&&d.role==="owner"&&allowed.get(object.id).has("tasks_write");
+     const tasks=d.tasks.map(t=>({...safeTask(t,asOf),...(canWrite&&name==="dumich_tasks"?{title:typeof t.title==="string"?t.title.slice(0,200):null,revision:Number.isSafeInteger(Number(t.revision))?Number(t.revision):null,criterion:typeof t.auditData?.criterion==="string"?t.auditData.criterion.slice(0,500):null}: {})}));
      for(let i=0;i<tasks.length;i++)executionRows.push({boardId:d.id,task:tasks[i],assigneeId:d.tasks[i].assigneeId});
      out.push({id:d.id,title:d.title,role:d.role,returned:tasks.length,possiblyTruncated:tasks.length===500,
       summary:{overdueAmongReturned:tasks.filter(t=>t.overdue===true).length,withoutDeadlineAmongReturned:tasks.filter(t=>t.dueAt===null).length,reviewAmongReturned:tasks.filter(t=>t.status==="review").length,doneAmongReturned:tasks.filter(t=>t.status==="done").length},tasks});
