@@ -1,7 +1,7 @@
 import {createOrganizationRepository} from "../core/postgres-organization-repository.js";
 import {validBusinessId} from "../../frontend/business-workspaces.js";
 import {delegatedConfig} from "./mcp-delegated-auth.js";
-export const CHATGPT_SECTIONS=Object.freeze(["finance","operations","people","guests","marketing","audits","communications","tasks","documents","integrations"]);
+export const CHATGPT_SECTIONS=Object.freeze(["finance","operations","people","guests","marketing","audits","communications","tasks","documents","integrations","tasks_write","calendar_sync"]);
 const owner=actor=>!!actor?.id&&!!actor.tenantId&&["owner","admin"].includes(actor.role);
 async function scoped(pool,actor,write,work){
  if(!owner(actor))throw Object.assign(Error("Access denied"),{code:"42501"});
@@ -20,7 +20,8 @@ export async function readChatgptAccess(pool,actor){
  });
 }
 export function validateAccessUpdate(b){
- if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).some(k=>!["objectId","sections","days","confirm"].includes(k))||!validBusinessId(b.objectId)||!Array.isArray(b.sections)||b.sections.length>10||new Set(b.sections).size!==b.sections.length||b.sections.some(s=>!CHATGPT_SECTIONS.includes(s))||b.confirm!==true||![1,7,30].includes(b.days))throw Error("invalid_access");
+ if(!b||typeof b!=="object"||Array.isArray(b)||Object.keys(b).some(k=>!["objectId","sections","days","confirm"].includes(k))||!validBusinessId(b.objectId)||!Array.isArray(b.sections)||b.sections.length>12||new Set(b.sections).size!==b.sections.length||b.sections.some(s=>!CHATGPT_SECTIONS.includes(s))||b.confirm!==true||![1,7,30].includes(b.days))throw Error("invalid_access");
+ if(b.sections.includes("tasks_write")&&!b.sections.includes("tasks")||b.sections.includes("calendar_sync")&&!["tasks","tasks_write","integrations"].every(x=>b.sections.includes(x)))throw Error("invalid_access");
  return {objectId:b.objectId.toLowerCase(),sections:b.sections,days:b.days};
 }
 export async function handleChatgptAccess({request,path,pool,actor,env,json,readJson}){

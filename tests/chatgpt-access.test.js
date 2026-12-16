@@ -13,3 +13,9 @@ test("permission settings reject lower roles and disabled flag before database a
  assert.equal((await handleChatgptAccess(input)).status,403);
  assert.equal((await handleChatgptAccess({...input,actor:{...input.actor,role:"owner"},env:{...input.env,DUMICH_MCP_ACCESS_ENABLED:"false"}})).status,503);
 });
+
+test("write access is separately selected and requires task read",()=>{
+ assert.throws(()=>validateAccessUpdate({...body,sections:["tasks_write"]}));
+ assert.throws(()=>validateAccessUpdate({...body,sections:["tasks","calendar_sync"]}));
+ assert.deepEqual(validateAccessUpdate({...body,sections:["tasks","tasks_write","integrations","calendar_sync"]}).sections,["tasks","tasks_write","integrations","calendar_sync"]);
+});

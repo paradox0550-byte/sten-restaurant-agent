@@ -32,7 +32,7 @@ async function body(r){
  return Buffer.concat(chunks);
 }
 // Fixed audited allowlist: future tools, even if named dumich_*, need a separate review.
-const allowedTools=new Set(["dumich_link_account","dumich_list_integrations","dumich_health","dumich_database_health","dumich_version","dumich_capabilities","dumich_integration_status","dumich_remarked_analytics","dumich_business_list","dumich_business_profile","dumich_finance","dumich_operations","dumich_people","dumich_guests","dumich_marketing","dumich_audits","dumich_communications","dumich_tasks","dumich_daily_report","dumich_telegram_issues","dumich_documents","dumich_integrations","dumich_business_audit","dumich_task_responses","dumich_prepare_telegram_task"]);
+const allowedTools=new Set(["dumich_link_account","dumich_list_integrations","dumich_health","dumich_database_health","dumich_version","dumich_capabilities","dumich_integration_status","dumich_remarked_analytics","dumich_business_list","dumich_business_profile","dumich_finance","dumich_operations","dumich_people","dumich_guests","dumich_marketing","dumich_audits","dumich_communications","dumich_tasks","dumich_daily_report","dumich_telegram_issues","dumich_documents","dumich_integrations","dumich_business_audit","dumich_task_responses","dumich_prepare_telegram_task","dumich_create_task","dumich_update_task","dumich_calendar_sync"]);
 function messageAllowed(raw){
  try{const j=JSON.parse(raw.toString("utf8"));return !!j&&!Array.isArray(j)&&j.jsonrpc==="2.0"&&["initialize","ping","tools/list","tools/call","notifications/initialized"].includes(j.method)&&
  (j.method!=="tools/call"||allowedTools.has(j.params?.name));}catch{return false;}

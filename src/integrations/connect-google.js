@@ -162,7 +162,8 @@ export async function readGoogleSelection({provider,rule,get,now=new Date(),stat
     const allDay=!!event.start?.date,from=allDay?event.start.date:event.start?.dateTime,to=allDay?event.end?.date:event.end?.dateTime;
     if(!Number.isFinite(Date.parse(from))||!Number.isFinite(Date.parse(to))||Date.parse(from)>=Date.parse(to))bad();
     if(Date.parse(to)<=Date.parse(start)||Date.parse(from)>=Date.parse(end))continue;
-    items.set(key,{key,from,to,allDay,title:String(event.summary||"Событие").slice(0,140),recurring:!!event.recurringEventId});
+    const eventKey=digest(JSON.stringify(["google-calendar-occurrence-v1",rule.tenant,rule.id,event.id]));
+    items.set(key,{key,eventKey,from,to,allDay,title:String(event.summary||"Событие").slice(0,140),recurring:!!event.recurringEventId});
    }
    if(!data.nextPageToken){
     if(!clean(data.nextSyncToken,4096))bad();
