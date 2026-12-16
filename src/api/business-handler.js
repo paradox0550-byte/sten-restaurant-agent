@@ -1,3 +1,4 @@
+import {handleFinancePeriods} from "./finance-periods-handler.js";
 import {randomUUID} from "node:crypto";
 import {checkMarketingTransition} from "../integrations/loyalty/marketing-planner.js";
 import {createConnectRuntime} from "../integrations/connect-runtime.js";
@@ -5,6 +6,7 @@ import {BUSINESS_MODULES,validBusinessId,validBusinessDate,validateBusinessRecor
 export async function handleBusinessRequest({request,path,pool,actor,env,json,readJson}){
  if(env.DUMICH_DEPLOYMENT_ENV!=="dev"||env.DUMICH_BUSINESS_ENABLED!=="true")return json({error:"feature_disabled"},503);
  if(!actor?.id||!actor.tenantId||!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
+ if(path==="/v1/business/finance-periods")return handleFinancePeriods({request,pool,actor,json,readJson});
  const match=/^\/v1\/business\/([a-z]+)$/.exec(path),module=match?.[1];
  if(!module||!Object.hasOwn(BUSINESS_MODULES,module))return json({error:"not_found"},404);
  let filter,record;
