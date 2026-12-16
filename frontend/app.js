@@ -1318,8 +1318,61 @@ function inboxConsent(i,data){
  ${target?`<input type="hidden" name="connectionId" value="${escapeHtml(target.connectionId)}"><input type="hidden" name="revision" value="${target.revision}">`:""}
  <label><input type="checkbox" name="send" ${target&&employee?.telegram?"":"disabled"}> Отдельно подтверждаю отправку этому получателю в выбранную группу</label>`;
 }
-function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route">${telegramRouteFields(s.data)}<select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
-document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]")){void loadStaff();void telegramAction();}});
+
+let externalContactState={epoch:-1,contacts:null,busy:false,error:""};
+const externalDepartments={service:"Менеджер / сервис",kitchen:"Кухня",bar:"Бар",warehouse:"Склад",engineering:"Инженерия",safety:"Безопасность",people:"Персонал",director:"Руководство"};
+async function externalContactAction(body=null){
+ if(LOCAL_FIXTURE||currentRole!=="owner")return;
+ const epoch=sessionEpoch;
+ if(externalContactState.epoch!==epoch)externalContactState={epoch,contacts:null,busy:false,error:""};
+ const s=externalContactState;if(s.busy)return;s.busy=true;s.error="";
+ try{
+  if(body)await apiRequest("/v1/telegram/external-contacts",{method:"POST",body:JSON.stringify(body)});
+  if(epoch!==sessionEpoch)return;
+  const data=await apiRequest("/v1/telegram/external-contacts");
+  if(epoch===sessionEpoch)s.contacts=Array.isArray(data.contacts)?data.contacts:[];
+ }catch{if(epoch===sessionEpoch)s.error="Не удалось обновить сотрудников. Проверьте подключение и права владельца.";}
+ finally{if(epoch===sessionEpoch){s.busy=false;if(activePath==="/integrations")render();}}
+}
+function externalContactsPanel(data){
+ if(currentRole!=="owner")return "";
+ const s=externalContactState.epoch===sessionEpoch?externalContactState:{contacts:null,busy:false,error:""};
+ const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ const destinations=[...new Map((data.boards||[]).flatMap(b=>(b.destinations||[]).map(d=>[d.connectionId+"|"+d.chatId,d]))).values()];
+ const fields=dept=>Object.entries(externalDepartments).map(([v,label])=>`<option value="${v}" ${dept===v?"selected":""}>${escapeHtml(label)}</option>`).join("");
+ return `<section class="card"><h3>Сотрудники Telegram · без доступа к доскам</h3><p>Добавляйте исполнителей по имени и @username. Подтверждение Telegram ID не требуется для справочника. Отключение сохраняет историю.</p>
+ <button type="button" data-external-contact-load ${disabled}>Обновить сотрудников</button><p role="status">${escapeHtml(s.error)}</p>
+ ${s.contacts===null?"<p>Загрузите справочник сотрудников.</p>":s.contacts.map(c=>`<form class="memory-form" data-external-contact="save">
+ <input type="hidden" name="destination" value="${escapeHtml(c.connection_id+"|"+c.chat_id)}">
+ <label>Имя / должность<input name="name" required maxlength="120" value="${escapeHtml(c.display_name)}"></label>
+ <label>Telegram<input name="username" readonly value="@${escapeHtml(c.username)}"></label>
+ <label>Ответственность<select name="department">${fields(c.department)}</select></label>
+ <p>${c.enabled?"Активен":"Отключён"} · группа …${escapeHtml(c.chat_id.slice(-4))}</p>
+ <button ${disabled}>${c.enabled?"Сохранить":"Включить"}</button>
+ ${c.enabled?`<button type="button" data-external-contact-disable ${disabled}>Отключить</button>`:""}</form>`).join("")||"<p>Сотрудники ещё не добавлены.</p>"}
+ ${destinations.length?`<form class="memory-form" data-external-contact="save"><h4>Добавить сотрудника</h4>
+ <label>Рабочая группа<select name="destination" required><option value="">Выберите группу</option>${destinations.map(d=>`<option value="${escapeHtml(d.connectionId+"|"+d.chatId)}">${escapeHtml(d.label)}</option>`).join("")}</select></label>
+ <label>Имя / должность<input name="name" maxlength="120" required></label>
+ <label>Telegram @username<input name="username" required pattern="@?[a-zA-Z0-9_]{5,32}" maxlength="33" placeholder="@username"></label>
+ <label>Ответственность<select name="department">${fields("service")}</select></label>
+ <button ${disabled}>Добавить</button></form>`:"<p>Сначала привяжите рабочую группу к доске ресторана.</p>"}
+ </section>`;
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("[data-external-contact-load]"))void externalContactAction();
+ const b=e.target.closest("[data-external-contact-disable]");if(!b)return;
+ const f=b.closest("[data-external-contact]");if(!f||!confirm("Отключить сотрудника? История останется."))return;
+ const d=new FormData(f),[connectionId,chatId]=String(d.get("destination")).split("|");
+ void externalContactAction({op:"disable",connectionId,chatId,username:d.get("username")});
+});
+document.addEventListener("submit",e=>{
+ const f=e.target.closest("[data-external-contact]");if(!f)return;e.preventDefault();
+ const d=new FormData(f),[connectionId,chatId]=String(d.get("destination")).split("|");
+ if(!connectionId||!chatId)return;
+ void externalContactAction({op:"save",connectionId,chatId,username:d.get("username"),name:d.get("name"),department:d.get("department")});
+});
+function telegramPanel(){const s=tgState.epoch===sessionEpoch?tgState:{data:null,error:"",busy:false};const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";return `<section class="card memory-card"><div class="alex-kicker">DUMICH · OPERATIONS</div><h2>Telegram Bot Center</h2><p>Рабочие группы, маршруты и согласование поручений. Регистрация токена пока выполняется в разделе подключений.</p><button data-tg-load ${disabled}>Обновить рабочие чаты</button><p role="status">${escapeHtml(s.error)}</p>${s.data?`${externalContactsPanel(s.data)}<section class="card"><h3>01 · Разрешённые рабочие чаты</h3><form class="memory-form" data-tg-form="chat"><label>Chat ID рабочей группы<input name="chatId" required></label><label><input type="checkbox" name="notice">Сотрудники уведомлены</label><label><input type="checkbox" name="enabled">Мониторинг разрешён</label><button ${disabled}>Сохранить группу</button></form><p>${s.data.chats.map(c=>escapeHtml(c.chat_id)+" · "+(c.enabled?"Включён":"Выключен")).join(" / ")}</p></section><section class="card"><h3>02 · Маршрутизация поручений</h3><form class="memory-form" data-tg-form="route">${telegramRouteFields(s.data)}<select name="department"><option value="kitchen">Кухня</option><option value="service">Зал</option><option value="engineering">Техническая служба</option><option value="safety">Безопасность</option><option value="warehouse">Склад</option><option value="people">Персонал</option><option value="bar">Бар</option></select><button ${disabled}>Сохранить маршрут</button></form></section><section class="card"><h3>03 · На согласовании (${s.data.inbox.length})</h3>${s.data.inbox.map(i=>`<form data-tg-form="approve"><p>${escapeHtml(({kitchen:"Кухня",service:"Зал",engineering:"Техническая служба",safety:"Безопасность",warehouse:"Склад",people:"Персонал",bar:"Бар"})[i.department]||"Подразделение")} · ${escapeHtml(({normal:"Обычный",high:"Высокий",critical:"Критический",low:"Низкий",medium:"Средний"})[i.priority]||"Не указан")} · сообщение ${escapeHtml(i.message_id)}</p><input type="hidden" name="chatId" value="${escapeHtml(i.chat_id)}"><input type="hidden" name="messageId" value="${escapeHtml(i.message_id)}">${inboxConsent(i,s.data)}<input name="title" placeholder="Название поручения" required maxlength="200"><button ${disabled}>Подтвердить и создать задачу</button></form>`).join("")||"<p>Нет вопросов на согласовании.</p>"}</section>`:""}</section>`;}
+document.addEventListener("click",e=>{if(e.target.closest("[data-tg-load]")){void loadStaff();void telegramAction();if(currentRole==="owner")void externalContactAction();}});
 document.addEventListener("submit",e=>{const f=e.target.closest("[data-tg-form]");if(!f)return;e.preventDefault();const d=new FormData(f),b=Object.fromEntries(d);if(f.dataset.tgForm==="route"){
  if(!b.destination||!b.managerId)return;
  [b.boardId,b.chatId]=b.destination.split("|");delete b.destination;
