@@ -10,6 +10,10 @@ on:
         description: 'Enter PUBLISH COO after reviewing CI and recovery readiness'
         type: string
         required: true
+      activate_telegram_tasks:
+        description: 'Activate accepted Telegram group commands and external task delivery in Dev (migration 056 required)'
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -116,13 +120,60 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Deploy accepted Dev API source, retain existing environment
+      - name: Activate accepted Telegram dispatch worker (Dev only)
+        if: inputs.activate_telegram_tasks
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
-          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs --env DUMICH_MCP_TELEGRAM_DRAFT_ENABLED=true --env DUMICH_MCP_BUSINESS_READ_ENABLED=true --env DUMICH_CONNECT_NOTIFY_ENABLED=true --env DUMICH_TELEGRAM_ENABLED=true --env DUMICH_CONNECT_TELEGRAM_ENABLED=true --env DUMICH_MCP_TELEGRAM_METADATA_ENABLED=true --env DUMICH_CONNECT_GOOGLE_ENABLED=true --env DUMICH_CONNECT_YOUGILE_ENABLED=true --env DUMICH_CONNECT_REMARKED_ENABLED=true --env DUMICH_IIKO_ENABLED=true --env DUMICH_BUSINESS_ENABLED=true --env DUMICH_INTEGRATION_HUB_ENABLED=true --env DUMICH_REMARKED_HISTORY_ENABLED=true --env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=true
+          project=rough-cherry-52252655
+          branch=br-icy-union-bg1psn45
+          get_worker(){ npx --yes neon@latest functions get dumichautonomous --project-id "$project" --branch "$branch" --output json | jq -ce '(.data // .).active_deployment'; }
+          before=$(get_worker)
+          old_id=$(jq -er .id <<<"$before")
+          jq -e '.status=="completed" and (.secrets|type=="array")' <<<"$before" >/dev/null
+          names=$(jq -c '.secrets' <<<"$before")
+          for name in DUMICH_SYNC_EXEC_DATABASE_URL DUMICH_ENGINE_DATABASE_URL DUMICH_CONNECT_SCHEDULER_DATABASE_URL DUMICH_NOTIFY_DATABASE_URL DUMICH_CONNECT_KEYS_JSON DUMICH_TELEGRAM_REPLY_PURGE_ENABLED DUMICH_TELEGRAM_DISPATCH_ENABLED DUMICH_TELEGRAM_MULTI_CHAT_ENABLED; do
+            jq -e --arg n "$name" 'index($n)!=null' <<<"$names" >/dev/null
+          done
+          npx --yes neon@latest functions deploy dumichautonomous --project-id "$project" --branch "$branch" --src functions/dumich-autonomous.mjs --env DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED=true
+          for i in $(seq 1 12); do
+            after=$(get_worker)
+            if jq -e --argjson old "$old_id" '.id!=$old and .status=="completed"' <<<"$after" >/dev/null; then break; fi
+            sleep 5
+          done
+          jq -e --argjson old "$old_id" --argjson names "$names" '.id!=$old and .status=="completed" and (.secrets|index("DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED")!=null) and (($names - .secrets|length)==0)' <<<"$after" >/dev/null
+          test "$(jq -cS '.config // {}' <<<"$before")" = "$(jq -cS '.config // {}' <<<"$after")"
+          test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST "https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech/tick" -H 'Content-Type: application/json' -d '{}')" = 401
+          echo 'Telegram dispatch worker accepted; all existing secret names and readable config retained.'
+      - name: Deploy accepted Dev API source, retain existing environment
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          ACTIVATE_TELEGRAM_TASKS: ${{ inputs.activate_telegram_tasks }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          args=()
+          if [ "$ACTIVATE_TELEGRAM_TASKS" = true ]; then
+            args+=(--env DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED=true)
+          fi
+          get_api(){ npx --yes neon@latest functions get dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --output json | jq -ce '(.data // .).active_deployment'; }
+          before=$(get_api)
+          old_id=$(jq -er .id <<<"$before")
+          jq -e '.status=="completed" and (.secrets|type=="array")' <<<"$before" >/dev/null
+          names=$(jq -c '.secrets' <<<"$before")
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs --env DUMICH_MCP_TELEGRAM_DRAFT_ENABLED=true --env DUMICH_MCP_BUSINESS_READ_ENABLED=true --env DUMICH_CONNECT_NOTIFY_ENABLED=true --env DUMICH_TELEGRAM_ENABLED=true --env DUMICH_CONNECT_TELEGRAM_ENABLED=true --env DUMICH_MCP_TELEGRAM_METADATA_ENABLED=true --env DUMICH_CONNECT_GOOGLE_ENABLED=true --env DUMICH_CONNECT_YOUGILE_ENABLED=true --env DUMICH_CONNECT_REMARKED_ENABLED=true --env DUMICH_IIKO_ENABLED=true --env DUMICH_BUSINESS_ENABLED=true --env DUMICH_INTEGRATION_HUB_ENABLED=true --env DUMICH_REMARKED_HISTORY_ENABLED=true --env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=true "${args[@]}"
+          for i in $(seq 1 12); do
+            after=$(get_api)
+            if jq -e --argjson old "$old_id" '.id!=$old and .status=="completed"' <<<"$after" >/dev/null; then break; fi
+            sleep 5
+          done
+          jq -e --argjson old "$old_id" --argjson names "$names" '.id!=$old and .status=="completed" and (($names - .secrets|length)==0)' <<<"$after" >/dev/null
+          test "$(jq -cS '.config // {}' <<<"$before")" = "$(jq -cS '.config // {}' <<<"$after")"
+          if [ "$ACTIVATE_TELEGRAM_TASKS" = true ]; then
+            jq -e '.secrets|index("DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED")!=null' <<<"$after" >/dev/null
+          fi
       - name: Check Dev API readiness before website publication
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
