@@ -5,7 +5,7 @@ on:
       operation:
         required: true
         type: choice
-        options: [probe, rollback]
+        options: [activate, rollback]
       revision:
         required: true
         type: string
@@ -34,40 +34,53 @@ jobs:
       - name: Prepare pinned Agent release
         working-directory: legacy
         run: npm install --ignore-scripts --no-audit --no-fund
-      - name: Verify the installed client's signed profile only on authenticated version requests
-        if: inputs.operation == 'probe'
+      - name: Build and verify both sides before activating
+        if: inputs.operation == 'activate'
         run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run build:knowledge-core
+          node --test tests/mcp-compatibility-gateway.test.js tests/mcp-delegated.test.js tests/dumich-mcp-business.test.js
           cp src/api/mcp-delegated-auth.js legacy/src/api/
           node --input-type=module <<'JS'
           import fs from "node:fs";
-          const file="legacy/src/api/yougile-mcp-handler.js";
-          let source=fs.readFileSync(file,"utf8");
-          const original='if (name === "dumich_version") return result(id, textResult({ protocolVersion: VERSION, serverVersion: "1.0.0" }));';
-          if(!source.includes(original))throw Error("Unexpected legacy source");
-          source='import {probeNeonRoot,verifyNeonRoot,neonRoot} from "./mcp-delegated-auth.js";\n'+source.replace(original,`
-          if (name === "dumich_version") {
-            const token=/^Bearer (\\S+)$/i.exec(request.headers.get("authorization")||"")?.[1];
-            const profile=await probeNeonRoot(token);
-            let accepted=false;
-            if(profile)try{await verifyNeonRoot(token,neonRoot);accepted=true;}catch{}
-            let compatibility={service:actorId==="api-token"};
-            if(!compatibility.service && token){
-              const [h,c]=token.split(".").slice(0,2).map(p=>JSON.parse(Buffer.from(p,"base64url").toString("utf8")));
-              const scopes=typeof c.scope==="string"?c.scope.split(" "):[];
-              compatibility={type:["at+jwt","JWT"].includes(h.typ)?h.typ:"other",issuer:c.iss===neonRoot.issuer,
-                audience:[c.aud].flat().includes(neonRoot.resource),audienceCount:[c.aud].flat().length,
-                uniqueAud:new Set([c.aud].flat()).size,clientAud:[c.aud].flat().includes(neonRoot.client),issuerAud:[c.aud].flat().includes(neonRoot.issuer),originAud:[c.aud].flat().includes(new URL(neonRoot.resource).origin),userinfoAud:[c.aud].flat().includes(neonRoot.issuer+"/oauth2/userinfo"),userinfoAlt:[c.aud].flat().includes(neonRoot.issuer+"/oauth2/user-info"),
-                headerOk:Object.keys(h).every(k=>["kid","typ","alg"].includes(k)),scopesOk:scopes.every(x=>["email","profile","offline_access","openid"].includes(x)),
-                client:c.client_id===neonRoot.client,azp:c.azp===neonRoot.client,issued:Number.isSafeInteger(c.iat),
-                short:Number.isSafeInteger(c.iat)&&c.exp-c.iat<=3600,openid:scopes.includes("openid"),
-                nonce:c.nonce!==undefined,scopeCount:scopes.length};
-            }
-            return result(id,textResult({protocolVersion:VERSION,serverVersion:"1.0.0",profile,accepted,compatibility}));
-          }`);
-          fs.writeFileSync(file,source);
+          const source=fs.readFileSync("src/api/mcp-compatibility-gateway.js","utf8");
+          const front=source.split("// Backend is a private implementation route")[0].replace(/^import .*mcp-delegated-link.*$/m,"");
+          if(!front.includes("export async function handleGatewayFront")||front.includes("handleDelegatedMcp"))throw Error("Unexpected gateway source");
+          fs.writeFileSync("legacy/src/api/mcp-compatibility-gateway.js",front);
+          const file="legacy/functions/dumrauf-api.mjs";
+          const entry=fs.readFileSync(file,"utf8");
+          if(!entry.includes("async function handler(request) {"))throw Error("Unexpected entry");
+          fs.writeFileSync(file,'import {handleGatewayFront} from "../src/api/mcp-compatibility-gateway.js";\n'+entry.replace("async function handler(request) {",`async function handler(request) {
+            const responseFromGateway=await handleGatewayFront({request,env:process.env});
+            if(responseFromGateway)return responseFromGateway;`));
           JS
-          node --check legacy/src/api/yougile-mcp-handler.js
+          node --check legacy/functions/dumrauf-api.mjs
+          node --check legacy/src/api/mcp-compatibility-gateway.js
+      - name: Activate Dev backend then Agent on existing URL
+        if: inputs.operation == 'activate'
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          opts=(--project-id rough-cherry-52252655 --src functions/dumrauf-api.mjs --env DUMICH_MCP_GATEWAY_PROFILE=neon --env DUMICH_MCP_GATEWAY_CLIENT_ID=https://chatgpt.com/oauth/client.json --env "DUMICH_MCP_GATEWAY_SHARED_KEY=$key")
+          npx --yes neon@latest functions deploy dumraufapi --branch br-icy-union-bg1psn45 "${opts[@]}" --env DUMICH_MCP_GATEWAY_BACKEND_ENABLED=true --env DUMICH_MCP_EXTERNAL_ISSUER_ENABLED=true --env DUMICH_MCP_ACCESS_ENABLED=true --env DUMICH_MCP_BUSINESS_READ_ENABLED=true
+          url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/internal/mcp-compatibility
+          ready=false
+          for i in {1..30}; do
+            if test "$(curl -sS --max-time 10 -o /tmp/gateway-check -w '%{http_code}' -X POST "$url")" = 401 && jq -e '.error=="gateway_denied"' /tmp/gateway-check; then ready=true; break; fi
+            sleep 5
+          done
+          jq -e '.error=="gateway_denied"' /tmp/gateway-check
+          test "$ready" = true
+          cd legacy
+          npx --yes neon@latest functions deploy dumraufapi --branch br-royal-moon-bgg0di2k "${opts[@]}" --env DUMICH_MCP_GATEWAY_FRONT_ENABLED=true --env DUMICH_MCP_GATEWAY_PROBE_ENABLED=false
       - name: Publish only the Agent function
+        if: inputs.operation == 'rollback'
         working-directory: legacy
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
