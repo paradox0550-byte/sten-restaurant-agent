@@ -68,6 +68,67 @@ export async function activateTelegramWebhook({inspect=false,pool,actor,env,id,r
   }
  });
 }
+
+// Configure only the verified director's private chat and explicitly bound groups.
+// Keep existing webhook, token, opt-ins and other chats untouched.
+const directorCommands=[{command:"task",description:"Новое поручение"},{command:"help",description:"Как назначать поручения"},{command:"setup",description:"Настроить и проверить бота"},{command:"stop",description:"Отключить личные уведомления"}];
+const groupCommands=[{command:"register",description:"Регистрация сотрудника без username"},{command:"help",description:"Как работать с поручениями"}];
+const directorHelp=["Dumich COO · Помощник директора","Напишите поручение: #ТЕД Ирина, завтра до 12:00 проверить меню.","Хештеги: #ТЕД, #Дельта, #Бистро, #ГрандФуд, #Фарш, #Азия.","Проверьте черновик и нажмите «Подтвердить и отправить».","Для сотрудников без username: /register в рабочей группе.","/setup — настройка и диагностика; /stop — отключить личные уведомления."].join("\n");
+export async function setupDirectorBot({pool,id,secret,update,json,env,runtimeFactory=createConnectRuntime,fetchImpl=globalThis.fetch}){
+ const m=update?.message;
+ if(m?.chat?.type!=="private"||m.from?.is_bot!==false||!Number.isSafeInteger(m.from.id)||m.from.id<=0||m.chat.id!==m.from.id||m.sender_chat||typeof m.text!=="string")return json({ok:true});
+ const command=/^\/(setup|help|start)(?:@DumichBot)?$/i.exec(m.text.trim());if(!command)return json({ok:true});
+ const sender=String(m.from.id);
+ const routes=(await pool.query("SELECT dumich_connect.private_task_routes($1::uuid,$2,$3) AS result",[id,digest(secret),sender])).rows[0]?.result;
+ if(!Array.isArray(routes)||!routes.length)return json({ok:true});
+ if(command[1].toLowerCase()!=="setup")return json({method:"sendMessage",chat_id:sender,text:directorHelp});
+ const first=routes[0],ctx=(await pool.query("SELECT dumich_connect.group_task_context($1::uuid,$2,$3,$4,$5) AS result",[id,digest(secret),first.chat,sender,first.nick])).rows[0]?.result;
+ if(!ctx||ctx.bot!==first.bot||ctx.objectName!==first.objectName)return json({ok:true});
+ const groups=[...new Map(routes.map(r=>[r.chat,r])).values()];
+ if(groups.length>20||groups.some(r=>r.bot!==ctx.bot||!/^-[0-9]{1,20}$/.test(r.chat)))return json({ok:true});
+ const reply=text=>json({method:"sendMessage",chat_id:sender,text});
+ try{
+  const runtime=runtimeFactory({pool,actor:{tenantId:ctx.tenant,id:ctx.actor,role:"owner"},env});
+  const result=await runtime.withActiveConnection(id,"telegram",async({row,credentials,assertCurrent})=>{
+   if(row.tenant_id!==ctx.tenant||String(row.revision)!==ctx.revision||typeof credentials.token!=="string"||credentials.token.split(":")[0]!==ctx.bot||!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(credentials.token))throw Error("connection_changed");
+   const fetch=boundedFetch(fetchImpl),call=async(method,body)=>{
+    const response=await fetch("https://api.telegram.org/bot"+credentials.token+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});
+    const data=await response.json();if(data?.ok!==true)throw Error("telegram_rejected");return data.result;
+   };
+   const me=await call("getMe"),info=await call("getWebhookInfo");
+   if(me?.is_bot!==true||String(me.id)!==ctx.bot||info?.url!==webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id))throw Error("webhook_mismatch");
+   const accepts=kind=>Array.isArray(info.allowed_updates)?(!info.allowed_updates.length||info.allowed_updates.includes(kind)):null;
+   const lines=["Dumich COO · Настройка Telegram","Webhook: совпадает","Входящие сообщения: "+(accepts("message")===true?"разрешены":accepts("message")===false?"не разрешены":"не подтверждено"),"Кнопки: "+(accepts("callback_query")===true?"разрешены":accepts("callback_query")===false?"не разрешены":"не подтверждено")];
+   await assertCurrent();
+   const privateScope={type:"chat",chat_id:Number(sender)};
+   if(await call("setMyCommands",{scope:privateScope,commands:directorCommands})!==true)throw Error("menu_rejected");
+   const actual=await call("getMyCommands",{scope:privateScope});
+   const menuOk=(a,b)=>Array.isArray(a)&&a.length===b.length&&b.every((v,i)=>a[i]?.command===v.command&&a[i]?.description===v.description);
+   lines.push("Личное меню: "+(menuOk(actual,directorCommands)?"настроено":"не подтверждено"));
+   for(const route of groups){
+    // Revalidate each group before any Telegram change.
+    const live=(await pool.query("SELECT dumich_connect.group_task_context($1::uuid,$2,$3,$4,$5) AS result",[id,digest(secret),route.chat,sender,route.nick])).rows[0]?.result;
+    if(!live||live.tenant!==ctx.tenant||live.bot!==ctx.bot||live.revision!==ctx.revision||live.objectName!==route.objectName){lines.push(route.objectName+": маршрут изменён");continue;}
+    try{
+     const member=await call("getChatMember",{chat_id:route.chat,user_id:me.id});
+     const admin=["administrator","creator"].includes(member?.status),readable=admin||member?.status==="member"&&me.can_read_all_group_messages===true;
+     const writable=admin||member?.status==="member"||member?.status==="restricted"&&member.is_member===true&&member.can_send_messages===true;
+     if(!writable){lines.push(route.objectName+": бот не может писать");continue;}
+     await assertCurrent();
+     const scope={type:"chat",chat_id:Number(route.chat)};
+     const ok=await call("setMyCommands",{scope,commands:groupCommands});
+     const installed=ok===true&&menuOk(await call("getMyCommands",{scope}),groupCommands);
+     lines.push(route.objectName+": меню "+(installed?"настроено":"не подтверждено")+", "+(readable?"чтение группы разрешено":"чтение ограничено")+", "+(admin?"администратор":"не администратор"));
+    }catch{lines.push(route.objectName+": не удалось проверить или настроить меню");}
+   }
+   if(accepts("callback_query")!==true||accepts("message")!==true)lines.push("Проверьте и при необходимости повторно активируйте webhook в кабинете.");
+   lines.push("Для проверки отправьте поручение в личном чате. Реальная доставка подтверждается отдельно.");
+   return lines.join("\n");
+  });
+  return reply(result);
+ }catch{return reply("Не удалось завершить настройку Telegram. Проверьте подключение в кабинете Dumich COO. Токен и webhook не изменены.");}
+}
+
 export async function connectedTelegramWebhook({request,pool,env,json,readJson,id,log=console.info}){
  // Only fixed outcome names. Never log the body, sender, chat, bot, URL, or credentials.
  const outcome=value=>{if(env.DUMICH_DEPLOYMENT_ENV==="dev")log("telegram webhook "+value);};
@@ -124,7 +185,13 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  if(update?.message?.chat?.type==="private"){
   const cmd=notificationsEnabled(env)?parsePrivateCommand(update):null;
   if(cmd){await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);return json({ok:true});}
+  if(externalActionsEnabled(env)&&notificationsEnabled(env)&&typeof update.message.text==="string"&&/^\/(setup|help|start)(?:@DumichBot)?$/i.test(update.message.text.trim()))return await setupDirectorBot({pool,id,secret,update,json,env});
   return externalActionsEnabled(env)&&notificationsEnabled(env)?await handlePrivateTask({pool,id,secret,update,json}):json({ok:true});
+ }
+ if(externalActionsEnabled(env)&&notificationsEnabled(env)&&["group","supergroup"].includes(update?.message?.chat?.type)&&/^\/help(?:@DumichBot)?$/i.test(update.message.text||"")&&update.message.from?.is_bot===false&&!update.message.sender_chat&&Number.isSafeInteger(update.message.chat.id)&&update.message.chat.id<0){
+  const ch=String(update.message.chat.id),ctx=(await pool.query("SELECT dumich_connect.registration_context($1::uuid,$2,$3) AS result",[id,digest(secret),ch])).rows[0]?.result;
+  if(!ctx)return json({ok:true});
+  return json({method:"sendMessage",chat_id:ch,text:"Dumich COO · Рабочие поручения. При получении задачи нажмите «Принял», при необходимости «Перенос срока», по завершении «Готово». Сотрудники без @username: /register. Поручения назначает и подтверждает руководитель."});
  }
  if(isGroupTaskCommand(update?.message)&&["group","supergroup"].includes(update.message.chat?.type)){
   const m=update.message;

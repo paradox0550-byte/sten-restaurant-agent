@@ -119,3 +119,26 @@ test("two namesakes require the full registered display name",()=>{
  const r=resolvePrivateTask("#Фарш Анастасия су-шеф ФАРШ, завтра до 12:00 инвентаризация",staff,now);
  assert.equal(r.f.nick,"id_56789");assert.equal(r.f.recipientLabel,"Анастасия — су-шеф ФАРШ");
 });
+
+import {setupDirectorBot} from "../src/integrations/connect-telegram.js";
+
+test("director help and setup are restricted to authorized private chat",async()=>{
+ const verifiedRoutes=[{chat:"-123",nick:"cook123",name:"Cook",objectName:"TED",bot:"99999"}];
+ const privateCtx={...ctx,bot:"99999",objectName:"TED"};
+ const calls=[],scopeMenus=new Map(),runtimeFactory=({actor})=>({withActiveConnection:async(i,p,work)=>{assert.equal(actor.role,"owner");return work({row:{tenant_id:"tenant",revision:2},credentials:{token:"99999:fixturetokenfixturetoken123"},assertCurrent:async()=>{}});}});
+ const pool={query:async(sql)=>({rows:[{result:sql.includes("private_task_routes")?verifiedRoutes:privateCtx}]})};
+ const env={DUMICH_CONNECT_WEBHOOK_BASE_URL:"https://example.com"};
+ const fetchImpl=async(url,init)=>{const method=new URL(url).pathname.split("/").pop(),body=JSON.parse(init.body);calls.push(method);let result;
+  if(method==="getMe")result={id:99999,is_bot:true,can_read_all_group_messages:true};
+  else if(method==="getWebhookInfo")result={url:"https://example.com/webhooks/telegram/"+id,allowed_updates:["message","callback_query"]};
+  else if(method==="getChatMember")result={status:"administrator"};
+  else if(method==="setMyCommands"){scopeMenus.set(body.scope.chat_id,body.commands);result=true;}
+  else if(method==="getMyCommands")result=scopeMenus.get(body.scope.chat_id);
+  else throw Error("unexpected "+method);
+  return new Response(JSON.stringify({ok:true,result}),{status:200,headers:{"content-type":"application/json"}});
+ };
+ const run=(command,p=pool)=>setupDirectorBot({pool:p,id,secret,env,json,runtimeFactory,fetchImpl,update:{message:{chat:{id:12345,type:"private"},from,text:command}}});
+ const help=await run("/help");assert.equal(help.chat_id,"12345");assert.ok(help.text.includes("#ТЕД"));assert.equal(calls.length,0);
+ assert.deepEqual(await run("/setup",{query:async()=>({rows:[{result:[]}]})}),{ok:true});assert.equal(calls.length,0);
+ const result=await run("/setup");assert.ok(result.text.includes("Личное меню: настроено"));assert.ok(result.text.includes("TED: меню настроено"));assert.ok(!calls.includes("setWebhook"));assert.equal(scopeMenus.size,2);
+});
