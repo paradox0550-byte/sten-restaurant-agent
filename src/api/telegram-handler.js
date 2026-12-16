@@ -9,10 +9,29 @@ export async function telegramWebhook({request,pool,env,json,readJson}){
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  try{const update=await readJson(request,262144);const chat=String(update?.message?.chat?.id??"");const item=normalizeTelegramUpdate(update,new Set([chat]));if(item)await tx(pool,null,c=>c.query("SELECT dumich_telegram.accept_message($1,$2,$3,$4,$5)",[item.chatId,item.messageId,item.updateId,item.department,item.priority]));return json({ok:true});}catch{return json({error:"telegram_ingest_failed"},503);}
 }
-export async function telegramAdmin({request,path,pool,actor,json,readJson,connected=false,dispatch=false}){
+export async function telegramAdmin({request,path,pool,actor,json,readJson,connected=false,dispatch=false,externalTasks=false}){
  if(!["owner","admin"].includes(actor.role))return json({error:"forbidden"},403);
  try{return await tx(pool,actor,async c=>{
  const active=await c.query("SELECT 1 FROM public.dumrauf_auth_memberships WHERE tenant_id=$1 AND auth_user_id=$2 AND status='active' AND role IN ('owner','admin')",[actor.tenantId,actor.id]);if(active.rowCount!==1)return json({error:"forbidden"},403);
+ const externalUuid=v=>typeof v==="string"&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+ if(path==="/v1/telegram/external-actions"){
+  if(actor.role!=="owner"||!connected)return json({error:"forbidden"},403);
+  if(request.method==="GET")return json({actions:(await c.query("SELECT dumich_connect.external_action_admin('list') AS result")).rows[0].result});
+  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
+  const x=await readJson(request,16384);
+  const validDay=v=>typeof v==="string"&&/^20\d{2}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  if(!x||x.confirm!==true||!externalUuid(x.connectionId)||typeof x.updateId!=="string"||!/^\d{1,20}$/.test(x.updateId)||!["accept","reject"].includes(x.choice)||(x.day!=null&&!validDay(x.day))||(x.note!=null&&(typeof x.note!=="string"||x.note.length>500)))return json({error:"invalid_review"},400);
+  const result=(await c.query("SELECT dumich_connect.external_action_admin('review',$1::uuid,$2,$3,$4::date,$5) AS result",[x.connectionId,x.updateId,x.choice,x.day??null,x.note??null])).rows[0].result;
+  return json({result});
+ }
+ if(path==="/v1/telegram/external-delivery"){
+  if(actor.role!=="owner"||!connected||!dispatch||!externalTasks)return json({error:"delivery_unavailable"},403);
+  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
+  const x=await readJson(request,16384);
+  if(!x||x.confirm!==true||!externalUuid(x.boardId)||!externalUuid(x.taskId)||!externalUuid(x.connectionId)||typeof x.chatId!=="string"||!/^-[0-9]{1,20}$/.test(x.chatId)||!Number.isSafeInteger(x.revision)||x.revision<1||typeof x.username!=="string"||!/^@?[a-zA-Z0-9_]{5,32}$/.test(x.username))return json({error:"invalid_delivery"},400);
+  const state=(await c.query("SELECT dumich_connect.enqueue_external_delivery($1::uuid,$2::uuid,$3::uuid,$4,$5::bigint,$6) AS result",[x.boardId,x.taskId,x.connectionId,x.chatId,x.revision,x.username])).rows[0].result;
+  return json({state});
+ }
  if(path==="/v1/telegram/external-contacts"){
   if(actor.role!=="owner"||!connected)return json({error:"forbidden"},403);
   if(request.method==="GET"){
@@ -40,7 +59,7 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
    FROM dumich_tasks.boards b JOIN dumich_tasks.members m USING(tenant_id,board_id)
    WHERE b.tenant_id=$1 AND m.actor_id=$2 AND m.role='owner' AND b.object_id IS NOT NULL
    ORDER BY b.board_id LIMIT 100`,[actor.tenantId,actor.id])).rows:[];
-  return json({chats,routes,inbox,boards,dispatch});
+  return json({chats,routes,inbox,boards,dispatch,externalTasks});
  }
  if(request.method!=="POST")return json({error:"method_not_allowed"},405);
  const b=await readJson(request,16384);if(!b||typeof b.chatId!=="string"||!/^-[0-9]{1,20}$/.test(b.chatId))return json({error:"invalid_chat"},400);
@@ -82,5 +101,5 @@ export async function telegramAdmin({request,path,pool,actor,json,readJson,conne
  }
  else return json({error:"invalid_operation"},400);
  return json({ok:true});
- });}catch(e){if(e.code==="42501")return json({error:"forbidden"},403);throw e;}
+ });}catch(e){if(e.code==="42501")return json({error:"forbidden"},403);if(e.code==="22023")return json({error:"invalid_operation"},400);throw e;}
 }
