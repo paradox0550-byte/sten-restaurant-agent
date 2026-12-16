@@ -82,3 +82,12 @@ test("date clarification retains previously stated exact time",()=>{
  assert.equal(p.f.time,"13:00");assert.equal(p.f.title,"#Дельта переделать меню");
  assert.ok(!resolvePrivateTask("#Дельта Давит, переделать меню завтра до 13:00 к 14:00",routes,now).f);
 });
+
+test("repeated recipient and missing directory entry produce actionable response",()=>{
+ const p=resolvePrivateTask("@zZimask\n#ГрандФуд @zzimask , завтра проверить меню бара до 11:00",routes,now);
+ assert.equal(p.f.nick,"zzimask");assert.equal(p.f.time,"11:00");
+ const missing=resolvePrivateTask("@potomuchtova\n#ГрандФуд @potomuchtova , Утром проверьте меню бара до 11:00",routes,now);
+ assert.equal(missing.restart,true);assert.ok(missing.question.includes("не зарегистрирован"));
+ assert.ok(!resolvePrivateTask("#ГрандФуд @zzimask @davidchagalidze завтра проверить меню",routes,now).f);
+ const undated=resolvePrivateTask("#ГрандФуд @zzimask утром проверить меню до 11:00",routes,now);assert.ok(!undated.f);assert.ok(undated.question.includes("Уточните срок"));
+});

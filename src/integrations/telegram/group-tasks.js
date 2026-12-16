@@ -84,7 +84,18 @@ export function resolvePrivateTask(body,routes,now=Date.now()){
  if(!Array.isArray(tag))return {question:"Неизвестный хештег. "+tagPrompt,restart:true};
  const scoped=routes.filter(r=>r.objectName===tag[0]),chats=[...new Set(scoped.map(r=>r.chat))];
  if(chats.length!==1)return {question:"Нет однозначного разрешённого маршрута. Проверьте привязку группы и доски.",restart:true};
- const rest=(body.slice(0,tags[0].index)+" "+body.slice(tags[0].index+tags[0][0].length)).trim().replace(/^[,.;\s]+/g,"");
+ let rest=(body.slice(0,tags[0].index)+" "+body.slice(tags[0].index+tags[0][0].length)).trim().replace(/^[,.;\s]+/g,"");
+ // Accept repeated leading copies of the same username, but never merge different recipients.
+ const first=/^(@[A-Za-z0-9_]{5,32})(?=\s|$|[,;:])/u.exec(rest);
+ if(first){
+  const nick=first[1].slice(1).toLowerCase();
+  if(!scoped.some(r=>r.nick===nick))return {question:first[1]+" не зарегистрирован как исполнитель в выбранной группе. Добавьте сотрудника в реестр Гранд Фуд или ТЕД (по выбранному объекту), затем отправьте поручение заново.",restart:true};
+  let tail=rest.slice(first[0].length).replace(/^[,;:\s]+/g,""),next;
+  while((next=/^(@[A-Za-z0-9_]{5,32})(?=\s|$|[,;:])/u.exec(tail))&&next[1].toLowerCase()===first[1].toLowerCase())tail=tail.slice(next[0].length).replace(/^[,;:\s]+/g,"");
+  if(!tail)return {question:"Что нужно сделать? Ответьте текстом поручения и сроком."};
+  if(next&&next[1].toLowerCase()!==first[1].toLowerCase())return {question:"Указаны разные исполнители. Отправьте отдельное поручение для каждого.",restart:true};
+  rest=first[1]+" "+tail;
+ }
  const lead=/^(@[A-Za-z0-9_]{5,32}|[\p{L}][\p{L}-]*)(?:\s*[,:\-–—]\s*|\s+)([\s\S]+)$/u.exec(rest);
  const candidates=lead?scoped.filter(r=>lead[1][0]==="@"?r.nick===lead[1].slice(1).toLowerCase():normalizeName(r.name.split(/\s+/)[0])===normalizeName(lead[1])):[];
  if(candidates.length!==1)return {question:"Кто исполнитель? Ответьте его @username из выбранной группы.",prepend:true};
@@ -107,7 +118,12 @@ export async function handlePrivateTask({pool,id,secret,update,json,now=Date.now
  const reply=m.reply_to_message;
  if(reply?.from?.is_bot===true&&routes.some(r=>r.bot===String(reply.from.id))&&Number.isSafeInteger(reply.date)&&reply.date<=Math.floor(now/1000)+5&&reply.date>=Math.floor(now/1000)-600&&typeof reply.text==="string"&&reply.text.startsWith(privatePrefix+"\n")&&reply.text.includes("\nИсходный текст:\n")){
   const original=reply.text.split("\nИсходный текст:\n").slice(1).join("\nИсходный текст:\n");
-  body=reply.text.includes("\nИсполнитель: добавить в начало\n")?body+" "+original:original+" "+body;
+  // A complete new instruction with a hashtag and task text replaces a previous clarification.
+  // A tag-only reply continues the original, as does an answer to the missing date.
+  const replyTags=[...body.matchAll(/(?:^|\s)#[\p{L}\p{N}_]+(?=\s|$|[.,;])/gu)];
+  const remainder=body.replace(/(?:^|\s)#[\p{L}\p{N}_]+(?=\s|$|[.,;])/gu," ").trim();
+  const fresh=replyTags.length>0&&remainder.length>0;
+  if(!fresh)body=reply.text.includes("\nИсполнитель: добавить в начало\n")?body+" "+original:original+" "+body;
  }
  const parsed=resolvePrivateTask(body,routes,now);
  if(!parsed.f){
