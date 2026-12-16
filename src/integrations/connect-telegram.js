@@ -3,7 +3,7 @@ import {createHash,randomBytes} from "node:crypto";
 import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
 import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
 import {captureTaskReply,replyStorageEnabled} from "./telegram/task-reply-storage.js";
-import {isGroupTaskCommand,groupTaskCallback,handleGroupTask} from "./telegram/group-tasks.js";
+import {isGroupTaskCommand,groupTaskCallback,handleGroupTask,handlePrivateTask} from "./telegram/group-tasks.js";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const cardsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_CARDS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
 const externalActionsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
@@ -122,8 +122,8 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  }
  if(update?.message?.chat?.type==="private"){
   const cmd=notificationsEnabled(env)?parsePrivateCommand(update):null;
-  if(cmd)await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);
-  return json({ok:true});
+  if(cmd){await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);return json({ok:true});}
+  return externalActionsEnabled(env)&&notificationsEnabled(env)?await handlePrivateTask({pool,id,secret,update,json}):json({ok:true});
  }
  if(isGroupTaskCommand(update?.message)&&["group","supergroup"].includes(update.message.chat?.type)){
   const m=update.message;

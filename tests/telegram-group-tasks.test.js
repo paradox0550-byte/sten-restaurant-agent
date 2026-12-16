@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseGroupTask,handleGroupTask} from "../src/integrations/telegram/group-tasks.js";
+import {parseGroupTask,handleGroupTask,handlePrivateTask,resolvePrivateTask} from "../src/integrations/telegram/group-tasks.js";
 const now=Date.parse("2026-12-16T10:00:00Z"),id="00000000-0000-4000-8000-000000000001",secret="fixture-secret";
 const chat={id:-123,type:"supergroup"},from={id:12345,is_bot:false},ctx={tenant:"tenant",actor:"director",board:"00000000-0000-4000-8000-000000000002",object:"00000000-0000-4000-8000-000000000003",objectName:"TED",bot:"999",revision:"2"};
 const text="/task @cook123 | 2026-12-17 | Подготовить меню к 12:00 | Меню согласовано";
@@ -54,4 +54,25 @@ test("ambiguous command yields private guidance only for linked owner",async()=>
  const {run,stats}=fixture();
  const response=await run({update_id:1,message:{chat,from,message_id:7,text:"/task @cook123 подготовь меню"}});
  assert.equal(response.method,"sendMessage");assert.equal(response.chat_id,"12345");assert.equal(stats().creates,0);assert.ok(response.text.includes("Задача не создана"));
+});
+
+const routes=[{chat:"-123",nick:"davidchagalidze",name:"Давид",objectName:"Ресторан Тед",bot:"999"},{chat:"-456",nick:"zzimask",name:"Андрей — бригадир",objectName:"Гранд Фуд",bot:"999"}];
+test("private routing retains business unit, registered name and exact time",()=>{
+ const r=resolvePrivateTask("#Дельта\nДавит, переделать меню завтра до 13:00",routes,now);
+ assert.equal(r.route.chat,"-123");assert.equal(r.f.nick,"davidchagalidze");assert.equal(r.f.due,"2026-12-17");assert.equal(r.f.time,"13:00");assert.equal(r.f.title,"#Дельта переделать меню");
+ assert.equal(resolvePrivateTask("#Азия @zZimask завтра в 12:00 запускаем Фо Бо",routes,now).route.chat,"-456");
+ for(const bad of ["#Азия Давит, переделать меню завтра до 13:00","Давит, переделать меню завтра до 13:00","#Дельта Давит, переделать меню до 13:00","#Дельта #Азия Давит завтра меню"])assert.ok(!resolvePrivateTask(bad,routes,now).f);
+ assert.ok(!resolvePrivateTask("#Дельта Давит завтра меню",[...routes,{...routes[0],chat:"-789"}],now).f);
+});
+test("private draft uses authorized routes and separate origin; clarification only, no writes",async()=>{
+ const privateCtx={...ctx,objectName:"Ресторан Тед"};let writes=0;
+ const pool={query:async(sql)=>{if(sql.includes("private_task_routes"))return {rows:[{result:routes}]};if(sql.includes("group_task_context"))return {rows:[{result:privateCtx}]};writes++;return {rows:[]};}};
+ const m={chat:{id:12345,type:"private"},from,message_id:7,text:"#Дельта Давит, переделать меню завтра до 13:00"};
+ const run=(message,p=pool)=>handlePrivateTask({pool:p,id,secret,update:{update_id:1,message},json,now});
+ const draft=await run(m);assert.equal(draft.method,"sendMessage");assert.equal(draft.chat_id,"12345");assert.ok(draft.text.includes("#Дельта переделать меню"));
+ const token=draft.reply_markup.inline_keyboard[0][0].callback_data;assert.equal(Buffer.from(token.slice(5),"base64url").readBigUInt64BE(8),2n**52n+7n);
+ assert.equal(writes,0);
+ assert.deepEqual(await run(m,{query:async()=>({rows:[{result:[]}]})}),{ok:true});
+ const prompt=await run({...m,text:"Давит, переделать меню завтра до 13:00"});assert.equal(prompt.reply_markup.force_reply,true);
+ const filled=await run({...m,message_id:8,text:"#Дельта",reply_to_message:{text:prompt.text,date:Math.floor(now/1000),from:{id:999,is_bot:true}}});assert.ok(filled.reply_markup.inline_keyboard);assert.equal(writes,0);
 });

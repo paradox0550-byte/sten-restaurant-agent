@@ -64,6 +64,56 @@ function parsePreview(text,now){
  const m=/^Dumich COO · Подтвердите поручение\nОбъект: ([^\r\n]+)\nИсполнитель: @([a-z0-9_]{5,32})\nСрок \(МСК\): (20\d{2}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\nПоручение: ([^\r\n]+)\nКритерий: ([^\r\n]+)\nПосле подтверждения поручение будет направлено в рабочую группу\.$/.exec(text||"");
  if(!m)return null;const f=fields(m[2],m[3],m[4],m[5],m[6],now);return f?{objectName:m[1],f}:null;
 }
+// Aliases are routing shortcuts, not permissions. Existing board remains canonical.
+const privateAliases={"тед":["Ресторан Тед","ТЕД"],"дельта":["Ресторан Тед","Дельта"],"бистро":["Ресторан Тед","Бистро"],"грандфуд":["Гранд Фуд","ГрандФуд"],"фарш":["Гранд Фуд","ФАРШ"],"азия":["Гранд Фуд","Азия"],"азиатскийквартал":["Гранд Фуд","Азия"]};
+const privatePrefix="Dumich COO · Уточнение поручения";
+const normalizeName=s=>s.toLowerCase().replace(/ё/g,"е").replace(/^давит$/,"давид");
+const tagPrompt="Куда отправить? #ТЕД, #Дельта, #Бистро, #ГрандФуд, #Фарш или #Азия.";
+export function resolvePrivateTask(body,routes,now=Date.now()){
+ if(typeof body!=="string"||body.length>1000)return {question:"Сократите текст поручения до 1000 символов.",restart:true};
+ const tags=[...body.matchAll(/(?:^|\s)#([\p{L}\p{N}_]+)(?=\s|$|[.,;])/gu)];
+ if(tags.length!==1)return {question:tagPrompt,restart:tags.length>1};
+ const tag=privateAliases[tags[0][1].toLowerCase().replace(/_/g,"")];
+ if(!Array.isArray(tag))return {question:"Неизвестный хештег. "+tagPrompt,restart:true};
+ const scoped=routes.filter(r=>r.objectName===tag[0]),chats=[...new Set(scoped.map(r=>r.chat))];
+ if(chats.length!==1)return {question:"Нет однозначного разрешённого маршрута. Проверьте привязку группы и доски.",restart:true};
+ const rest=(body.slice(0,tags[0].index)+" "+body.slice(tags[0].index+tags[0][0].length)).trim().replace(/^[,.;\s]+/g,"");
+ const lead=/^(@[A-Za-z0-9_]{5,32}|[\p{L}][\p{L}-]*)(?:\s*[,:\-–—]\s*|\s+)([\s\S]+)$/u.exec(rest);
+ const candidates=lead?scoped.filter(r=>lead[1][0]==="@"?r.nick===lead[1].slice(1).toLowerCase():normalizeName(r.name.split(/\s+/)[0])===normalizeName(lead[1])):[];
+ if(candidates.length!==1)return {question:"Кто исполнитель? Ответьте его @username из выбранной группы.",prepend:true};
+ const r=candidates[0],f=parseGroupTask("/task @"+r.nick+" "+lead[2],now);
+ if(!f)return {question:"Уточните срок (например, завтра до 13:00). Если срок уже указан, отправьте новое поручение с одной однозначной датой.",restart:/(?:сегодня|завтра|послезавтра|20\d{2}-\d{2}-\d{2}|(?:до|к|в|на)\s+(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскресень))/i.test(lead[2])};
+ const complete={...f,title:"#"+tag[1]+" "+f.title};
+ if(!clean(complete.title))return {question:"Сократите название поручения до 200 символов.",restart:true};
+ return {route:r,f:complete};
+}
+export async function handlePrivateTask({pool,id,secret,update,json,now=Date.now()}){
+ const m=update?.message;
+ if(m?.chat?.type!=="private"||!human(m.from)||String(m.chat.id)!==String(m.from.id)||!validId(m.message_id)||m.message_id>=2**52||!Number.isSafeInteger(update.update_id)||update.update_id<0||m.sender_chat||typeof m.text!=="string")return json({ok:true});
+ let body=m.text.trim();
+ if(/^\/(?!tasks?(?:@DumichBot)?(?:\s|$))/i.test(body))return json({ok:true});
+ body=body.replace(/^\/tasks?(?:@DumichBot)?(?:\s+|$)/i,"").trim();
+ const sender=String(m.from.id);
+ const routes=(await pool.query("SELECT dumich_connect.private_task_routes($1::uuid,$2,$3) AS result",[id,sha(secret),sender])).rows[0]?.result;
+ if(!Array.isArray(routes)||routes.length===0)return json({ok:true});
+ if(!body)return json({method:"sendMessage",chat_id:sender,text:"Напишите поручение обычным языком. Например: #Дельта Давид, переделать меню завтра до 13:00. До подтверждения ничего не отправляется."});
+ const reply=m.reply_to_message;
+ if(reply?.from?.is_bot===true&&routes.some(r=>r.bot===String(reply.from.id))&&Number.isSafeInteger(reply.date)&&reply.date<=Math.floor(now/1000)+5&&reply.date>=Math.floor(now/1000)-600&&typeof reply.text==="string"&&reply.text.startsWith(privatePrefix+"\n")&&reply.text.includes("\nИсходный текст:\n")){
+  const original=reply.text.split("\nИсходный текст:\n").slice(1).join("\nИсходный текст:\n");
+  body=reply.text.includes("\nИсполнитель: добавить в начало\n")?body+" "+original:original+" "+body;
+ }
+ const parsed=resolvePrivateTask(body,routes,now);
+ if(!parsed.f){
+  if(parsed.restart||body.length>1000)return json({method:"sendMessage",chat_id:sender,text:parsed.question+" Задача не создана."});
+  return json({method:"sendMessage",chat_id:sender,text:[privatePrefix,parsed.question,"Ответьте на это сообщение. Задача ещё не создана.",parsed.prepend?"Исполнитель: добавить в начало":"Дополнение: добавить в конец","Исходный текст:",body].join("\n"),reply_markup:{force_reply:true,selective:true}});
+ }
+ const {route,f}=parsed,chat=route.chat,ctx=await auth(pool,id,secret,chat,sender,f.nick);
+ if(!ctx||ctx.objectName!==route.objectName||ctx.bot!==route.bot)return json({ok:true});
+ // Private and group messages have independent message IDs.
+ const expiry=Math.floor(now/1000)+600,origin=2**52+m.message_id;
+ return json({method:"sendMessage",chat_id:sender,text:preview(ctx,f),reply_markup:{inline_keyboard:[[{text:"Подтвердить и отправить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"c")},{text:"Отменить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"x")}]]}});
+}
+
 export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()}){
  const q=groupTaskCallback(update?.callback_query)?update.callback_query:null,m=q?q.message:update?.message;
  if(!m||!human(q?q.from:m.from)||!validId(m.message_id)||!Number.isSafeInteger(update.update_id)||update.update_id<0||m.sender_chat)return json({ok:true});
@@ -74,6 +124,7 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
   const chat=String(m.chat.id),ctx=await auth(pool,id,secret,chat,sender,parts[1].toLowerCase());if(!ctx)return json({ok:true});
   const f=parseGroupTask(m.text,now);
   if(!f)return json({method:"sendMessage",chat_id:sender,text:"Не удалось однозначно определить поручение или срок. Укажите одну дату и одного исполнителя. Например: /task @"+parts[1]+" до пятницы подготовить отчёт. Задача не создана."});
+  if(m.message_id>=2**52)return json({ok:true});
   const expiry=Math.floor(now/1000)+600,origin=m.message_id;
   // Telegram webhook response targets the linked director's PRIVATE chat only.
   return json({method:"sendMessage",chat_id:sender,text:preview(ctx,f),reply_markup:{inline_keyboard:[[{text:"Подтвердить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"c")},{text:"Отменить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"x")}]]}});
