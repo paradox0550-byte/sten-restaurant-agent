@@ -38,8 +38,10 @@ BEGIN
  RETURN result;
 END $fn$;
 ALTER FUNCTION dumich_connect.manage_external_contacts(text,uuid,text,text,text,text) OWNER TO dumich_telegram_contacts_acl;
+SET LOCAL ROLE dumich_telegram_contacts_acl;
 REVOKE ALL ON FUNCTION dumich_connect.manage_external_contacts(text,uuid,text,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION dumich_connect.manage_external_contacts(text,uuid,text,text,text,text) TO dumich_app_dev;
+RESET ROLE;
 REVOKE CREATE ON SCHEMA dumich_connect FROM dumich_telegram_contacts_acl;
 REVOKE dumich_telegram_contacts_acl FROM CURRENT_USER;
 COMMIT;
