@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {summarizeJournalFinance} from "../frontend/management-overview.js";
+const scope={objectId:"grand-food",start:"2026-12-01",end:"2026-12-17"};
+const row=(workDate,p={},extra={})=>({objectId:scope.objectId,workDate,status:"open",payload:{currency:"RUB",taxBasis:"С НДС",revenue:100,cost:30,labor:25,rent:10,other:5,...p},...extra});
+const run=(records,total=records.length)=>summarizeJournalFinance({records,total},scope);
+test("daily journal sums one object and excludes archived rows",()=>{const r=run([row("2026-12-01"),row("2026-12-02"),row("2026-12-02",{},{status:"archived"})]);assert.equal(r.days,2);assert.equal(r.finance.revenue,200);assert.equal(r.finance.labor,50);assert.equal(r.finance.operatingProfit,60);assert.equal(r.finance.foodCost,30);});
+test("unknown costs and payroll do not become zero",()=>{const r=run([row("2026-12-01"),row("2026-12-02",{cost:null,labor:null})]);assert.equal(r.finance.revenue,200);assert.equal(r.finance.cost,null);assert.equal(r.finance.labor,null);assert.equal(r.finance.operatingProfit,null);});
+test("reject duplicate days, mixed currencies or VAT, foreign object, dates and truncated responses",()=>{for(const [rows,total,reason] of [[[row("2026-12-01"),row("2026-12-01")],2,"duplicate"],[[row("2026-12-01"),row("2026-12-02",{currency:"USD"})],2,"basis"],[[row("2026-12-01"),row("2026-12-02",{taxBasis:"Без НДС"})],2,"basis"],[[row("2026-12-01",{},{objectId:"other"})],1,"scope"],[[row("2026-11-30")],1,"scope"],[[row("2026-12-01")],2,"truncated"]]){const r=run(rows,total);assert.equal(r.finance,null);assert.equal(r.reason,reason);}});
+test("no data is not zero; recorded zero is valid",()=>{assert.equal(run([]).finance,null);assert.equal(run([row("2026-12-01",{revenue:0})]).finance.revenue,0);});

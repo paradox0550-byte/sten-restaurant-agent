@@ -226,3 +226,10 @@ body{font-family:Manrope,Inter,system-ui,sans-serif}
 .service-title>span{min-width:0;overflow-wrap:anywhere}
 .service-title .service-icon{width:25px;height:25px;flex:none}
 @media(max-width:767px){.mobile-nav-item .icon{width:22px;height:22px}.quick-action .icon{width:24px;height:24px}.service-title .service-icon{width:23px;height:23px}}
+
+/* Scoped dashboard: one object, one period, server journal. */
+.dashboard-scope form{display:grid;grid-template-columns:minmax(160px,2fr) repeat(2,minmax(120px,1fr)) auto;gap:10px;align-items:end}
+.dashboard-scope label{min-width:0;display:flex;flex-direction:column;gap:6px}
+.dashboard-scope select,.dashboard-scope input{width:100%;min-width:0}
+.dashboard-scope p{margin:8px 0 0;color:var(--dg-text-secondary)}
+@media(max-width:767px){.dashboard-scope form{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-scope label:first-child,.dashboard-scope button{grid-column:1/-1}}
