@@ -526,3 +526,37 @@ for(const [width,height,name] of [[1440,1000,"desktop"],[430,932,"mobile"]])test
  await page.screenshot({path:"test-results/coo-redesign/"+name+".png",fullPage:true,animations:"disabled"});
  expect(failures).toEqual([]);
 });
+
+test("Unified secondary workspaces have valid section targets at phone and desktop widths",async({page,context})=>{
+ const origin="http://127.0.0.1:4173";
+ await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ const routes=["tasks","alex","finance","operations","people","guests","marketing","audits","communications","analytics","knowledge","integrations","objects","settings"];
+ for(const width of [375,1440]){
+  await page.setViewportSize({width,height:900});
+  for(const path of routes){
+   await page.goto(origin+"/"+path+"?fixture=1");
+   await expect(page.locator(".workspace h1")).toHaveCount(1);
+   const sections=page.locator(".section-index [data-scroll-section]");
+   const ids=await sections.evaluateAll(buttons=>buttons.map(b=>({id:b.dataset.scrollSection,valid:b.getAttribute("aria-controls")===b.dataset.scrollSection&&document.querySelectorAll("#"+b.dataset.scrollSection).length===1})));
+   for(const {valid} of ids)expect(valid).toBeTruthy();
+   if(ids.length){await sections.last().click();await expect(page.locator("#"+ids.at(-1).id)).toBeFocused();}
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  }
+ }
+ await page.goto(origin+"/alex?fixture=1");
+ expect(await page.locator("#alex-chat").evaluate(el=>el.compareDocumentPosition(document.querySelector("#alex-analysis"))&Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+ await expect(page.getByRole("button",{name:"Новый диалог",exact:true})).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
+for(const [width,height,suffix] of [[1440,900,"desktop"],[430,932,"mobile"]])test("COO secondary workspace preview "+suffix,async({page,context})=>{
+ const origin="http://127.0.0.1:4173";
+ await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ await page.setViewportSize({width,height});
+ for(const [path,anchor] of [["alex","#alex-chat"],["tasks","#tasks-boards"],["finance","#finance-journal"],["marketing","#business-strategy"],["settings","#settings-account"]]){
+  await page.goto(origin+"/"+path+"?fixture=1");
+  await expect(page.locator(anchor)).toBeVisible();
+  await page.screenshot({path:"test-results/coo-redesign/"+path+"-"+suffix+".png",animations:"disabled"});
+ }
+});

@@ -26,7 +26,7 @@ export function createBusinessUI({api,escape,icon,route,render,epoch,activePath,
  }
  function panel(m){
  const s=state(m),def=BUSINESS_MODULES[m],d=s.data,rows=d?.records||[];
- return `<section class="card business-workspace"><div class="section-toolbar"><div><h2>${escape(def.label)}</h2><p>${escape(def.description)}</p></div></div>
+ return `<section class="card business-workspace"><div class="section-toolbar"><div><h2>${m==="finance"?"Оперативный журнал":"Рабочий журнал"}</h2><p>${escape(def.description)}</p></div></div>
  ${!isFixture()&&!permitted()?'<p>На этом этапе доступ к журналу имеют владелец и администратор организации.</p>':`<form data-business-filter="${m}"><label>Объект<select name="objectId">${option("","Все объекты",s.objectId)}${(d?.objects||[]).map(o=>option(o.id,o.name,s.objectId)).join("")}</select></label><label>Начало<input type="date" name="start" value="${escape(s.start)}" required></label><label>Конец<input type="date" name="end" value="${escape(s.end)}" required></label><button ${disabled(s)}>Показать записи</button></form>
  <p role="status">${escape(s.error||(s.busy?"Загрузка…":isFixture()?"Учебный режим: рабочие данные недоступны.":""))}</p>
  ${d?`<div class="business-metrics"><div><small>Записи за период</small><b>${escape(String(d.total))}</b></div><div><small>Загружено</small><b>${rows.length}</b></div><div><small>Открыто среди загруженных</small><b>${rows.filter(r=>r.status==="open"||r.status==="in_progress").length}</b></div></div>
