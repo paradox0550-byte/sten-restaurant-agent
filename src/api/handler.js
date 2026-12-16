@@ -52,7 +52,14 @@ function readBearer(request) {
 async function readJson(request, maxBytes = 1_000_000) {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > maxBytes) throw Object.assign(new Error("Request body is too large"), { status: 413, code: "BODY_TOO_LARGE" });
-  const raw = await request.text();
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maxBytes) throw Object.assign(new Error("Request body is too large"), { status: 413, code: "BODY_TOO_LARGE" });
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks, size).toString("utf8");
   if (Buffer.byteLength(raw, "utf8") > maxBytes) throw Object.assign(new Error("Request body is too large"), { status: 413, code: "BODY_TOO_LARGE" });
   try { return JSON.parse(raw); }
   catch { throw Object.assign(new Error("Request body must be valid JSON"), { status: 400, code: "INVALID_JSON" }); }

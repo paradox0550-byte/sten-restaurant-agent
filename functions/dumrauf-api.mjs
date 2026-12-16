@@ -1,3 +1,4 @@
+import {trafficGuard} from "../src/api/traffic-guard.js";
 import { Pool } from "pg";
 import { attachDatabasePool } from "@neon/functions";
 import { createDumraufApiHandler } from "../src/api/handler.js";
@@ -22,7 +23,7 @@ if (pool) {
 const apiHandler = createDumraufApiHandler({ pool, knowledgeCore });
 
 const oauth = createMcpOAuthResource();
-async function handler(request) {
+async function dispatch(request) {
   // Only serve the installed root client with its current Neon issuer.
   if(process.env.DUMICH_MCP_GATEWAY_PROFILE==="neon"){
     const front=await handleGatewayFront({request,env:process.env});
@@ -36,4 +37,5 @@ async function handler(request) {
   return oauth ? oauth.challenge(request, response) : response;
 }
 
+const handler=trafficGuard(dispatch);
 export default handler;

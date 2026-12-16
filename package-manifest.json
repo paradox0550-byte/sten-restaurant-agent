@@ -661,6 +661,8 @@
     "src/api/dumich-mcp-business.js",
     "src/api/dumich-mcp-handler.js",
     "src/api/handler.js",
+    "src/api/traffic-guard.js",
+    "tests/traffic-guard.test.js",
     "src/api/iiko-finance-handler.js",
     "src/api/mcp-compatibility-gateway.js",
     "src/api/mcp-delegated-auth.js",

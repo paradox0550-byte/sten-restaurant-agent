@@ -122,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
-          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs --env DUMICH_MCP_TELEGRAM_DRAFT_ENABLED=true
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-icy-union-bg1psn45 --src functions/dumrauf-api.mjs --env DUMICH_MCP_TELEGRAM_DRAFT_ENABLED=true --env DUMICH_MCP_BUSINESS_READ_ENABLED=true --env DUMICH_CONNECT_NOTIFY_ENABLED=true --env DUMICH_TELEGRAM_ENABLED=true --env DUMICH_CONNECT_TELEGRAM_ENABLED=true --env DUMICH_MCP_TELEGRAM_METADATA_ENABLED=true --env DUMICH_CONNECT_GOOGLE_ENABLED=true --env DUMICH_CONNECT_YOUGILE_ENABLED=true --env DUMICH_CONNECT_REMARKED_ENABLED=true --env DUMICH_IIKO_ENABLED=true --env DUMICH_BUSINESS_ENABLED=true --env DUMICH_INTEGRATION_HUB_ENABLED=true --env DUMICH_REMARKED_HISTORY_ENABLED=true --env DUMICH_TELEGRAM_MULTI_CHAT_ENABLED=true
       - name: Check Dev API readiness before website publication
         env:
           DUMRAUF_API_TOKEN: ${{ secrets.DUMRAUF_API_TOKEN }}
