@@ -20,6 +20,7 @@ export async function runTelegramDispatch({enginePool,pool,runId,env=process.env
    if(p.externalUsername){
     if(!externalEnabled||p.externalUsername!==p.recipientId)throw Object.assign(Error(),{code:"task_not_authorized"});
     await gateway.verifyExternalGroup({botId:p.botId});
+    if(p.externalUserId)await gateway.verifyTaskRecipient({botId:p.botId,recipientId:p.externalUserId});
     recipient={assigneeName:p.externalName||p.externalUsername};
    }else recipient=await gateway.verifyTaskRecipient({botId:p.botId,recipientId:p.recipientId});
    await assertCurrent();
@@ -53,7 +54,7 @@ export async function runTelegramDispatch({enginePool,pool,runId,env=process.env
      details=cards&&!first.externalUsername?await card("details",first,claimId):first;
      if(!details||details.recipientId!==first.recipientId||JSON.stringify(await payload())!==JSON.stringify(first))return;
      sendStarted=true;
-     const result=details.externalUsername?await gateway.publishExternalTask({state:"approved",approvedBy:details.actorId,chatId:details.chatId,id:details.taskId,username:details.externalUsername,title:details.title,objectName:details.objectName,deadline:Number.isFinite(Date.parse(details.deadline))?new Intl.DateTimeFormat("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"}).format(new Date(details.deadline))+" МСК":details.deadline,criteria:details.criteria||"Представьте результат руководителю.",revision:Number(details.taskRevision)}):await gateway.publishApprovedTask(delivery(details,recipient));
+     const result=details.externalUsername?await gateway.publishExternalTask({state:"approved",approvedBy:details.actorId,chatId:details.chatId,id:details.taskId,username:details.externalUsername,recipientId:details.externalUserId||null,assigneeName:details.externalName,title:details.title,objectName:details.objectName,deadline:Number.isFinite(Date.parse(details.deadline))?new Intl.DateTimeFormat("ru-RU",{timeZone:"Europe/Moscow",dateStyle:"short",timeStyle:"short"}).format(new Date(details.deadline))+" МСК":details.deadline,criteria:details.criteria||"Представьте результат руководителю.",revision:Number(details.taskRevision)}):await gateway.publishApprovedTask(delivery(details,recipient));
      ack=result;
      if(!Number.isSafeInteger(result?.messageId)||result.messageId<=0)throw Error("invalid_message_id");
      messageId=String(result.messageId);status="sent";

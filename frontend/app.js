@@ -1379,12 +1379,12 @@ function externalContactsPanel(data){
  const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
  const destinations=[...new Map((data.boards||[]).flatMap(b=>(b.destinations||[]).map(d=>[d.connectionId+"|"+d.chatId,d]))).values()];
  const fields=dept=>Object.entries(externalDepartments).map(([v,label])=>`<option value="${v}" ${dept===v?"selected":""}>${escapeHtml(label)}</option>`).join("");
- return `<section class="card"><h3>Сотрудники Telegram · без доступа к доскам</h3><p>Добавляйте исполнителей по имени и @username. Подтверждение Telegram ID не требуется для справочника. Отключение сохраняет историю.</p>
+ return `<section class="card"><h3>Сотрудники Telegram · без доступа к доскам</h3><p>Добавляйте по @username или зарегистрируйте сотрудника без username через /register в группе. После подтверждения руководителя сохраняется Telegram ID. Отключение сохраняет историю.</p>
  <button type="button" data-external-contact-load ${disabled}>Обновить сотрудников</button><p role="status">${escapeHtml(s.error)}</p>
  ${s.contacts===null?"<p>Загрузите справочник сотрудников.</p>":s.contacts.map(c=>`<form class="memory-form" data-external-contact="save">
  <input type="hidden" name="destination" value="${escapeHtml(c.connection_id+"|"+c.chat_id)}">
  <label>Имя / должность<input name="name" required maxlength="120" value="${escapeHtml(c.display_name)}"></label>
- <label>Telegram<input name="username" readonly value="@${escapeHtml(c.username)}"></label>
+ ${c.telegram_user_id?`<input type="hidden" name="username" value="${escapeHtml(c.username)}"><p>Telegram ID подтверждён · ${escapeHtml(c.telegram_user_id)}</p>`:`<label>Telegram<input name="username" readonly value="@${escapeHtml(c.username)}"></label>`}
  <label>Ответственность<select name="department">${fields(c.department)}</select></label>
  <p>${c.enabled?"Активен":"Отключён"} · группа …${escapeHtml(c.chat_id.slice(-4))}</p>
  <button ${disabled}>${c.enabled?"Сохранить":"Включить"}</button>

@@ -48,7 +48,10 @@ export function createTelegramGateway({token,chatId,fetchImpl=globalThis.fetch})
     typeof task.username!=="string"||!/^[a-z0-9_]{5,32}$/.test(task.username)||typeof task.id!=="string"||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(task.id)||
     !Number.isSafeInteger(task.revision)||task.revision<0||task.revision>999999999)throw fail("task_not_authorized");
    if([task.title,task.objectName,task.deadline,task.criteria].some(v=>typeof v!=="string"||!v.trim()||v.length>600))throw fail("invalid_task");
-   const text=["<b>Dumich COO · Поручение</b>",html(task.title),"Объект: "+html(task.objectName),"Исполнитель: @"+html(task.username),"Срок: "+html(task.deadline),"Критерий: "+html(task.criteria),"Ответы передаются руководителю на проверку."].join("\n");
+   const verified=task.recipientId!=null;
+   if(verified&&(!/^[1-9][0-9]{0,19}$/.test(task.recipientId)||task.username!=="id_"+task.recipientId||typeof task.assigneeName!=="string"||!task.assigneeName.trim()||task.assigneeName.length>120)||!verified&&/^id_[1-9][0-9]{0,19}$/.test(task.username))throw fail("invalid_task");
+   const assignee=verified?'<a href="tg://user?id='+task.recipientId+'">'+html(task.assigneeName)+'</a>':"@"+html(task.username);
+   const text=["<b>Dumich COO · Поручение</b>",html(task.title),"Объект: "+html(task.objectName),"Исполнитель: "+assignee,"Срок: "+html(task.deadline),"Критерий: "+html(task.criteria),"Ответы передаются руководителю на проверку."].join("\n");
    const reply_markup={inline_keyboard:[[{text:"Принял",callback_data:"d2:accept:"+task.id+":"+task.revision}],[{text:"Перенос срока",callback_data:"d2:delay:"+task.id+":"+task.revision}],[{text:"Готово",callback_data:"d2:done:"+task.id+":"+task.revision}]]};
    const result=await call("sendMessage",{chat_id:chatId,text,parse_mode:"HTML",reply_markup,link_preview_options:{is_disabled:true}});
    if(!Number.isSafeInteger(result?.message_id)||result.message_id<=0||String(result?.chat?.id)!==chatId)throw fail("telegram_invalid_response");

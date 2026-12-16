@@ -7,6 +7,7 @@ const today=now=>new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Moscow",year:
 const clean=s=>typeof s==="string"&&s.length>=1&&s.length<=200&&!/[\r\n\x00-\x1f|]/.test(s)&&s.trim()===s;
 const dateOk=(s,now)=>/^20\d{2}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s&&s>=today(now);
 const timeOk=s=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const idNick=s=>/^id_[1-9][0-9]{0,19}$/.test(s);
 const nickOk=s=>/^[a-z0-9_]{5,32}$/.test(s);
 const deadline=(f,now)=>dateOk(f.due,now)&&(!f.time||timeOk(f.time)&&Date.parse(f.due+"T"+f.time+":00+03:00")>now);
 export const isGroupTaskCommand=m=>typeof m?.text==="string"&&/^\/tasks?(?:_confirm)?(?:@DumichBot)?(?:\s|$)/i.test(m.text);
@@ -52,7 +53,7 @@ export function parseGroupTask(text,now=Date.now()){
  return fields(m[1],due,time,title,"Предоставить результат руководителю",now);
 }
 const auth=(db,id,secret,chat,sender,nick)=>db.query("SELECT dumich_connect.group_task_context($1::uuid,$2,$3,$4,$5) AS result",[id,sha(secret),chat,sender,nick]).then(r=>r.rows[0]?.result);
-const sign=(secret,id,chat,sender,ctx,f,expiry,origin,op)=>createHmac("sha256",secret).update(JSON.stringify([id,chat,sender,ctx.tenant,ctx.actor,ctx.board,ctx.object,ctx.objectName,ctx.bot,ctx.revision,f.nick,f.due,f.time,f.title,f.criterion,expiry,origin,op])).digest().subarray(0,16);
+const sign=(secret,id,chat,sender,ctx,f,expiry,origin,op)=>createHmac("sha256",secret).update(JSON.stringify([id,chat,sender,ctx.tenant,ctx.actor,ctx.board,ctx.object,ctx.objectName,ctx.bot,ctx.revision,f.nick,f.due,f.time,f.title,f.criterion,expiry,origin,op,...(f.recipientLabel?[f.recipientLabel]:[])])).digest().subarray(0,16);
 function callback(secret,id,chat,sender,ctx,f,expiry,origin,op){
  const b=Buffer.alloc(36);
  b.writeBigInt64BE(BigInt(chat),0);b.writeBigUInt64BE(BigInt(origin),8);b.writeUInt32BE(expiry,16);
@@ -66,10 +67,10 @@ function readCallback(data,now){
  if(!Number.isSafeInteger(Number(chat))||Number(chat)>=0||!validId(origin)||expiry<Math.floor(now/1000)||expiry>Math.floor(now/1000)+600)return null;
  return {chat,origin,expiry,op:m[1],mac:b.subarray(20)};
 }
-const preview=(ctx,f)=>["Dumich COO · Подтвердите поручение","Объект: "+ctx.objectName,"Исполнитель: @"+f.nick,"Срок (МСК): "+f.due+(f.time?" "+f.time:""),"Поручение: "+f.title,"Критерий: "+f.criterion,"После подтверждения поручение будет направлено в рабочую группу."].join("\n");
+const preview=(ctx,f)=>["Dumich COO · Подтвердите поручение","Объект: "+ctx.objectName,"Исполнитель: "+(f.recipientLabel?f.recipientLabel+" (ID "+f.nick.slice(3)+")":"@"+f.nick),"Срок (МСК): "+f.due+(f.time?" "+f.time:""),"Поручение: "+f.title,"Критерий: "+f.criterion,"После подтверждения поручение будет направлено в рабочую группу."].join("\n");
 function parsePreview(text,now){
- const m=/^Dumich COO · Подтвердите поручение\nОбъект: ([^\r\n]+)\nИсполнитель: @([a-z0-9_]{5,32})\nСрок \(МСК\): (20\d{2}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\nПоручение: ([^\r\n]+)\nКритерий: ([^\r\n]+)\nПосле подтверждения поручение будет направлено в рабочую группу\.$/.exec(text||"");
- if(!m)return null;const f=fields(m[2],m[3],m[4],m[5],m[6],now);return f?{objectName:m[1],f}:null;
+ const m=/^Dumich COO · Подтвердите поручение\nОбъект: ([^\r\n]+)\nИсполнитель: (@[a-z0-9_]{5,32}|[^\r\n]+ \(ID [1-9][0-9]{0,19}\))\nСрок \(МСК\): (20\d{2}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\nПоручение: ([^\r\n]+)\nКритерий: ([^\r\n]+)\nПосле подтверждения поручение будет направлено в рабочую группу\.$/.exec(text||"");
+ if(!m)return null;const person=/^(.+) \(ID ([1-9][0-9]{0,19})\)$/.exec(m[2]),nick=person?"id_"+person[2]:m[2].slice(1);const f=fields(nick,m[3],m[4],m[5],m[6],now);if(!f||person&&!clean(person[1])||idNick(nick)!==Boolean(person))return null;if(person)f.recipientLabel=person[1];return {objectName:m[1],f};
 }
 // Aliases are routing shortcuts, not permissions. Existing board remains canonical.
 const privateAliases={"тед":["Ресторан Тед","ТЕД"],"дельта":["Ресторан Тед","Дельта"],"бистро":["Ресторан Тед","Бистро"],"грандфуд":["Гранд Фуд","ГрандФуд"],"фарш":["Гранд Фуд","ФАРШ"],"азия":["Гранд Фуд","Азия"],"азиатскийквартал":["Гранд Фуд","Азия"]};
@@ -101,8 +102,8 @@ export function resolvePrivateTask(body,routes,now=Date.now()){
  if(candidates.length!==1)return {question:"Кто исполнитель? Ответьте его @username из выбранной группы.",prepend:true};
  const r=candidates[0],f=parseGroupTask("/task @"+r.nick+" "+lead[2],now);
  if(!f)return {question:"Уточните срок (например, завтра до 13:00). Если срок уже указан, отправьте новое поручение с одной однозначной датой.",restart:/(?:сегодня|завтра|послезавтра|20\d{2}-\d{2}-\d{2}|(?:до|к|в|на)\s+(?:понедельник|вторник|сред|четверг|пятниц|суббот|воскресень))/i.test(lead[2])};
- const complete={...f,title:"#"+tag[1]+" "+f.title};
- if(!clean(complete.title))return {question:"Сократите название поручения до 200 символов.",restart:true};
+ const complete={...f,...(idNick(r.nick)?{recipientLabel:r.name}:{}),title:"#"+tag[1]+" "+f.title};
+ if(!clean(complete.title)||complete.recipientLabel&&!clean(complete.recipientLabel))return {question:"Сократите название поручения до 200 символов.",restart:true};
  return {route:r,f:complete};
 }
 export async function handlePrivateTask({pool,id,secret,update,json,now=Date.now()}){
@@ -143,7 +144,7 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
  const sender=String((q?q.from:m.from).id);
  if(!q){
   if(!isGroup(m))return json({ok:true});
-  const parts=commandParts(m.text);if(!parts)return json({ok:true});
+  const parts=commandParts(m.text);if(!parts||idNick(parts[1].toLowerCase()))return json({ok:true});
   const chat=String(m.chat.id),ctx=await auth(pool,id,secret,chat,sender,parts[1].toLowerCase());if(!ctx)return json({ok:true});
   const f=parseGroupTask(m.text,now);
   if(!f)return json({method:"sendMessage",chat_id:sender,text:"Не удалось однозначно определить поручение или срок. Укажите одну дату и одного исполнителя. Например: /task @"+parts[1]+" до пятницы подготовить отчёт. Задача не создана."});
@@ -183,4 +184,44 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
   await c.query("COMMIT");
   return answer(prev?"Поручение уже зарегистрировано.":"Поручение создано и поставлено в очередь Telegram.");
  }catch(e){try{await c.query("ROLLBACK");}catch(err){discard=err;}if(e.code==="42501")return answer("Доступ изменился. Проверьте настройки.");throw e;}finally{c.release(discard);}
+}
+
+
+const regRoles={k:"kitchen",s:"service",b:"bar",d:"director",x:"cancel"};
+const regCommand=/^\/register(?:@DumichBot)?(?:\s+([\s\S]+))?$/i;
+export const registrationUpdate=u=>typeof u?.message?.text==="string"&&regCommand.test(u.message.text)||typeof u?.callback_query?.data==="string"&&(u.callback_query.data==="d5:join"||/^d5:[ksbdx]:/.test(u.callback_query.data));
+const regAuth=(db,id,secret,ch)=>db.query("SELECT dumich_connect.registration_context($1::uuid,$2,$3) AS result",[id,sha(secret),ch]).then(r=>r.rows[0]?.result);
+const regMac=(secret,id,ch,ctx,person,name,expiry,op)=>createHmac("sha256",secret).update(JSON.stringify(["registration-v1",id,ch,ctx.tenant,ctx.actor,ctx.board,ctx.object,ctx.bot,ctx.revision,ctx.director,person,name,expiry,op])).digest().subarray(0,16);
+function regToken(secret,id,ch,ctx,person,name,expiry,op){
+ const b=Buffer.alloc(36);b.writeBigInt64BE(BigInt(ch),0);b.writeBigUInt64BE(BigInt(person),8);b.writeUInt32BE(expiry,16);regMac(secret,id,ch,ctx,person,name,expiry,op).copy(b,20);return "d5:"+op+":"+b.toString("base64url");
+}
+export async function handleRegistration({pool,id,secret,update,json,now=Date.now()}){
+ const q=update.callback_query,m=q?q.message:update.message,actor=q?q.from:m?.from;
+ if(!m||!human(actor)||!validId(m.message_id)||!Number.isSafeInteger(update.update_id)||update.update_id<0||m.sender_chat)return json({ok:true});
+ const sender=String(actor.id),answer=text=>json({method:"answerCallbackQuery",callback_query_id:q.id,text});
+ if(q&&(typeof q.id!=="string"||!/^[-_a-zA-Z0-9]{1,128}$/.test(q.id)))return json({ok:true});
+ if(q&&q.data!=="d5:join"){
+  if(m.chat?.type!=="private"||String(m.chat.id)!==sender||m.from?.is_bot!==true)return json({ok:true});
+  const token=/^d5:([ksbdx]):([A-Za-z0-9_-]{48})$/.exec(q.data),card=/^Dumich COO · Регистрация сотрудника\nОбъект: ([^\r\n]+)\nИмя: ([^\r\n]+)\nВыберите подразделение или отмените\.$/.exec(m.text||"");
+  if(!token||!card)return answer("Запрос устарел.");
+  const b=Buffer.from(token[2],"base64url"),ch=b.readBigInt64BE(0).toString(),person=b.readBigUInt64BE(8).toString(),expiry=b.readUInt32BE(16),op=token[1],name=card[2];
+  if(Number(ch)>=0||!Number.isSafeInteger(Number(ch))||!validId(Number(person))||expiry<Math.floor(now/1000)||expiry>Math.floor(now/1000)+600)return answer("Запрос устарел. Попросите сотрудника повторить регистрацию.");
+  const ctx=await regAuth(pool,id,secret,ch);
+  if(!ctx||ctx.director!==sender||ctx.bot!==String(m.from.id)||ctx.objectName!==card[1]||!timingSafeEqual(b.subarray(20),regMac(secret,id,ch,ctx,person,name,expiry,op)))return json({ok:true});
+  const result=(await pool.query("SELECT dumich_connect.register_external_id($1::uuid,$2,$3,$4,$5,$6,$7,$8) AS result",[id,sha(secret),ch,sender,person,name,regRoles[op],String(update.update_id)])).rows[0]?.result;
+  return answer(result==="registered"?"Сотрудник зарегистрирован.":result==="existing"?"Сотрудник уже зарегистрирован.":result==="cancelled"?"Регистрация отменена.":"Запрос уже обработан или недоступен.");
+ }
+ if(!isGroup(m))return json({ok:true});
+ const ch=String(m.chat.id),ctx=await regAuth(pool,id,secret,ch);if(!ctx)return json({ok:true});
+ if(q&&(m.from?.is_bot!==true||String(m.from.id)!==ctx.bot))return json({ok:true});
+ const cmd=!q?regCommand.exec(m.text||""):null;
+ if(!q&&!cmd)return json({ok:true});
+ if(sender===ctx.director){
+  if(q)return answer("Вы уже подключены как руководитель.");
+  return json({method:"sendMessage",chat_id:ch,text:"Сотрудники без @username: нажмите «Зарегистрироваться». Руководитель подтвердит ваше имя и подразделение. Доступ к доскам не предоставляется.",reply_markup:{inline_keyboard:[[{text:"Зарегистрироваться",callback_data:"d5:join"}]]}});
+ }
+ const name=(cmd?.[1]||[actor.first_name,actor.last_name].filter(v=>typeof v==="string").join(" ")).replace(/[\r\n\x00-\x1f|]+/g," ").replace(/\s+/g," ").trim().slice(0,120);
+ if(!name)return json({ok:true});
+ const expiry=Math.floor(now/1000)+600,button=(text,op)=>({text,callback_data:regToken(secret,id,ch,ctx,sender,name,expiry,op)});
+ return json({method:"sendMessage",chat_id:ctx.director,text:["Dumich COO · Регистрация сотрудника","Объект: "+ctx.objectName,"Имя: "+name,"Выберите подразделение или отмените."].join("\n"),reply_markup:{inline_keyboard:[[button("Кухня","k"),button("Зал","s")],[button("Бар","b"),button("Руководитель","d")],[button("Отменить","x")]]}});
 }

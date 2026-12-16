@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseGroupTask,handleGroupTask,handlePrivateTask,resolvePrivateTask} from "../src/integrations/telegram/group-tasks.js";
+import {parseGroupTask,handleGroupTask,handlePrivateTask,resolvePrivateTask,handleRegistration} from "../src/integrations/telegram/group-tasks.js";
 const now=Date.parse("2026-12-16T10:00:00Z"),id="00000000-0000-4000-8000-000000000001",secret="fixture-secret";
 const chat={id:-123,type:"supergroup"},from={id:12345,is_bot:false},ctx={tenant:"tenant",actor:"director",board:"00000000-0000-4000-8000-000000000002",object:"00000000-0000-4000-8000-000000000003",objectName:"TED",bot:"999",revision:"2"};
 const text="/task @cook123 | 2026-12-17 | Подготовить меню к 12:00 | Меню согласовано";
@@ -90,4 +90,24 @@ test("repeated recipient and missing directory entry produce actionable response
  assert.equal(missing.restart,true);assert.ok(missing.question.includes("не зарегистрирован"));
  assert.ok(!resolvePrivateTask("#ГрандФуд @zzimask @davidchagalidze завтра проверить меню",routes,now).f);
  const undated=resolvePrivateTask("#ГрандФуд @zzimask утром проверить меню до 11:00",routes,now);assert.ok(!undated.f);assert.ok(undated.question.includes("Уточните срок"));
+});
+
+test("registration is private, owner-approved, signed and bound to actual Telegram ID",async()=>{
+ const rc={...ctx,director:"12345",objectName:"Гранд Фуд"};let writes=0;
+ const pool={query:async(sql,args)=>{if(sql.includes("registration_context"))return {rows:[{result:rc}]};if(sql.includes("register_external_id")){writes++;assert.equal(args[4],"56789");assert.equal(args[5],"Аро");assert.equal(args[6],"kitchen");return {rows:[{result:"registered"}]};}throw Error("unexpected query");}};
+ const run=update=>handleRegistration({pool,id,secret,update,json,now});
+ const button=await run({update_id:1,message:{chat,from,message_id:20,text:"/register"}});
+ assert.equal(button.chat_id,"-123");assert.equal(button.reply_markup.inline_keyboard[0][0].callback_data,"d5:join");
+ const draft=await run({update_id:2,callback_query:{id:"join",data:"d5:join",from:{id:56789,is_bot:false,first_name:"Аро"},message:{chat,from:{id:999,is_bot:true},message_id:21}}});
+ assert.equal(draft.chat_id,"12345");assert.equal(writes,0);assert.ok(draft.text.includes("Аро"));
+ const token=draft.reply_markup.inline_keyboard[0][0].callback_data;
+ const m={chat:{id:12345,type:"private"},message_id:22,from:{id:999,is_bot:true},text:draft.text};
+ await run({update_id:3,callback_query:{id:"click",data:token,from:{id:555,is_bot:false},message:m}});
+ await run({update_id:4,callback_query:{id:"click",data:token,from,message:{...m,text:draft.text.replace("Аро","Другой")}}});
+ assert.equal(writes,0);
+ const out=await run({update_id:5,callback_query:{id:"click",data:token,from,message:m}});assert.equal(out.method,"answerCallbackQuery");assert.equal(writes,1);
+});
+test("verified contact without username is selected by name",()=>{
+ const r=resolvePrivateTask("#Азия Аро завтра до 12:00 подготовить кухню",[{chat:"-456",nick:"id_56789",name:"Аро",objectName:"Гранд Фуд",bot:"999"}],now);
+ assert.equal(r.f.nick,"id_56789");assert.equal(r.f.recipientLabel,"Аро");
 });
