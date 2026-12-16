@@ -418,6 +418,34 @@ test("Shared board draft survives Yandex return once and never submits itself",a
  },draft);
  await page.goto("http://127.0.0.1:4173/home#yandex_ticket=test");
  await expect(page.locator('[data-native-form="task"] input[name="title"]')).toHaveValue(draft.title);
+ await expect(page.locator(".task-compose input[name=title]")).toBeVisible();
  expect(await page.evaluate(()=>sessionStorage.getItem("dumich.pendingTask"))).toBeNull();
  expect(writes).toEqual([]);
+});
+
+test("Mobile integrations separate recent coverage, archive and webhook registration",async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.route("**/*",async route=>{
+  const url=new URL(route.request().url());
+  if(url.origin!=="http://127.0.0.1:4173")return route.abort();
+  if(url.pathname!=="/app.js")return route.continue();
+  const response=await route.fetch();
+  await route.fulfill({response,body:await response.text()+`
+ if(LOCAL_FIXTURE){
+ const objects=[{id:"one",name:"Тест",companyId:"test"}];
+ const base={configured:true,enabled:true,state:"verified",revision:1,object_id:"one",label:"Тест"};
+ connectState={epoch:sessionEpoch,registry:{objects,companies:[]},data:{objects,catalog:{telegram:{fields:["token"]},remarked:{fields:["purchasesToken"]}},events:[],connections:[
+ {...base,provider:"telegram",connection_id:"tg",facts:{telegram:{registered:true,groups:[]}}},
+ {...base,provider:"remarked",connection_id:"rm",schedule:{enabled:true,interval_minutes:300,next_at:new Date(Date.now()+3600000).toISOString()},facts:{syncAt:new Date().toISOString(),coverage:{recent:30,archive:301,expected:1080}}}
+ ]}};render();
+ }`});
+ });
+ await page.goto("http://127.0.0.1:4173/integrations?fixture=1");
+ const center=page.locator(".connection-center");
+ await expect(center).toContainText("Последние 30 дней загружены");
+ await expect(center).toContainText("301 из 1080");
+ await expect(center).toContainText("Вебхук зарегистрирован");
+ await page.locator("[data-conn-open=tg]").click();
+ await expect(center).toContainText("Приём настроен");
+ await expect(center).not.toContainText("Включить получение сообщений Telegram");
 });
