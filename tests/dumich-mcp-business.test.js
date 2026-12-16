@@ -7,7 +7,7 @@ const a="10000000-0000-4000-8000-000000000001",b="20000000-0000-4000-8000-000000
 const env={DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_MCP_BUSINESS_READ_ENABLED:"true",DUMICH_MCP_ACCESS_ENABLED:"true",DUMICH_ORGANIZATION_ENABLED:"true",DUMICH_BUSINESS_ENABLED:"true"};
 const actor={tenantId:"tenant-a",actorId:"alice",role:"owner",businessAuthorized:true};
 const args={objectId:a,start:"2026-12-01",end:"2026-12-14"};
-const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false,taskRows=[],connections=[],facts=null,telegram=null}={})=>{
+const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],revoked=false,taskRows=[],connections=[],facts=null,telegram=null,draftBoard="board-a",draftRoutes=[]}={})=>{
  const calls=[],events=[];let reads=0;
  const pool={query:async()=>({rows:[{connectivity_check:1}]}),connect:async()=>({release(){},async query(sql,values=[]){
  calls.push({sql,values});
@@ -18,7 +18,7 @@ const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],
  if(sql.includes("FROM dumich_org.objects"))return {rows:[{id:a,name:"Fixture restaurant",kind:"restaurant",active:true,companyId:"company-a",timezone:"Europe/Moscow"}]};
  if(sql.includes("SELECT 1 FROM public.dumrauf_auth_memberships"))return {rowCount:1,rows:[{}]};
  if(sql.includes("FROM dumich_tasks.boards")){
-  const rows=[{id:"board-a",title:"Fixture board",objectId:a,role:"owner"},{id:"board-b",title:"Private other board",objectId:b,role:"owner"}];
+  const rows=[{id:draftBoard,title:"Fixture board",objectId:a,role:"owner"},{id:"board-b",title:"Private other board",objectId:b,role:"owner"}];
   return {rowCount:values.length===3?1:rows.length,rows:values.length===3?rows.filter(x=>x.id===values[1]):rows};
  }
  if(sql.includes("FROM dumich_tasks.lifecycle_events")){
@@ -28,6 +28,7 @@ const fixture=({foreign=false,auditFail=false,sections=["finance","operations"],
  if(sql.includes("FROM dumich_tasks.tasks"))return {rows:taskRows};
  if(sql.includes("FROM dumich_tasks.members"))return {rows:[]};
  if(sql.includes("dumich_connect.manage")){assert.equal(values[0],"list");return {rows:[{result:{objects:[{id:a},{id:b}],connections,events:[]}}]};}
+ if(sql.includes("dumich_connect.board_delivery_status"))return {rows:[{result:{routes:draftRoutes}}]};
  if(sql.includes("dumich_connect.connection_facts"))return {rows:[{result:facts}]};
  if(sql.includes("dumich_telegram.mcp_issue_snapshot"))return {rows:[{result:telegram}]};
  if(sql.includes("dumich_business.list_records"))return {rows:[{result:{total:1,records:[{id:"record-1",objectId:foreign?b:a,workDate:"2026-12-14",status:"done",title:"PRIVATE_TITLE",payload:{revenue:6500000,cost:2100000,labor:2000000,rent:650000,other:850000,currency:"RUB",taxBasis:"Без НДС",source:"PRIVATE_NOTE",password:"PRIVATE_SECRET"}}]}}]};
@@ -50,7 +51,7 @@ test("explicit scoped OAuth required; no additional tools for legacy service, ma
   assert.equal(f.calls.length,0);
  }
  const f=fixture(),list=await invoke(f,"tools/list");
- assert.equal(list.result.tools.length,6+businessSpecs.length-1);
+ assert.equal(list.result.tools.length,6+businessSpecs.length-2);
  assert.ok(list.result.tools.every(t=>t.annotations.readOnlyHint));
  assert.ok(list.result.tools.find(t=>t.name==="dumich_finance").securitySchemes[0].scopes.includes(BUSINESS_READ_SCOPE));
 });
@@ -241,4 +242,30 @@ test("Telegram issue metadata requires both object sections, enabled feature and
  assert.equal((await call(revoked,"dumich_telegram_issues",args,over)).result.isError,true);
  const corrupt=fixture({sections:["tasks","communications"],telegram:{...data,items:[{...data.items[0],taskId:null}]}});
  assert.equal((await call(corrupt,"dumich_telegram_issues",args,over)).result.isError,true);
+});
+
+test("Telegram task draft requires linked identity, object grants and owned board; does not write or send",async()=>{
+ const boardId="30000000-0000-4000-8000-000000000001";
+ const f=fixture({sections:["tasks","communications"],draftBoard:boardId,draftRoutes:[{chatId:"PRIVATE_CHAT",connectionId:"PRIVATE_CONNECTION",revision:4}]});
+ const flags={...env,DUMICH_TASK_BOARDS_ENABLED:"true",DUMICH_MCP_TELEGRAM_DRAFT_ENABLED:"true"};
+ const over={env:flags,telegramAuthorized:true,stillLinked:async()=>true};
+ const args={objectId:a,boardId,title:"Check <equipment>",criterion:"Report to manager",dueDate:"2026-12-17",priority:"high"};
+ const name="dumich_prepare_telegram_task";
+ for(const o of [{...over,telegramAuthorized:false},{...over,stillLinked:null},{...over,env:{...flags,DUMICH_MCP_TELEGRAM_DRAFT_ENABLED:"false"}}]){
+  assert.ok(!(await invoke(f,"tools/list",{},o)).result.tools.some(t=>t.name===name));
+  assert.equal((await call(f,name,args,o)).error.code,-32602);
+ }
+ const answer=await call(f,name,args,over),value=unwrap(answer);
+ assert.equal(answer.result.isError,false);assert.equal(value.status,"draft_only");assert.equal(value.availableRouteCount,1);
+ const url=new URL(value.reviewUrl);assert.equal(url.origin,"https://app.dumrauf.online");assert.equal(url.pathname,"/tasks");
+ assert.deepEqual(JSON.parse(new URLSearchParams(url.hash.slice(1)).get("taskDraft")),value.draft);
+ assert.ok(!JSON.stringify(value).includes("PRIVATE_"));
+ assert.ok(!f.calls.some(c=>/create_task|enqueue_board_delivery|sendMessage/.test(c.sql)));
+ for(const bad of [{...args,boardId:b},{...args,objectId:b},{...args,dueDate:"2026-02-30"},{...args,assigneeId:"unauthorized"}])assert.equal((await call(f,name,bad,over)).result.isError,true);
+ const denied=fixture({sections:["tasks"],draftBoard:boardId,draftRoutes:[{}]});
+ assert.equal((await call(denied,name,args,over)).result.isError,true);
+ const revoked=fixture({sections:["tasks","communications"],revoked:true,draftBoard:boardId,draftRoutes:[{}]});
+ assert.equal((await call(revoked,name,args,over)).result.isError,true);
+ const missing=fixture({sections:["tasks","communications"],draftBoard:boardId});
+ assert.equal((await call(missing,name,args,over)).result.isError,true);
 });
