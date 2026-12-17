@@ -5,6 +5,7 @@ import pg from "pg";
 import {telegramAdmin} from "../src/api/telegram-handler.js";
 import {createPostgresTaskBoardRepository} from "../src/core/postgres-task-board-repository.js";
 import {runTelegramDispatch} from "../src/integrations/telegram/dispatch-worker.js";
+import {connectedTelegramWebhook} from "../src/integrations/connect-telegram.js";
 import {captureTaskReply} from "../src/integrations/telegram/task-reply-storage.js";
 import {handleGatewayFront,handleGatewayBackend,GATEWAY_BACKEND} from "../src/api/mcp-compatibility-gateway.js";
 import {neonRoot} from "../src/api/mcp-delegated-auth.js";
@@ -28,6 +29,53 @@ const actorQuery=async(actor,sql,params=[])=>{
   const {rows}=await c.query(sql,params);await c.query("COMMIT");return rows[0]?.result;
  }catch(e){await c.query("ROLLBACK");throw e;}finally{c.release();}
 };
+async function testPrivateDelivery(runId){
+ // Same employee on two boards. The director chooses the second group, not the bot's primary chat.
+ const secondObject="10000000-0000-4000-8000-000000000002",secondBoard="60000000-0000-4000-8000-000000000002";
+ await db.query("INSERT INTO dumich_tasks.members(tenant_id,board_id,actor_id,slot,role) VALUES($1,$2,$3,1,'owner')",[tenantId,secondBoard,admin.id]);
+ await actorQuery(admin,"SELECT dumich_connect.notify_admin('enroll',$1,$2)",[connectionId,{digest:"e".repeat(64)}]);
+ assert.ok(await actorQuery(admin,"SELECT dumich_connect.notify_private($1,$2,'111',$3,'start') result",[connectionId,hash,"e".repeat(64)]));
+ await actorQuery(admin,"SELECT dumich_telegram.configure_chat('-789',true,true)");
+ for(const [object,name,chat] of [[objectId,"Ресторан Тед","-123"],[secondObject,"Гранд Фуд","-789"]]){
+  await db.query("UPDATE dumich_org.objects SET name=$1 WHERE tenant_id=$2 AND object_id=$3",[name,tenantId,object]);
+  await actorQuery(admin,"SELECT dumich_connect.set_telegram_chat($1,5,$2,true,$3)",[connectionId,chat,object]);
+  await actorQuery(admin,"SELECT dumich_connect.manage_external_contacts('save',$1,$2,'cook123','Fixture cook','kitchen')",[connectionId,chat]);
+ }
+ const flags={...env,DUMICH_CONNECT_NOTIFY_ENABLED:"true",DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED:"true"};
+ const webhook=update=>connectedTelegramWebhook({id:connectionId,pool,env:flags,ensureTaskDelivery:async()=>true,
+  request:new Request("https://fixture.invalid/webhooks/telegram/"+connectionId,{method:"POST",headers:{"x-telegram-bot-api-secret-token":secret},body:JSON.stringify(update)}),
+  readJson:r=>r.json(),json:(body,status=200)=>{assert.equal(status,200);return body;}});
+ const from={id:111,is_bot:false},chat={id:111,type:"private"};
+ const draft=await webhook({update_id:901,message:{message_id:91,chat,from,text:"#ГрандФуд @cook123 проверить меню завтра в 12:00"}});
+ assert.equal(draft.method,"sendMessage");assert.equal(draft.chat_id,"111");
+ const data=draft.reply_markup.inline_keyboard[0][0].callback_data;
+ assert.match(data,/^d4:c:/);
+ const click=update_id=>webhook({update_id,callback_query:{id:String(update_id),from,data,message:{message_id:92,chat,from:{id:12345,is_bot:true},text:draft.text}}});
+ const tasks=async()=> (await db.query("SELECT task_id FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 AND title=$3",[tenantId,secondBoard,"#ГрандФуд проверить меню"])).rows;
+ const dispatchRows=async()=> (await db.query("SELECT task_id,chat_id,state,telegram_message_id FROM dumich_connect.telegram_task_dispatch WHERE tenant_id=$1 AND external_username='cook123'",[tenantId])).rows;
+ assert.equal((await tasks()).length,0);assert.deepEqual(await dispatchRows(),[]);
+ const answers=await Promise.all([click(902),click(903)]);
+ for(const answer of answers)assert.equal(answer.method,"answerCallbackQuery");
+ const created=await tasks();assert.equal(created.length,1);
+ const expected={task_id:created[0].task_id,chat_id:"-789"};
+ assert.deepEqual(await dispatchRows(),[{...expected,state:"pending",telegram_message_id:null}]);
+ let sends=0;
+ const dispatch=()=>runTelegramDispatch({enginePool,pool,runId,env:flags,
+  runtimeFactory:()=>({withActiveConnection:async(id,provider,work)=>work({row:{tenant_id:tenantId,object_id:objectId,revision:5},credentials:{token:"12345:"+"x".repeat(30)},assertCurrent:async()=>{}})}),
+  fetchImpl:async(url,init)=>{
+   const body=JSON.parse(init.body);
+   assert.equal(String(body.chat_id),"-789");
+   if(url.endsWith("/getChatMember"))return Response.json({ok:true,result:{status:"administrator",user:{id:12345,is_bot:true}}});
+   assert.ok(url.endsWith("/sendMessage"));assert.match(body.text,/@cook123/);assert.match(body.text,/Гранд Фуд/);
+   sends++;return Response.json({ok:true,result:{message_id:74,chat:{id:-789}}});
+  }});
+ assert.equal((await dispatch()).sent,1);
+ await click(902);
+ assert.equal((await dispatch()).sent,0);assert.equal(sends,1);
+ assert.deepEqual(await tasks(),created);
+ assert.deepEqual(await dispatchRows(),[{...expected,state:"sent",telegram_message_id:"74"}]);
+ console.log("PASS private Telegram confirmation, concurrent clicks, group routing and single dispatch (mock Telegram API)");
+}
 try{
  assert.equal((await pool.query("select current_user")).rows[0].current_user,"dumich_app_dev");
  await db.query("SELECT 1 FROM dumich_tasks.tasks WHERE task_id='90000000-0000-4000-8000-000000000001'").then(r=>assert.equal(r.rowCount,1));
@@ -150,6 +198,7 @@ try{
  await db.query("REVOKE INSERT ON public.dumrauf_runtime_audit FROM dumich_app_dev");
  assert.equal((await rpc("dumich_tasks",{objectId})).result?.isError,true);
  await db.query("GRANT INSERT ON public.dumrauf_runtime_audit TO dumich_app_dev");
+ await testPrivateDelivery(runId);
  await db.query("UPDATE dumich_telegram.chats SET enabled=false WHERE tenant_id=$1",[tenantId]);
  assert.equal((await replies()).responses.length,0);
  await consent(staff,"stop",group);

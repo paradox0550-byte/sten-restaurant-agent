@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,randomBytes} from "node:crypto";
 import {createHash} from "node:crypto";
-import {activateTelegramWebhook,connectedTelegramWebhook,webhookUrl} from "../src/integrations/connect-telegram.js";
+import {activateTelegramWebhook,connectedTelegramWebhook,webhookUrl,ensureTelegramTaskDelivery} from "../src/integrations/connect-telegram.js";
 import {createRemarkedPurchasesAdapter} from "../src/integrations/loyalty/remarked-purchases.js";
 const id=randomUUID(),token="12345:"+randomBytes(24).toString("base64url");
 const env={DUMICH_CONNECT_ENABLED:"true",DUMICH_TELEGRAM_ENABLED:"true",DUMICH_CONNECT_TELEGRAM_ENABLED:"true",DUMICH_CONNECT_WEBHOOK_BASE_URL:"https://fixture.example"};
@@ -154,4 +154,42 @@ test("ordinary group activity carries no text or sender and is distinct from iss
  assert.equal((await run(message)).status,200);assert.deepEqual(calls[0].params.slice(2),["-123","5","2",null,null]);
  assert.ok(!JSON.stringify(calls).includes(message.text));assert.ok(!JSON.stringify(calls).includes("123456"));
  await run({...message,from:{is_bot:true}});await run({...message,chat:{id:123,type:"private"}});assert.equal(calls.length,1);
+});
+
+const taskEnv={...env,DUMICH_DEPLOYMENT_ENV:"dev",DUMICH_CONNECT_NOTIFY_ENABLED:"true",DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED:"true",DUMICH_TELEGRAM_MULTI_CHAT_ENABLED:"true",DUMICH_TELEGRAM_DISPATCH_ENABLED:"true"};
+test("Telegram task probe rejects a matched, readable message-only webhook",async()=>{
+ const fetchImpl=async url=>response({ok:true,result:{getMe:{id:12345,is_bot:true},getChatMember:{status:"administrator"},getWebhookInfo:{url:webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id),allowed_updates:["message"]}}[url.split("/").at(-1)]});
+ const result=await activateTelegramWebhook({id,revision:3,env:taskEnv,runtime,fetchImpl,inspect:true});
+ assert.equal(result.verified,false);assert.equal(result.telegram.callbacks,false);assert.equal(result.telegram.route,"matched");
+});
+test("authorized preview restores missing callbacks on the same webhook and verifies the result",async()=>{
+ const url=webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id),secret=randomBytes(32).toString("base64url");
+ const ctx={tenant:"test",actor:"owner",bot:"12345",revision:"3",objectName:"Ресторан Тед"};
+ for(const mode of ["repair","already","foreign","denied","unchanged","unauthorized","custom"]){
+  const calls=[],events=[];
+  let types=mode==="already"?["message","callback_query"]:["message","edited_message"];
+  const runtimeFactory=()=>({withActiveConnection:async(k,p,fn)=>fn({row:{tenant_id:"test",revision:3},credentials:{token},assertCurrent:async()=>{}})});
+  const fetchImpl=async(uri,init)=>{
+   const method=uri.split("/").at(-1),body=JSON.parse(init.body);calls.push({method,body});
+   if(method==="setWebhook"&&mode==="repair")types=body.allowed_updates;
+   return response({ok:true,result:{getMe:{id:12345,is_bot:true},getChatMember:{status:mode==="denied"?"left":"administrator",user:{id:12345,is_bot:true}},
+    getWebhookInfo:{url:mode==="foreign"?"https://foreign.invalid":url,allowed_updates:types,max_connections:35,has_custom_certificate:mode==="custom"},setWebhook:true}[method]});
+  };
+  const draft=await connectedTelegramWebhook({id,env:taskEnv,json:x=>x,log:e=>events.push(e),
+   pool:{query:async sql=>({rows:[{result:mode==="unauthorized"?null:sql.includes("private_task_routes")?[{...ctx,chat:"-789",nick:"cook123",name:"Cook"}]:ctx}]})},
+   request:{method:"POST",headers:new Headers({"x-telegram-bot-api-secret-token":secret})},
+   readJson:async()=>({update_id:1,message:{message_id:7,chat:{id:111,type:"private"},from:{id:111,is_bot:false},text:"#ТЕД @cook123 проверить меню завтра"}}),
+   ensureTaskDelivery:opts=>ensureTelegramTaskDelivery({...opts,runtimeFactory,fetchImpl})});
+  assert.equal(!!draft.reply_markup,["repair","already"].includes(mode),mode);
+  if(mode==="unauthorized")assert.equal(calls.length,0);
+  const changes=calls.filter(c=>c.method==="setWebhook");
+  assert.equal(changes.length,["repair","unchanged"].includes(mode)?1:0);
+  if(changes.length){
+   assert.deepEqual(changes[0].body,{url,secret_token:secret,allowed_updates:["message","edited_message","callback_query"],drop_pending_updates:false,max_connections:35});
+   assert.equal(calls.at(-1).method,"getWebhookInfo");
+   assert.equal(calls.find(c=>c.method==="getChatMember").body.chat_id,"-789");
+  }
+  assert.equal(events.includes("telegram webhook task_callbacks_restored"),mode==="repair");
+  assert.ok(!JSON.stringify([draft,events]).includes(secret));
+ }
 });

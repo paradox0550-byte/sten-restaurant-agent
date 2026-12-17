@@ -3,10 +3,16 @@ import {createHash,randomBytes} from "node:crypto";
 import {boundedFetch,createConnectRuntime,errorCode} from "./connect-runtime.js";
 import {normalizeTelegramUpdate} from "./telegram/operations-agent.js";
 import {captureTaskReply,replyStorageEnabled} from "./telegram/task-reply-storage.js";
+import {canSendGroupText} from "./telegram/operations-gateway.js";
 import {isGroupTaskCommand,groupTaskCallback,handleGroupTask,handlePrivateTask,registrationUpdate,handleRegistration} from "./telegram/group-tasks.js";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const cardsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_CARDS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
 const externalActionsEnabled=e=>e.DUMICH_DEPLOYMENT_ENV==="dev"&&e.DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED==="true"&&e.DUMICH_TELEGRAM_DISPATCH_ENABLED==="true"&&e.DUMICH_TELEGRAM_MULTI_CHAT_ENABLED==="true";
+const acceptsUpdate=(info,kind)=>{
+ const types=info.allowed_updates;
+ // Telegram omits the optional list for its default subscription.
+ return types===undefined||Array.isArray(types)&&(!types.length||types.includes(kind));
+};
 const digest=s=>createHash("sha256").update(s).digest("hex");
 const isUuid=s=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 export function webhookUrl(base,id){
@@ -44,9 +50,9 @@ export async function activateTelegramWebhook({inspect=false,pool,actor,env,id,r
   const existing=await call("getWebhookInfo");
   if(typeof existing?.url!=="string")throw fail("INVALID_RESPONSE",502);
   if(inspect){
-   const types=existing.allowed_updates;
-   const accepts=kind=>Array.isArray(types)?!types.length||types.includes(kind):null;
-   return {probe:true,verified:readable&&existing.url===url&&accepts("message")===true,telegram:{
+   const accepts=kind=>acceptsUpdate(existing,kind);
+   const callbacksRequired=cardsEnabled(env)||externalActionsEnabled(env);
+   return {probe:true,verified:readable&&existing.url===url&&accepts("message")&&(!callbacksRequired||accepts("callback_query")),telegram:{
     readable,route:existing.url===url?"matched":existing.url?"other":"missing",
     messages:accepts("message"),callbacks:accepts("callback_query"),
     pending:Number.isSafeInteger(existing.pending_update_count)?existing.pending_update_count:null,
@@ -69,6 +75,49 @@ export async function activateTelegramWebhook({inspect=false,pool,actor,env,id,r
  });
 }
 
+async function withDirectorBot({pool,id,env,ctx,runtimeFactory=createConnectRuntime,fetchImpl=globalThis.fetch},work){
+  const runtime=runtimeFactory({pool,actor:{tenantId:ctx.tenant,id:ctx.actor,role:"owner"},env});
+  return runtime.withActiveConnection(id,"telegram",async({row,credentials,assertCurrent})=>{
+   if(row.tenant_id!==ctx.tenant||String(row.revision)!==ctx.revision||typeof credentials.token!=="string"||credentials.token.split(":")[0]!==ctx.bot||!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(credentials.token))throw Error("connection_changed");
+   const fetch=boundedFetch(fetchImpl),call=async(method,body)=>{
+    const response=await fetch("https://api.telegram.org/bot"+credentials.token+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});
+    const data=await response.json();if(data?.ok!==true)throw Error("telegram_rejected");return data.result;
+   };
+   const me=await call("getMe"),info=await call("getWebhookInfo");
+   if(me?.is_bot!==true||String(me.id)!==ctx.bot||info?.url!==webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id))throw Error("webhook_mismatch");
+   return work({me,info,call,assertCurrent});
+  });
+}
+
+// Only an authenticated director's draft can repair a legacy message-only subscription.
+// Telegram needs the original webhook secret again. Only its digest is stored in the database.
+export async function ensureTelegramTaskDelivery(options){
+ const {id,secret,env,chat,outcome}=options;
+ if(!externalActionsEnabled(env)||!notificationsEnabled(env))return false;
+ try{
+  return await withDirectorBot(options,async({me,info,call,assertCurrent})=>{
+   const member=await call("getChatMember",{chat_id:chat,user_id:me.id});
+   if(member?.user?.id!==me.id||member.user.is_bot!==true||!await canSendGroupText(member,chat,call)){
+    outcome("task_write_denied");return false;
+   }
+   if(!acceptsUpdate(info,"message"))return false;
+   if(!acceptsUpdate(info,"callback_query")){
+    outcome("task_callbacks_missing");
+    if(info.has_custom_certificate||!Array.isArray(info.allowed_updates))return false;
+    await assertCurrent();
+    const url=webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id);
+    const ok=await call("setWebhook",{url,secret_token:secret,allowed_updates:[...info.allowed_updates,"callback_query"],
+     ...(info.max_connections?{max_connections:info.max_connections}:{}),drop_pending_updates:false});
+    if(ok!==true)return false;
+    const updated=await call("getWebhookInfo");
+    if(updated?.url!==url||!acceptsUpdate(updated,"message")||!acceptsUpdate(updated,"callback_query"))return false;
+    outcome("task_callbacks_restored");
+   }
+   return true;
+  });
+ }catch{return false;}
+}
+
 // Configure only the verified director's private chat and explicitly bound groups.
 // Keep existing webhook, token, opt-ins and other chats untouched.
 const directorCommands=[{command:"task",description:"Новое поручение"},{command:"help",description:"Как назначать поручения"},{command:"setup",description:"Настроить и проверить бота"},{command:"stop",description:"Отключить личные уведомления"}];
@@ -88,16 +137,8 @@ export async function setupDirectorBot({pool,id,secret,update,json,env,runtimeFa
  if(groups.length>20||groups.some(r=>r.bot!==ctx.bot||!/^-[0-9]{1,20}$/.test(r.chat)))return json({ok:true});
  const reply=text=>json({method:"sendMessage",chat_id:sender,text});
  try{
-  const runtime=runtimeFactory({pool,actor:{tenantId:ctx.tenant,id:ctx.actor,role:"owner"},env});
-  const result=await runtime.withActiveConnection(id,"telegram",async({row,credentials,assertCurrent})=>{
-   if(row.tenant_id!==ctx.tenant||String(row.revision)!==ctx.revision||typeof credentials.token!=="string"||credentials.token.split(":")[0]!==ctx.bot||!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(credentials.token))throw Error("connection_changed");
-   const fetch=boundedFetch(fetchImpl),call=async(method,body)=>{
-    const response=await fetch("https://api.telegram.org/bot"+credentials.token+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body||{})});
-    const data=await response.json();if(data?.ok!==true)throw Error("telegram_rejected");return data.result;
-   };
-   const me=await call("getMe"),info=await call("getWebhookInfo");
-   if(me?.is_bot!==true||String(me.id)!==ctx.bot||info?.url!==webhookUrl(env.DUMICH_CONNECT_WEBHOOK_BASE_URL,id))throw Error("webhook_mismatch");
-   const accepts=kind=>Array.isArray(info.allowed_updates)?(!info.allowed_updates.length||info.allowed_updates.includes(kind)):null;
+  const result=await withDirectorBot({pool,id,env,ctx,runtimeFactory,fetchImpl},async({me,info,call,assertCurrent})=>{
+   const accepts=kind=>acceptsUpdate(info,kind);
    const lines=["Dumich COO · Настройка Telegram","Webhook: совпадает","Входящие сообщения: "+(accepts("message")===true?"разрешены":accepts("message")===false?"не разрешены":"не подтверждено"),"Кнопки: "+(accepts("callback_query")===true?"разрешены":accepts("callback_query")===false?"не разрешены":"не подтверждено")];
    await assertCurrent();
    const privateScope={type:"chat",chat_id:Number(sender)};
@@ -112,7 +153,7 @@ export async function setupDirectorBot({pool,id,secret,update,json,env,runtimeFa
     try{
      const member=await call("getChatMember",{chat_id:route.chat,user_id:me.id});
      const admin=["administrator","creator"].includes(member?.status),readable=admin||member?.status==="member"&&me.can_read_all_group_messages===true;
-     const writable=admin||member?.status==="member"||member?.status==="restricted"&&member.is_member===true&&member.can_send_messages===true;
+     const writable=await canSendGroupText(member,route.chat,call);
      if(!writable){lines.push(route.objectName+": бот не может писать");continue;}
      await assertCurrent();
      const scope={type:"chat",chat_id:Number(route.chat)};
@@ -121,7 +162,7 @@ export async function setupDirectorBot({pool,id,secret,update,json,env,runtimeFa
      lines.push(route.objectName+": меню "+(installed?"настроено":"не подтверждено")+", "+(readable?"чтение группы разрешено":"чтение ограничено")+", "+(admin?"администратор":"не администратор"));
     }catch{lines.push(route.objectName+": не удалось проверить или настроить меню");}
    }
-   if(accepts("callback_query")!==true||accepts("message")!==true)lines.push("Проверьте и при необходимости повторно активируйте webhook в кабинете.");
+   if(accepts("callback_query")!==true||accepts("message")!==true)lines.push("При подготовке нового поручения бот проверит подписку на кнопки.");
    lines.push("Для проверки отправьте поручение в личном чате. Реальная доставка подтверждается отдельно.");
    return lines.join("\n");
   });
@@ -129,7 +170,7 @@ export async function setupDirectorBot({pool,id,secret,update,json,env,runtimeFa
  }catch{return reply("Не удалось завершить настройку Telegram. Проверьте подключение в кабинете Dumich COO. Токен и webhook не изменены.");}
 }
 
-export async function connectedTelegramWebhook({request,pool,env,json,readJson,id,log=console.info}){
+export async function connectedTelegramWebhook({request,pool,env,json,readJson,id,log=console.info,ensureTaskDelivery=ensureTelegramTaskDelivery}){
  // Only fixed outcome names. Never log the body, sender, chat, bot, URL, or credentials.
  const outcome=value=>{if(env.DUMICH_DEPLOYMENT_ENV==="dev")log("telegram webhook "+value);};
  if(env.DUMICH_CONNECT_ENABLED!=="true"||env.DUMICH_CONNECT_TELEGRAM_ENABLED!=="true"||env.DUMICH_TELEGRAM_ENABLED!=="true")return json({error:"feature_disabled"},503);
@@ -138,8 +179,13 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
  if(!isUuid(id)||! /^[A-Za-z0-9_-]{43}$/.test(secret))return json({error:"forbidden"},403);
  try{
  const update=await readJson(request,262144);
+ const taskOptions={pool,id,secret,update,json,outcome,ready:(ctx,chat)=>ensureTaskDelivery({pool,id,secret,env,ctx,chat,outcome})};
  if(registrationUpdate(update))return externalActionsEnabled(env)&&notificationsEnabled(env)?await handleRegistration({pool,id,secret,update,json}):json({ok:true});
- if(groupTaskCallback(update?.callback_query))return externalActionsEnabled(env)&&notificationsEnabled(env)?await handleGroupTask({pool,id,secret,update,json}):json({ok:true});
+ if(groupTaskCallback(update?.callback_query)){
+  if(!externalActionsEnabled(env)||!notificationsEnabled(env)){outcome("task_disabled");return json({ok:true});}
+  outcome("task_callback");
+  return await handleGroupTask(taskOptions);
+ }
  if(update?.callback_query){
   const external=update.callback_query;
   if(typeof external.data==="string"&&external.data.startsWith("d2:")){
@@ -186,7 +232,7 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
   const cmd=notificationsEnabled(env)?parsePrivateCommand(update):null;
   if(cmd){await pool.query("SELECT dumich_connect.notify_private($1::uuid,$2,$3,$4,$5)",[id,digest(secret),cmd.chatId,cmd.codeDigest,cmd.operation]);return json({ok:true});}
   if(externalActionsEnabled(env)&&notificationsEnabled(env)&&typeof update.message.text==="string"&&/^\/(setup|help|start)(?:@DumichBot)?$/i.test(update.message.text.trim()))return await setupDirectorBot({pool,id,secret,update,json,env});
-  return externalActionsEnabled(env)&&notificationsEnabled(env)?await handlePrivateTask({pool,id,secret,update,json}):json({ok:true});
+  return externalActionsEnabled(env)&&notificationsEnabled(env)?await handlePrivateTask(taskOptions):json({ok:true});
  }
  if(externalActionsEnabled(env)&&notificationsEnabled(env)&&["group","supergroup"].includes(update?.message?.chat?.type)&&/^\/help(?:@DumichBot)?$/i.test(update.message.text||"")&&update.message.from?.is_bot===false&&!update.message.sender_chat&&Number.isSafeInteger(update.message.chat.id)&&update.message.chat.id<0){
   const ch=String(update.message.chat.id),ctx=(await pool.query("SELECT dumich_connect.registration_context($1::uuid,$2,$3) AS result",[id,digest(secret),ch])).rows[0]?.result;
@@ -198,7 +244,7 @@ export async function connectedTelegramWebhook({request,pool,env,json,readJson,i
   if(Number.isSafeInteger(m.chat.id)&&m.chat.id<0&&Number.isSafeInteger(m.message_id)&&m.message_id>0&&Number.isSafeInteger(update.update_id)&&update.update_id>=0&&m.from?.is_bot===false&&!m.sender_chat){
    await pool.query("SELECT dumich_connect.accept_telegram($1::uuid,$2,$3,$4,$5,$6,$7) AS accepted",[id,digest(secret),String(m.chat.id),String(m.message_id),String(update.update_id),null,null]);
   }
-  return externalActionsEnabled(env)&&notificationsEnabled(env)?await handleGroupTask({pool,id,secret,update,json}):json({ok:true});
+  return externalActionsEnabled(env)&&notificationsEnabled(env)?await handleGroupTask(taskOptions):json({ok:true});
  }
  if(replyStorageEnabled(env)){try{await captureTaskReply({pool,env,id,secret,update});}catch{outcome("reply_capture_failed");return json({error:"reply_capture_unavailable"},503);}}
  const chat=String(update?.message?.chat?.id??"");

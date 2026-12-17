@@ -3,6 +3,14 @@ import {taskCard} from "./task-card.js";
 const fail=code=>Object.assign(new Error(code),{code});
 const html=v=>String(v).replace(/[&<>"]/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[x]);
 const isMember=m=>["member","administrator","creator"].includes(m?.status)||(m?.status==="restricted"&&m.is_member===true);
+// A regular member inherits the group's default permissions. Restricted bots have individual permissions.
+export async function canSendGroupText(member,chatId,call){
+ if(["administrator","creator"].includes(member?.status))return true;
+ if(member?.status==="restricted")return member.is_member===true&&member.can_send_messages===true;
+ if(member?.status!=="member")return false;
+ const chat=await call("getChat",{chat_id:chatId});
+ return String(chat?.id)===chatId&&chat.permissions?.can_send_messages===true;
+}
 export function createTelegramGateway({token,chatId,fetchImpl=globalThis.fetch}){
  if(typeof token!=="string"||!/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/.test(token)||!/^-[0-9]{1,20}$/.test(chatId))throw fail("invalid_telegram_config");
  async function call(method,body){
@@ -32,7 +40,7 @@ export function createTelegramGateway({token,chatId,fetchImpl=globalThis.fetch})
   async verifyTaskRecipient({botId,recipientId}){
    if(!/^[1-9][0-9]{0,19}$/.test(botId)||token.split(":")[0]!==botId||!/^[1-9][0-9]{0,19}$/.test(recipientId))throw fail("task_not_authorized");
    const bot=await call("getChatMember",{chat_id:chatId,user_id:botId});
-   if(!isMember(bot)||String(bot?.user?.id)!==botId||bot.user.is_bot!==true)throw fail("chat_access_unverified");
+   if(String(bot?.user?.id)!==botId||bot.user.is_bot!==true||!await canSendGroupText(bot,chatId,call))throw fail("chat_access_unverified");
    const member=await call("getChatMember",{chat_id:chatId,user_id:recipientId});
    if(!isMember(member)||String(member?.user?.id)!==recipientId||member.user.is_bot!==false)throw fail("recipient_unverified");
    const name=[member.user.first_name,member.user.last_name].filter(x=>typeof x==="string").join(" ").trim().slice(0,200);
@@ -41,7 +49,7 @@ export function createTelegramGateway({token,chatId,fetchImpl=globalThis.fetch})
   async verifyExternalGroup({botId}){
    if(!/^[1-9][0-9]{0,19}$/.test(botId)||token.split(":")[0]!==botId)throw fail("task_not_authorized");
    const bot=await call("getChatMember",{chat_id:chatId,user_id:botId});
-   if(!isMember(bot)||String(bot?.user?.id)!==botId||bot.user.is_bot!==true)throw fail("chat_access_unverified");
+   if(String(bot?.user?.id)!==botId||bot.user.is_bot!==true||!await canSendGroupText(bot,chatId,call))throw fail("chat_access_unverified");
   },
   async publishExternalTask(task){
    if(task?.state!=="approved"||typeof task.approvedBy!=="string"||!task.approvedBy||String(task.chatId)!==chatId||

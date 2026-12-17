@@ -54,6 +54,7 @@ test("dispatch is disabled outside Dev",async()=>{
 test("gateway verifies employee membership and escapes task text",async()=>{
  let sent;const gateway=createTelegramGateway({token:"12345:"+"x".repeat(25),chatId:"-100123",fetchImpl:async(url,options)=>{
   const body=JSON.parse(options.body);if(url.endsWith("/getChatMember"))return new Response(JSON.stringify({ok:true,result:{status:"member",user:{id:Number(body.user_id),is_bot:body.user_id==="12345",first_name:"A < B"}}}));
+  if(url.endsWith("/getChat"))return Response.json({ok:true,result:{id:-100123,permissions:{can_send_messages:true}}});
   sent=body;return new Response(JSON.stringify({ok:true,result:{message_id:7,chat:{id:-100123}}}));
  }});
  const member=await gateway.verifyTaskRecipient({botId:"12345",recipientId:"987"});
@@ -126,4 +127,15 @@ test("external callbacks record actual sender for review, never impersonate a bo
  await run("done",{...flags,DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED:"false"});await run("done",{...flags,DUMICH_DEPLOYMENT_ENV:"production"});await run("invalid");
  assert.equal(calls.length,before);
  assert.match((await (await run("done",flags,"duplicate")).json()).text,/зафиксирован/);
+});
+
+test("external delivery respects group defaults and restricted bot write permissions",async()=>{
+ for(const [member,allowed] of [[{status:"restricted",is_member:true,can_send_messages:false},false],[{status:"member"},false],[{status:"restricted",is_member:true,can_send_messages:true},true]]){
+  const gateway=createTelegramGateway({token:"12345:"+"x".repeat(25),chatId:"-123",fetchImpl:async url=>{
+   if(url.endsWith("/getChatMember"))return Response.json({ok:true,result:{...member,user:{id:12345,is_bot:true}}});
+   assert.ok(url.endsWith("/getChat"));return Response.json({ok:true,result:{id:-123,permissions:{can_send_messages:false}}});
+  }});
+  const result=gateway.verifyExternalGroup({botId:"12345"});
+  if(allowed)await result;else await assert.rejects(result,/chat_access_unverified/);
+ }
 });

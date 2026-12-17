@@ -110,7 +110,11 @@ export function resolvePrivateTask(body,routes,now=Date.now()){
  if(!clean(complete.title)||complete.recipientLabel&&!clean(complete.recipientLabel))return {question:"Сократите название поручения до 200 символов.",restart:true};
  return {route:r,f:complete};
 }
-export async function handlePrivateTask({pool,id,secret,update,json,now=Date.now()}){
+function unavailable(json,sender,outcome){
+ outcome("task_delivery_unavailable");
+ return json({method:"sendMessage",chat_id:sender,text:"Не удалось проверить кнопки Telegram или право бота писать в группу. Проверьте /setup и отправьте поручение заново. Задача не создана."});
+}
+export async function handlePrivateTask({pool,id,secret,update,json,now=Date.now(),ready,outcome=()=>{}}){
  const m=update?.message;
  if(m?.chat?.type!=="private"||!human(m.from)||String(m.chat.id)!==String(m.from.id)||!validId(m.message_id)||m.message_id>=2**52||!Number.isSafeInteger(update.update_id)||update.update_id<0||m.sender_chat||typeof m.text!=="string")return json({ok:true});
  let body=m.text.trim();
@@ -137,12 +141,13 @@ export async function handlePrivateTask({pool,id,secret,update,json,now=Date.now
  }
  const {route,f}=parsed,chat=route.chat,ctx=await auth(pool,id,secret,chat,sender,f.nick);
  if(!ctx||ctx.objectName!==route.objectName||ctx.bot!==route.bot)return json({ok:true});
+ if(ready&&!await ready(ctx,chat))return unavailable(json,sender,outcome);
  // Private and group messages have independent message IDs.
  const expiry=Math.floor(now/1000)+600,origin=2**52+m.message_id;
  return json({method:"sendMessage",chat_id:sender,text:preview(ctx,f),reply_markup:{inline_keyboard:[[{text:"Подтвердить и отправить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"c")},{text:"Отменить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"x")}]]}});
 }
 
-export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()}){
+export async function handleGroupTask({pool,id,secret,update,json,now=Date.now(),ready,outcome=()=>{}}){
  const q=groupTaskCallback(update?.callback_query)?update.callback_query:null,m=q?q.message:update?.message;
  if(!m||!human(q?q.from:m.from)||!validId(m.message_id)||!Number.isSafeInteger(update.update_id)||update.update_id<0||m.sender_chat)return json({ok:true});
  const sender=String((q?q.from:m.from).id);
@@ -153,6 +158,7 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
   const f=parseGroupTask(m.text,now);
   if(!f)return json({method:"sendMessage",chat_id:sender,text:"Не удалось однозначно определить поручение или срок. Укажите одну дату и одного исполнителя. Например: /task @"+parts[1]+" до пятницы подготовить отчёт. Задача не создана."});
   if(m.message_id>=2**52)return json({ok:true});
+  if(ready&&!await ready(ctx,chat))return unavailable(json,sender,outcome);
   const expiry=Math.floor(now/1000)+600,origin=m.message_id;
   // Telegram webhook response targets the linked director's PRIVATE chat only.
   return json({method:"sendMessage",chat_id:sender,text:preview(ctx,f),reply_markup:{inline_keyboard:[[{text:"Подтвердить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"c")},{text:"Отменить",callback_data:callback(secret,id,chat,sender,ctx,f,expiry,origin,"x")}]]}});
@@ -163,31 +169,35 @@ export async function handleGroupTask({pool,id,secret,update,json,now=Date.now()
  if(q.data==="d3:confirm")return answer("Черновик устарел. Отправьте поручение заново.");
  if(m.chat?.type!=="private"||String(m.chat.id)!==sender||m.from?.is_bot!==true||!validId(m.from.id))return json({ok:true});
  const p=readCallback(q.data,now),card=parsePreview(m.text,now);
- if(!p||!card)return answer("Черновик устарел. Отправьте поручение заново.");
+ if(!p||!card){outcome("task_expired_or_invalid");return answer("Черновик устарел. Отправьте поручение заново.");}
  const c=await pool.connect();let discard;
  try{
   await c.query("BEGIN");
   const ctx=await auth(c,id,secret,p.chat,sender,card.f.nick);
   const mac=ctx?sign(secret,id,p.chat,sender,ctx,card.f,p.expiry,p.origin,p.op):Buffer.alloc(0);
-  if(!ctx||ctx.bot!==String(m.from.id)||ctx.objectName!==card.objectName||mac.length!==p.mac.length||!timingSafeEqual(mac,p.mac)){await c.query("ROLLBACK");return json({ok:true});}
+  if(!ctx||ctx.bot!==String(m.from.id)||ctx.objectName!==card.objectName||mac.length!==p.mac.length||!timingSafeEqual(mac,p.mac)){await c.query("ROLLBACK");outcome("task_context_rejected");return answer("Не удалось подтвердить карточку. Отправьте поручение заново.");}
   const {f}=card,key="decision."+sha(JSON.stringify(["telegram.group.task",ctx.tenant,id,p.chat,sender,p.origin]));
   const fingerprint=sha(JSON.stringify([ctx.actor,ctx.board,ctx.object,ctx.revision,f]));
   const claimed=(await c.query("SELECT dumich_connect.claim_group_task($1::uuid,$2,$3,$4,$5,$6,$7,$8) AS claimed",[id,sha(secret),p.chat,sender,f.nick,ctx.bot,String(p.origin),String(update.update_id)])).rows[0]?.claimed;
-  if(claimed!==true){await c.query("ROLLBACK");return answer("Поручение уже обработано или отменено.");}
+  if(claimed!==true){await c.query("ROLLBACK");outcome("task_duplicate");return answer("Поручение уже обработано или отменено.");}
   if(p.op==="x"){await c.query("COMMIT");return answer("Поручение отменено.");}
   await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[ctx.tenant,ctx.actor]);
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[key]);
   const prev=(await c.query("SELECT task_id AS id,audit_data->>'digest' AS digest FROM dumich_tasks.tasks WHERE tenant_id=$1 AND board_id=$2 AND source_key=$3",[ctx.tenant,ctx.board,key])).rows[0];
   if(prev&&prev.digest!==fingerprint){await c.query("ROLLBACK");return answer("Поручение уже зарегистрировано.");}
+  const task=prev?.id??randomUUID();
   if(!prev){
-   const task=randomUUID();
    await c.query("SELECT set_config('app.task_plan',$1,true)",[JSON.stringify({task,board:ctx.board,key,digest:fingerprint,source:"manual",dueDate:f.due,...(f.time?{dueTime:f.time}:{}),criterion:f.criterion,priority:"normal"})]);
    await c.query("SELECT dumich_tasks.create_task($1::uuid,$2::uuid,$3,$4)",[ctx.board,task,f.title,ctx.actor]);
-   await c.query("SELECT dumich_connect.enqueue_external_delivery($1::uuid,$2::uuid,$3::uuid,$4,$5::bigint,$6)",[ctx.board,task,id,p.chat,ctx.revision,f.nick]);
   }
+  // SQL checks the exact board, chat, revision and contact. A matching existing row is never reset.
+  const delivery=await c.query("SELECT dumich_connect.enqueue_external_delivery($1::uuid,$2::uuid,$3::uuid,$4,$5::bigint,$6) AS state",[ctx.board,task,id,p.chat,ctx.revision,f.nick]);
+  const state=delivery.rows[0]?.state;
+  if(state!=="pending"&&!(prev&&["sending","sent","cancelled","failed","uncertain"].includes(state)))throw Error("telegram_queue_unconfirmed");
   await c.query("COMMIT");
+  outcome(state==="pending"?"task_queued":"task_existing");
   return answer(prev?"Поручение уже зарегистрировано.":"Поручение создано и поставлено в очередь Telegram.");
- }catch(e){try{await c.query("ROLLBACK");}catch(err){discard=err;}if(e.code==="42501")return answer("Доступ изменился. Проверьте настройки.");throw e;}finally{c.release(discard);}
+ }catch(e){try{await c.query("ROLLBACK");}catch(err){discard=err;}if(e.code==="42501"){outcome("task_access_denied");return answer("Доступ изменился. Проверьте настройки.");}outcome("task_transaction_failed");throw e;}finally{c.release(discard);}
 }
 
 

@@ -10,9 +10,9 @@ test("structured and natural commands preserve exact Moscow deadline",()=>{
  assert.deepEqual(parseGroupTask("/tasks@DumichBot @Cook123 меню завтра в 12:00 подготовь",now),{nick:"cook123",due:"2026-12-17",time:"12:00",title:"меню подготовь",criterion:"Предоставить результат руководителю"});
  for(const bad of [text.replace("2026-12-17","2026-02-31"),text.replace("2026-12-17","2026-12-15"),text+" | extra",text.replace("/task ","/task@OtherBot "),text.replace("Подготовить меню","Подготовить\nменю"),"Привет","/task @cook123 сегодня в 08:00 меню","/task @cook123 завтра в 99:00 меню","/task @cook123 меню"])assert.equal(parseGroupTask(bad,now),null);
 });
-function fixture(){
+function fixture(state="pending"){
  let claimed=new Set(),creates=0,queues=0,plan;
- const query=async(sql,args)=>{if(sql.includes("group_task_context"))return {rows:[{result:ctx}]};if(sql.includes("claim_group_task")){const key=args[6];if(claimed.has(key))return {rows:[{claimed:false}]};claimed.add(key);return {rows:[{claimed:true}]};}if(sql.includes("SELECT task_id AS id"))return {rows:[]};if(sql.includes("app.task_plan"))plan=JSON.parse(args[0]);if(sql.includes("create_task"))creates++;if(sql.includes("enqueue_external_delivery"))queues++;return {rows:[]};};
+ const query=async(sql,args)=>{if(sql.includes("group_task_context"))return {rows:[{result:ctx}]};if(sql.includes("claim_group_task")){const key=args[6];if(claimed.has(key))return {rows:[{claimed:false}]};claimed.add(key);return {rows:[{claimed:true}]};}if(sql.includes("SELECT task_id AS id"))return {rows:[]};if(sql.includes("app.task_plan"))plan=JSON.parse(args[0]);if(sql.includes("create_task"))creates++;if(sql.includes("enqueue_external_delivery")){queues++;return {rows:[{state}]};}return {rows:[]};};
  const pool={query,connect:async()=>({query,release(){}})};
  const run=(update,at=now)=>handleGroupTask({pool,id,secret,update,json,now:at});
  return {run,stats:()=>({creates,queues,plan})};
@@ -141,4 +141,10 @@ test("director help and setup are restricted to authorized private chat",async()
  const help=await run("/help");assert.equal(help.chat_id,"12345");assert.ok(help.text.includes("#ТЕД"));assert.equal(calls.length,0);
  assert.deepEqual(await run("/setup",{query:async()=>({rows:[{result:[]}]})}),{ok:true});assert.equal(calls.length,0);
  const result=await run("/setup");assert.ok(result.text.includes("Личное меню: настроено"));assert.ok(result.text.includes("TED: меню настроено"));assert.ok(!calls.includes("setWebhook"));assert.equal(scopeMenus.size,2);
+});
+
+test("do not acknowledge a new task unless enqueue confirms pending",async()=>{
+ const {run}=fixture(null),draft=await run({update_id:1,message:{chat,from,message_id:7,text}});
+ const card={chat:{id:12345,type:"private"},message_id:8,from:{id:999,is_bot:true},text:draft.text};
+ await assert.rejects(run({update_id:2,callback_query:{id:"click",data:draft.reply_markup.inline_keyboard[0][0].callback_data,from,message:card}}),/telegram_queue_unconfirmed/);
 });
