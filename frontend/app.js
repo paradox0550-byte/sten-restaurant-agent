@@ -1953,9 +1953,126 @@ document.addEventListener("submit",async e=>{
  }catch{if(epoch===sessionEpoch&&s===premiumImport)s.error="Выгрузка отклонена: проверьте формат DUMICH, период, точку, активный ресторан и обезличивание.";}
  finally{if(epoch===sessionEpoch&&s===premiumImport){s.busy=false;if(activePath==="/guests")render();}}
 });
+
+let loyaltyTab="overview";
+const loyaltyTabs=[["overview","Обзор"],["trend","Динамика"],["rfm","RFM-анализ"],["ltv","LTV"],["retention","Retention и когорты"],["campaigns","Маркетинговые кампании"],["sync","Синхронизация"]];
+const loyaltyShift=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
+const loyaltyYesterday=()=>loyaltyShift(new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}),-1);
+const loyaltyFormat=(v,unit="")=>v==null?"—":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2})+unit);
+function loyaltyState(){
+ if(historicalGuestState.epoch!==sessionEpoch){
+  const end=loyaltyYesterday();
+  historicalGuestState={epoch:sessionEpoch,objectId:"",company:"",preset:"30",start:loyaltyShift(end,-29),end,compare:"previous",busy:false,report:null,error:""};
+  loyaltyTab="overview";
+ }
+ return historicalGuestState;
+}
+function loyaltyOptions(){
+ const data=connectState.epoch===sessionEpoch?connectState.data:null,registry=connectState.epoch===sessionEpoch?connectState.registry:null;
+ const connections=(data?.connections||[]).filter(c=>c.provider==="remarked");
+ return {data,companies:registry?.companies||[],objects:(data?.objects||[]).filter(o=>o.active!==false&&connections.some(c=>c.object_id===o.id)).map(o=>({...o,companyId:registry?.objects?.find(x=>x.id===o.id)?.companyId||o.companyId,connection:connections.find(c=>c.object_id===o.id)}))};
+}
+function loyaltyReadFilters(form){
+ const s=loyaltyState(),d=Object.fromEntries(new FormData(form));
+ for(const k of ["company","objectId","preset","start","end","compare"])if(k in d)s[k]=d[k];
+}
+function loyaltyMetrics(r){
+ return [["Выручка ReMarked",r?.observedSalesAmount," ₽"],["Чеки",r?.salesReceipts,""],["Средний чек",r?.averageCheck??(r?.salesReceipts?r.observedSalesAmount/r.salesReceipts:null)," ₽"],["Идентифицированные гости",r?.identifiedGuests,""],["Повторные гости",r?.retention?.repeatGuests,""],["Доля повторных",r?.retention?.repeatRate,"%"],["Идентификация чеков",r?.identificationRate,"%"],["Выручка на гостя",r?.ltv?.averageRevenue," ₽"]];
+}
+function loyaltyChart(r){
+ if(!r?.daily?.length)return '<p>Нет загруженных дней за выбранный период.</p>';
+ const days=r.daily,step=Math.max(1,Math.ceil(days.length/60));
+ const points=[];for(let i=0;i<days.length;i+=step){const window=days.slice(i,i+step);points.push({date:window[0].date,end:window.at(-1).date,value:window.reduce((v,d)=>v+d.salesAmount,0),count:window.length});}
+ const max=Math.max(1,...points.map(d=>Math.abs(d.value)));
+ return '<div class="loyalty-chart" role="group" aria-label="Выручка по загруженным дням">'+points.map(d=>'<button type="button" class="loyalty-bar" title="'+escapeHtml(d.date+" — "+d.end+": "+loyaltyFormat(d.value," ₽"))+'" aria-label="'+escapeHtml(d.date+": "+loyaltyFormat(d.value," ₽"))+'" data-loyalty-point="'+escapeHtml(d.date+" — "+d.end+": "+loyaltyFormat(d.value," ₽")+", дней: "+d.count)+'" style="--bar:'+Math.max(1,Math.abs(d.value)/max*100)+'%"><span></span></button>').join("")+'</div><p data-loyalty-chart-detail aria-live="polite">Выберите столбец для детализации.</p><details><summary>Детализация по дням</summary><div class="loyalty-scroll"><table><thead><tr><th>Дата</th><th>Чеки</th><th>Выручка</th></tr></thead><tbody>'+days.map(d=>'<tr><td>'+escapeHtml(d.date)+'</td><td>'+loyaltyFormat(d.receipts)+'</td><td>'+loyaltyFormat(d.salesAmount," ₽")+'</td></tr>').join("")+'</tbody></table></div></details>';
+}
+function loyaltyWorkspace(){
+ const s=loyaltyState(),opts=loyaltyOptions();
+ const objects=opts.objects.filter(o=>!s.company||o.companyId===s.company);
+ const selected=objects.find(o=>o.id===s.objectId),c=selected?.connection,r=s.report,coverage=r?.coverage,comparison=s.comparison;
+ const ready=!!c&&c.enabled&&c.state==="verified";
+ const disabled=s.busy||LOCAL_FIXTURE?"disabled":"";
+ const select=(pairs,value)=>pairs.map(([v,n])=>'<option value="'+escapeHtml(v)+'" '+(value===v?"selected":"")+'>'+escapeHtml(n)+'</option>').join("");
+ const filters='<form data-loyalty-filter class="loyalty-filters"><label>Компания<select name="company">'+select([["","Все компании"],...opts.companies.map(x=>[x.id,x.name])],s.company)+'</select></label><label>Ресторан<select name="objectId" required>'+select([["","Выберите ресторан"],...objects.map(x=>[x.id,x.name])],s.objectId)+'</select></label><label>Период<select name="preset">'+select([["1","День"],["7","Неделя"],["30","Месяц (30 дней)"],["90","Квартал (90 дней)"],["365","Год (365 дней)"],["custom","Произвольный"]],s.preset)+'</select></label><label>Начало<input type="date" name="start" required value="'+escapeHtml(s.start)+'"></label><label>Конец<input type="date" name="end" required value="'+escapeHtml(s.end)+'"></label><label>Сравнение<select name="compare">'+select([["previous","Предыдущий равный период"],["none","Без сравнения"]],s.compare)+'</select></label><button '+disabled+'>Показать</button></form>';
+ const empty='<p>Выберите ресторан и период, чтобы посмотреть сохранённую аналитику.</p>';
+ const progress=s.progress||coverage;
+ const coverageLine=progress?'<div class="loyalty-coverage"><strong>'+loyaltyFormat(progress.coveredDays)+' из '+loyaltyFormat(progress.expectedDays)+' дней</strong><progress value="'+Number(progress.coveredDays??0)+'" max="'+Math.max(1,Number(progress.expectedDays??1))+'"></progress><span>'+loyaltyFormat(progress.expectedDays?progress.coveredDays/progress.expectedDays*100:0,"%")+' · '+(progress.complete?"Период загружен":"История неполная")+'</span></div>':"";
+ const labels={recentSingle:"Недавние однократные",recentRepeat:"Недавние повторные",recentFrequentHigh:"Недавние частые с высокой ценностью",olderSingle:"Давние однократные",olderRepeat:"Давние повторные",inactive30:"Без визитов 30 дней",inactive60:"Без визитов 60 дней",inactive90:"Без визитов 90 дней"};
+ const actions={recentSingle:"Проверить предложение второго визита",recentRepeat:"Тестировать программу регулярных визитов",recentFrequentHigh:"Проверить персональное предложение",olderSingle:"Тестировать возврат после первого визита",olderRepeat:"Тестировать реактивацию",inactive30:"Проверить возвратную кампанию",inactive60:"Проверить реактивацию",inactive90:"Проверить реактивацию"};
+ let body="";
+ if(loyaltyTab==="overview"){
+  const prev=comparison?loyaltyMetrics(comparison):[];
+  body='<div class="loyalty-kpis">'+loyaltyMetrics(r).map(([label,v,u],i)=>{
+    const prior=prev[i]?.[1],delta=coverage?.complete&&comparison?.coverage?.complete&&v!=null&&prior!=null?(u==="%"?v-prior:prior!==0?(v-prior)/Math.abs(prior)*100:null):null;
+    return '<article class="card loyalty-kpi"><small>'+label+'</small><strong>'+loyaltyFormat(v,u)+'</strong><span>'+ (delta==null?"Сравнение: —":(delta>0?"+":"")+loyaltyFormat(delta,u==="%"?" п.п.":"%"))+'</span></article>';
+   }).join("")+'</div><section class="card"><h2>Динамика выручки</h2>'+loyaltyChart(r)+'</section>';
+ }else if(loyaltyTab==="trend")body='<section class="card"><h2>Динамика выручки</h2>'+loyaltyChart(r)+(comparison?'<h3>Сравниваемый период</h3>'+loyaltyChart(comparison):"")+'</section>';
+ else if(loyaltyTab==="rfm")body='<section class="card"><h2>Гостевые сегменты</h2><p>Давность до 14 дней; частота — от двух разных дат. Сегменты пересекаются; отсутствие визита не доказывает отток.</p>'+(r?'<div class="loyalty-scroll"><table><thead><tr><th>Сегмент</th><th>Гости</th><th>Выручка</th><th>Действие</th></tr></thead><tbody>'+Object.entries(labels).map(([k,label])=>'<tr><td>'+label+'</td><td>'+loyaltyFormat(r.marketingSegments?.[k]??r.rfm?.recencyFrequency?.[k])+'</td><td>'+loyaltyFormat(r.marketingSegmentRevenue?.[k]," ₽")+'</td><td>'+actions[k]+'</td></tr>').join("")+'</tbody></table></div>':empty)+'</section>';
+ else if(loyaltyTab==="ltv")body='<section class="card"><h2>Наблюдаемая ценность гостя</h2><p>Это выручка за выбранный период, не прогноз пожизненного LTV.</p>'+(r?'<div class="loyalty-kpis">'+[["Выручка на гостя",r.ltv?.averageRevenue," ₽"],["Идентифицированная выручка",r.ltv?.totalIdentifiedRevenue," ₽"],["Дней посещений на гостя",r.rfm?.averageVisitDays,""],["Чеков на гостя",r.rfm?.averageReceipts,""]].map(([k,v,u])=>'<article class="card loyalty-kpi"><small>'+k+'</small><strong>'+loyaltyFormat(v,u)+'</strong></article>').join("")+'</div>':empty)+'</section>';
+ else if(loyaltyTab==="retention")body='<section class="card"><h2>Повторные посещения</h2><p>Первая наблюдаемая дата визита. В расчёт входят только гости с полностью покрытым окном наблюдения.</p>'+(r?'<div class="loyalty-kpis">'+[30,60,90].map(n=>'<article class="card loyalty-kpi"><small>Возврат за '+n+' дней</small><strong>'+loyaltyFormat(r.retention?.returnWindows?.[n]?.rate,"%")+'</strong><span>Доступно для оценки: '+loyaltyFormat(r.retention?.returnWindows?.[n]?.eligible)+'</span></article>').join("")+'</div><div class="loyalty-scroll"><table><thead><tr><th>Когорта</th><th>Гостей</th><th>30 дней</th><th>60 дней</th><th>90 дней</th></tr></thead><tbody>'+(r.retention?.cohorts||[]).map(x=>'<tr><td>'+escapeHtml(x.cohort)+'</td><td>'+loyaltyFormat(x.guests)+'</td>'+[30,60,90].map(n=>'<td>'+loyaltyFormat(x["retention"+n],"%")+' ('+loyaltyFormat(x["eligible"+n])+')</td>').join("")+'</tr>').join("")+'</tbody></table></div>':empty)+'</section>';
+ else if(loyaltyTab==="campaigns")body='<section class="card"><h2>АЛЕКС · Маркетинг</h2><p>Подготовьте гипотезы и задачи: второй визит, реактивация, контрольная группа. Рассылки не запускаются; ROI требует подтверждённых расходов и атрибуции.</p>'+(r?'<ul>'+(r.recommendations||[]).map(x=>'<li>'+escapeHtml(({HISTORY_GAPS:"Восстановить пропуски",SMALL_SAMPLE:"Увеличить выборку",SECOND_VISIT:"Проверить предложение второго визита"})[x.code]||x.action)+'</li>').join("")+'</ul><button data-loyalty-alex>Подготовить задачи с АЛЕКСОМ</button>':empty)+'</section>';
+ else body='<section class="card"><h2>Центр синхронизации</h2><dl><dt>Подключение</dt><dd>'+(ready?"Подтверждено":c?"Требуется проверка":"Выберите ресторан")+'</dd><dt>Последнее сохранение</dt><dd>'+escapeHtml(c?.facts?.syncAt?connectDate(c.facts.syncAt):"—")+'</dd><dt>Следующая синхронизация</dt><dd>'+escapeHtml(c?.schedule?.next_at?connectDate(c.schedule.next_at):"—")+'</dd><dt>Архив</dt><dd>'+loyaltyFormat(c?.facts?.coverage?.archive)+' / '+loyaltyFormat(c?.facts?.coverage?.expected)+' дней</dd></dl>'+coverageLine+'<div class="loyalty-actions">'+[["refresh","Обновить данные"],["load","Загрузить и сохранить историю"],["repair","Восстановить пропуски"],["probe","Проверить подключение"]].map(([k,label])=>'<button data-loyalty-sync="'+k+'" '+(disabled||(!ready?"disabled":""))+'>'+label+'</button>').join("")+(s.busy?'<button data-loyalty-stop>Остановить после блока</button>':"")+'</div>'+(coverage?.gaps?.length?'<details><summary>Пропущенные периоды</summary><ul>'+coverage.gaps.map(g=>'<li>'+escapeHtml(g.start+" — "+g.end)+'</li>').join("")+'</ul></details>':"")+'<p>История сохраняется блоками. Повторный запуск продолжает с пропущенных дней. Ключи не требуются.</p></section><details class="card"><summary>Прямой отчёт ReMarked</summary>'+remarkedLivePanel()+'</details>';
+ return '<section class="card"><h2>ReMarked</h2><p>Выручка по данным ReMarked · не вся выручка ресторана.</p>'+filters+(!opts.data?'<p>Подключения недоступны. <a data-route="/integrations" href="'+appUrl("/integrations")+'">Мои подключения</a></p>':"")+'<p role="status">'+escapeHtml(s.error||s.notice||(s.busy?"Загрузка…":""))+'</p>'+coverageLine+'</section><div class="loyalty-tabs" role="navigation" aria-label="Аналитика гостей">'+loyaltyTabs.map(([k,label])=>'<button data-loyalty-tab="'+k+'" aria-pressed="'+(loyaltyTab===k)+'">'+label+'</button>').join("")+'</div>'+body;
+}
+async function loyaltyLoadReport(s){
+ const load=async(start,end)=>{const d=await apiRequest("/v1/integrations/connections/remarked/analytics",{method:"POST",body:JSON.stringify({objectId:s.objectId,start,end})});if(d.report?.objectId!==s.objectId||d.report?.period?.start!==start||d.report?.period?.end!==end)throw Error("scope");return d.report;};
+ s.report=await load(s.start,s.end);
+ s.comparison=null;
+ if(s.compare==="previous"){
+  const days=1+(Date.parse(s.end)-Date.parse(s.start))/86400000;
+  try{s.comparison=await load(loyaltyShift(s.start,-days),loyaltyShift(s.start,-1));}catch{s.notice="Сравниваемый период недоступен.";}
+ }
+}
+document.addEventListener("change",e=>{
+ const form=e.target.closest("[data-loyalty-filter]");if(!form)return;const s=loyaltyState();if(s.busy)return;
+ loyaltyReadFilters(form);s.report=null;s.comparison=null;s.progress=null;s.error="";s.notice="";
+ if(e.target.name==="company")s.objectId="";
+ if(e.target.name==="preset"&&s.preset!=="custom"){s.end=loyaltyYesterday();s.start=loyaltyShift(s.end,1-Number(s.preset));}
+ if(["start","end"].includes(e.target.name))s.preset="custom";
+ render();
+});
+document.addEventListener("submit",async e=>{
+ const form=e.target.closest("[data-loyalty-filter]");if(!form)return;e.preventDefault();
+ const s=loyaltyState();if(s.busy||LOCAL_FIXTURE)return;loyaltyReadFilters(form);s.busy=true;s.error="";s.notice="";s.report=null;s.progress=null;render();
+ try{await loyaltyLoadReport(s);}catch{s.error="Не удалось загрузить сохранённую историю.";}
+ finally{s.busy=false;if(s.epoch===sessionEpoch&&activePath==="/guests")render();}
+});
+document.addEventListener("click",async e=>{
+ const tab=e.target.closest("[data-loyalty-tab]");if(tab){loyaltyTab=tab.dataset.loyaltyTab;render();return;}
+ const point=e.target.closest("[data-loyalty-point]");if(point){const p=point.closest("section")?.querySelector("[data-loyalty-chart-detail]");if(p)p.textContent=point.dataset.loyaltyPoint;return;}
+ if(!e.target.closest("[data-loyalty-stop],[data-loyalty-alex],[data-loyalty-sync]"))return;
+ const s=loyaltyState();
+ if(e.target.closest("[data-loyalty-stop]")){s.stop=true;return;}
+ if(e.target.closest("[data-loyalty-alex]")&&s.report&&!chatBusy){
+  if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;
+  const r=s.report,selected=loyaltyOptions().objects.find(o=>o.id===s.objectId);
+  chatDraft="Проанализируй только сохранённые маркетинговые данные ReMarked выбранного ресторана. Предложи гипотезы и задачи руководителю с критериями и сроками. Не отправляй рассылки и не выполняй внешних действий. "+JSON.stringify({restaurant:selected?.name,objectId:s.objectId,period:r.period,coverage:r.coverage,segments:r.marketingSegments,segmentRevenue:r.marketingSegmentRevenue,repeatRate:r.retention?.repeatRate,previousRepeatRate:s.comparison?.coverage?.complete?s.comparison?.retention?.repeatRate:null,returnWindows:r.retention?.returnWindows});
+  navigate("/alex");return;
+ }
+ const b=e.target.closest("[data-loyalty-sync]");if(!b||s.busy||LOCAL_FIXTURE)return;
+ const c=loyaltyOptions().objects.find(o=>o.id===s.objectId)?.connection;if(!c?.enabled||c.state!=="verified")return;
+ const mode=b.dataset.loyaltySync,base="/v1/integrations/connections/"+encodeURIComponent(c.connection_id);
+ s.busy=true;s.stop=false;s.error="";s.notice="";s.progress=null;render();
+ try{
+  if(mode==="probe"){const result=await apiRequest(base+"/probe",{method:"POST",body:JSON.stringify({provider:"remarked",revision:Number(c.revision)})});s.notice=result.verified?"Подключение подтверждено.":"Подтвердить доступ не удалось.";}
+  else {
+   const requestPeriod=mode==="refresh"?{start:loyaltyYesterday(),end:loyaltyYesterday()}:{start:s.start,end:s.end};
+   for(let i=0;i<60&&!s.stop&&s.epoch===sessionEpoch;i++){
+    const result=await apiRequest(base+"/remarked/history-step",{method:"POST",body:JSON.stringify({...requestPeriod,revision:Number(c.revision),mode})});
+    if(s.epoch!==sessionEpoch)return;s.progress=result.coverage;
+    if(activePath==="/guests")render();
+    if(mode==="refresh"||result.coverage?.complete||!result.window)break;
+   }
+   if(s.epoch!==sessionEpoch)return;
+   await loyaltyLoadReport(s);s.progress=null;s.notice=s.stop?"Загрузка остановлена. Прогресс сохранён.":"Обмен выполнен. Проверьте покрытие.";
+  }
+ }catch{s.error="Обмен прерван. Сохранённые блоки остаются доступными; повторите после проверки подключения.";}
+ finally{s.busy=false;if(s.epoch===sessionEpoch&&activePath==="/guests")render();}
+});
+
 let guestSource="remarked";
 document.addEventListener("click",e=>{const btn=e.target.closest("[data-loyalty]");if(btn){guestSource=btn.dataset.loyalty;render();}});
-function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace">${pageTitle("Гости и лояльность",`<a class="outline-button" data-route="/marketing" href="${appUrl("/marketing")}">Маркетинг ${icon("arrow")}</a>`)}${sectionIndex([["guests-sources","Данные о гостях"],["guests-journal","Журнал"]])}<div class="workspace-section" id="guests-sources" tabindex="-1"><div class="center-tabs"><button data-loyalty="remarked" aria-pressed="${guestSource==="remarked"}">ReMarked</button><button data-loyalty="premium" aria-pressed="${guestSource==="premium"}">Premium Bonus</button></div>${guestSource==="premium"?premiumImportPanel():historicalGuestPanel()+remarkedLivePanel()}${guestSource==="remarked"?`<section class="card memory-card"><h2>ReMarked · локальный файл</h2><p>Один ресторан, обезличенные чеки. Полнота выгрузки не подтверждена.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>Файл с данными (.json)<input type="file" name="files" accept=".json" required></label><label><input type="checkbox" name="reconciled" required> Один источник и ресторан, идентификаторы согласованы</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Чеки",r.receipts],["Дни посещений по гостям",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Выручка на гостя за период",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v==null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Методика distinct-day.v1. Визит — одна дата на гостя. Прогноз недоступен.</p><h3>Группы гостей по частоте и давности посещений</h3><p>Недавние повторные с суммой от медианы · ${r.segments.recentFrequentHigh}, ниже · ${r.segments.recentFrequentOther}. Недавние разовые · ${r.segments.recentSingle}. Более 14 дней · ${r.segments.older}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.receipts} чеков · ${escapeHtml(String(c.revenue))} ${escapeHtml(ruCurrency(r.currency))}</p>`).join("")||"Нет данных об атрибуции"}<p>Окупаемость рекламы нельзя рассчитать без расходов на кампании.</p></section>`:""}`:""}</div>${workspaceSection("guests-journal",businessUI.panel("guests"))}</main>`;}
+function guestsPage(){const r=guestAnalytics?.epoch===sessionEpoch?guestAnalytics.result:null;return `<main class="workspace">${pageTitle("Гости и лояльность",`<a class="outline-button" data-route="/marketing" href="${appUrl("/marketing")}">Маркетинг ${icon("arrow")}</a>`)}${sectionIndex([["guests-sources","Данные о гостях"],["guests-journal","Журнал"]])}<div class="workspace-section" id="guests-sources" tabindex="-1"><div class="center-tabs"><button data-loyalty="remarked" aria-pressed="${guestSource==="remarked"}">ReMarked</button><button data-loyalty="premium" aria-pressed="${guestSource==="premium"}">Premium Bonus</button></div>${guestSource==="premium"?premiumImportPanel():loyaltyWorkspace()}${guestSource==="remarked"?`<section class="card memory-card"><h2>ReMarked · локальный файл</h2><p>Один ресторан, обезличенные чеки. Полнота выгрузки не подтверждена.</p><form data-guest-import><label>Начало периода<input type="date" name="start" required></label><label>Конец периода<input type="date" name="end" required></label><label>Валюта<input name="currency" value="RUB" required></label><label>Файл с данными (.json)<input type="file" name="files" accept=".json" required></label><label><input type="checkbox" name="reconciled" required> Один источник и ресторан, идентификаторы согласованы</label><button>Рассчитать аналитику</button></form><p role="status">${escapeHtml(guestError)}</p></section>${r?`<section class="card memory-card"><h2>Гостевые показатели</h2><dl>${[["Гости",r.guests],["Чеки",r.receipts],["Дни посещений по гостям",r.visits],["Выручка",r.revenue],["Повторные гости, %",r.repeatRate],["Выручка на гостя за период",r.observedLtv]].map(([k,v])=>`<dt>${k}</dt><dd>${v==null?"Нет данных":escapeHtml(Number(v).toLocaleString("ru-RU",{maximumFractionDigits:2}))}</dd>`).join("")}</dl><p>Методика distinct-day.v1. Визит — одна дата на гостя. Прогноз недоступен.</p><h3>Группы гостей по частоте и давности посещений</h3><p>Недавние повторные с суммой от медианы · ${r.segments.recentFrequentHigh}, ниже · ${r.segments.recentFrequentOther}. Недавние разовые · ${r.segments.recentSingle}. Более 14 дней · ${r.segments.older}</p><h3>Маркетинговые источники</h3>${r.campaigns.map(c=>`<p>${escapeHtml(c.campaign)} · ${c.receipts} чеков · ${escapeHtml(String(c.revenue))} ${escapeHtml(ruCurrency(r.currency))}</p>`).join("")||"Нет данных об атрибуции"}<p>Окупаемость рекламы нельзя рассчитать без расходов на кампании.</p></section>`:""}`:""}</div>${workspaceSection("guests-journal",businessUI.panel("guests"))}</main>`;}
 document.addEventListener("submit",async e=>{if(!e.target.matches("[data-guest-import]"))return;e.preventDefault();const epoch=sessionEpoch;guestAnalytics=null;guestError="";try{const f=new FormData(e.target),files=f.getAll("files");if(!f.has("reconciled")||files.length!==1||files.some(x=>x.size>4000000))throw Error("Подтвердите согласование и загрузите один файл до 4 МБ");const sources=await Promise.all(files.map(async x=>JSON.parse(await x.text())));if(new Set(sources.map(x=>x.provider)).size!==1)throw Error("Проверяйте каждую платформу отдельно.");const result=analyzeGuests({sources,start:f.get("start"),end:f.get("end"),currency:f.get("currency")});if(epoch===sessionEpoch)guestAnalytics={epoch,result};}catch(err){if(epoch===sessionEpoch)guestError=userError(err);}if(epoch===sessionEpoch&&activePath==="/guests")render();});
 const financePeriodsUI=createFinancePeriodsUI({api:apiRequest,escape:escapeHtml,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});
 const businessUI=createBusinessUI({api:apiRequest,escape:escapeHtml,icon,route:appUrl,render,epoch:()=>sessionEpoch,activePath:()=>activePath,isFixture:()=>LOCAL_FIXTURE,getRole:()=>currentRole,share:message=>{if(chatBusy)return;if(chatDraft&&!confirm("Заменить текущий черновик для АЛЕКСА?"))return;chatDraft=message;navigate("/alex");}});

@@ -76,7 +76,8 @@ test("Russian management interface contains no developer terminology",async({pag
  for(const m of ["home","alex","finance","operations","people","guests","marketing","audits","knowledge","communications","analytics","integrations","objects","settings"]){
   await page.goto("http://127.0.0.1:4173/"+m+"?fixture=1");
   await expect(page.locator(".workspace")).toBeVisible();
-  expect(await page.locator(".workspace").innerText()).not.toMatch(/Dev API|Dev Runtime|Neon Auth|PostgreSQL history|Tenant isolation|DUMICH Core|Autonomous Sync Engine|PurchasesApi|Food Cost|Prime Cost|Labor Cost|P&L|RFM|LTV|ROAS/);
+  expect(await page.locator(".workspace").innerText()).not.toMatch(/Dev API|Dev Runtime|Neon Auth|PostgreSQL history|Tenant isolation|DUMICH Core|Autonomous Sync Engine|PurchasesApi|Food Cost|Prime Cost|Labor Cost|P&L|ROAS/);
+  if(m!=="guests")expect(await page.locator(".workspace").innerText()).not.toMatch(/RFM|LTV/);
  }
  expect(errors).toEqual([]);
 });
@@ -625,4 +626,20 @@ test("Finance article dictionary and monthly plan/fact are usable without real d
  await expect(scope).toContainText("Получен бухгалтерский отчёт");
  expect(await page.evaluate(()=>window.__syntheticReport?.action)).toBe("import");
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
+
+test("ReMarked intelligence navigation and mobile workspace",async({page,context})=>{
+ await context.route("**/*",r=>new URL(r.request().url()).origin==="http://127.0.0.1:4173"?r.continue():r.abort());
+ for(const width of [375,820,1440]){
+  await page.setViewportSize({width,height:900});
+  await page.goto("http://127.0.0.1:4173/guests?fixture=1");
+  await expect(page.getByRole("navigation",{name:"Аналитика гостей"})).toBeVisible();
+  for(const name of ["Динамика","RFM-анализ","LTV","Retention и когорты","Маркетинговые кампании","Синхронизация","Обзор"]){
+   await page.getByRole("button",{name,exact:true}).click();
+   await expect(page.getByRole("button",{name,exact:true})).toHaveAttribute("aria-pressed","true");
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2)).toBeTruthy();
+  }
+  await page.getByRole("button",{name:"Синхронизация",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Загрузить и сохранить историю"})).toBeDisabled();
+ }
 });

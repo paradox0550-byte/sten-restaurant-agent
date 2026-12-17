@@ -70,10 +70,11 @@ export async function handleConnectRequest({request,path,pool,actor,env,json,rea
  const b=await readJson(request,4096);
  return json({report:await runtime.historicalGuestAnalytics(b?.objectId,{start:b?.start,end:b?.end})});
  }
- const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report)$/.exec(path);
+ const rm=/^\/v1\/integrations\/connections\/([0-9a-f-]{36})\/remarked\/(latest|report|history-step)$/.exec(path);
  if(rm){
  if(env.DUMICH_CONNECT_REMARKED_ENABLED!=="true")return json({error:"feature_disabled"},503);
  if(request.method==="GET"&&rm[2]==="latest")return json({snapshot:await runtime.latestGuestSales(rm[1])});
+ if(request.method==="POST"&&rm[2]==="history-step"){const b=await readJson(request,4096);return json(await runtime.historyStep(rm[1],b));}
  if(request.method==="POST"&&rm[2]==="report"){const b=await readJson(request,4096);return json({report:await runtime.guestSales(rm[1],{start:b?.start,end:b?.end})});}
  return json({error:"not_found"},404);
  }

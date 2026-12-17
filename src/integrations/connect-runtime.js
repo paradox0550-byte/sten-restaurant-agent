@@ -1,6 +1,6 @@
 import {createRemarkedPurchasesAdapter} from "./loyalty/remarked-purchases.js";
 import {historicalAnalytics} from "./loyalty/historical-analytics.js";
-import {planScheduledHistory} from "./loyalty/history-windows.js";
+import {nextHistoryWindow,planScheduledHistory} from "./loyalty/history-windows.js";
 import {createHash,randomUUID} from "node:crypto";
 import {createCredentialVault} from "./credential-vault.js";
 import {createIikoAdapter} from "./iiko/cloud-adapter.js";
@@ -155,6 +155,18 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
 }
 export function createConnectRuntime({pool,actor,env=process.env,adapters=createConnectedAdapters()}){
  const repository=createConnectRepository({pool,actor,worker:env.DUMICH_WORKER_SCOPED_EXECUTION==="true"});
+ const historyEnabled=env.DUMICH_REMARKED_HISTORY_ENABLED==="true";
+ const historySink=(row,claimId)=>{
+  const raw=env.DUMICH_REMARKED_HISTORY_KEY;
+  if(typeof raw!=="string"||! /^[0-9a-fA-F]{64}$/.test(raw))throw fail("VAULT_UNAVAILABLE",503);
+  return {key:Buffer.from(raw,"hex"),scope:JSON.stringify([row.tenant_id,row.object_id,row.connection_id,row.external_id]),persist:async data=>repository.history("write",row.connection_id,row.revision,data.period,data.records,claimId)};
+ };
+ const validateClosedPeriod=period=>{
+  const {start,end}=period??{};
+  const valid=d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+  if(!valid(start)||!valid(end)||end<start||end>yesterday("Europe/Moscow")||Date.parse(end)-Date.parse(start)>364*86400000)throw fail("invalid_period");
+  return 1+(Date.parse(end)-Date.parse(start))/86400000;
+ };
  async function resolve(id,purpose){
  if(!uuid(id))throw fail("invalid_connection");
  const row=await repository.resolve(id,purpose);
@@ -235,7 +247,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const row=await repository.resolve(match.connection_id,"sync");
  if(row.object_id!==objectId||row.tenant_id!==actor.tenantId||row.provider!=="remarked")throw fail("forbidden",403);
  const data=await repository.history("read",match.connection_id,row.revision,period);
- return {objectId,sourceRevision:String(row.revision),source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
+ return {objectId,sourceRevision:String(row.revision),sourceGeneration:String(row.history_revision??row.revision),source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
  },
  async latestGuestSales(id){
  if(!uuid(id))throw fail("invalid_connection");
@@ -247,9 +259,27 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  async guestSales(id,period){
  if(!uuid(id))throw fail("invalid_connection");
  const {row,credentials}=await resolve(id,"sync");if(row.provider!=="remarked")throw fail("invalid_provider");
- const report=await adapters.guestSales(row,credentials,period);
+ const save=historyEnabled&&typeof period?.end==="string"&&period.end<=yesterday("Europe/Moscow");
+ if(save)validateClosedPeriod(period);
+ const report=await adapters.guestSales(row,credentials,period,save?historySink(row):null);
  const current=await repository.resolve(id,"sync");if(String(current.revision)!==String(row.revision))throw fail("revision_changed",409);
- return {...report,objectId:row.object_id};
+ return {...report,objectId:row.object_id,historySaved:save};
+ },
+ // One bounded, resumable import request. Completed (including empty) days
+ // are committed before returning; the next request resumes from coverage.
+ async historyStep(id,{start,end,revision,mode}={}){
+  if(!historyEnabled)throw fail("feature_disabled",503);
+  if(!Number.isSafeInteger(revision)||! ["load","repair","refresh"].includes(mode))throw fail("invalid_history_request");
+  const period={start,end},expectedDays=validateClosedPeriod(period);
+  return this.withActiveConnection(id,"remarked",async({row,credentials,assertCurrent})=>{
+   if(Number(row.revision)!==revision)throw fail("revision_changed",409);
+   let covered=await repository.history("coverage",id,revision,period);
+   if(!Array.isArray(covered))throw fail("INVALID_RESPONSE",502);
+   const window=mode==="refresh"?{start:end,end}:nextHistoryWindow({closedThrough:end,covered,historyDays:expectedDays,maxDays:7});
+   if(window){await adapters.guestSales(row,credentials,window,historySink(row));await assertCurrent();covered=await repository.history("coverage",id,revision,period);}
+   if(!Array.isArray(covered))throw fail("INVALID_RESPONSE",502);
+   return {period,window,coverage:{coveredDays:covered.length,expectedDays,complete:covered.length===expectedDays},source:"Neon ReMarked history"};
+  });
  },
  async latestSales(objectId){
  if(!uuid(objectId))throw fail("invalid_object");
@@ -277,18 +307,20 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const {row,credentials}=await resolve(id,"sync");if(Number(row.revision)!==revision)throw fail("revision_changed",409);
  let period={start:day,end:day},history=null;
  if(row.provider==="remarked"&&env.DUMICH_REMARKED_HISTORY_ENABLED==="true"){
- const raw=env.DUMICH_REMARKED_HISTORY_KEY;
- if(typeof raw!=="string"||! /^[0-9a-fA-F]{64}$/.test(raw))throw fail("VAULT_UNAVAILABLE",503);
- const historyDays=Number(env.DUMICH_REMARKED_HISTORY_DAYS??"30");
- // A new connection or revision must not inherit another import's scope.
+ const historyDays=Number(env.DUMICH_REMARKED_HISTORY_DAYS??"365");
+ // Backfill authorization follows the source generation, not schedule edits.
  const backfill=env.DUMICH_WORKER_SCOPED_EXECUTION==="true"&&
-  env.DUMICH_REMARKED_BACKFILL_TARGET===createHash("sha256").update(JSON.stringify([row.tenant_id,id,String(row.revision)])).digest("hex");
+  env.DUMICH_REMARKED_BACKFILL_TARGET===createHash("sha256").update(JSON.stringify([row.tenant_id,id,String(row.history_revision??row.revision)])).digest("hex");
+ history=historySink(row,claimId);
+ // Keep the latest closed day available even while an older archive is backfilled.
+ const recent=await repository.history("coverage",id,revision,{start:day,end:day},null,claimId);
+ if(!Array.isArray(recent))throw fail("INVALID_RESPONSE",502);
+ if(!recent.includes(day))await adapters.guestSales(row,credentials,{start:day,end:day},history);
  period=await planScheduledHistory({
   priorityFrom:backfill?env.DUMICH_REMARKED_BACKFILL_PRIORITY:undefined,
   closedThrough:day,historyDays,backfillFrom:backfill?env.DUMICH_REMARKED_BACKFILL_FROM:undefined,
   coverage:window=>repository.history("coverage",id,revision,window,null,claimId)
  });
- history={key:Buffer.from(raw,"hex"),scope:JSON.stringify([row.tenant_id,row.object_id,id,row.external_id]),persist:async data=>repository.history("write",id,revision,data.period,data.records,claimId)};
  }
  const report=row.provider==="remarked"?await adapters.guestSales(row,credentials,period,history):await adapters.sales(row,credentials,period);
  result={...period,report};

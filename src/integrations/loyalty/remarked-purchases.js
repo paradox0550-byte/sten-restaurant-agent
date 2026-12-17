@@ -4,6 +4,19 @@ import {historicalAnalytics} from "./historical-analytics.js";
 import {createHmac} from "node:crypto";
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const day=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+// Retry only a read-only provider request, never retry permission or data errors.
+async function readPage(fetchImpl,body){
+ for(let attempt=0;;attempt++){
+  try{
+   const response=await fetchImpl("https://app.remarked.ru/api/v1/api",{method:"POST",headers:{"content-type":"application/json"},redirect:"error",signal:AbortSignal.timeout(12000),body});
+   if(!response.ok)throw Object.assign(Error("upstream"),{upstreamStatus:response.status});
+   return await response.json();
+  }catch(e){
+   if(attempt>=1||!([429,502,503,504].includes(e?.upstreamStatus)||["TimeoutError","AbortError"].includes(e?.name)||e instanceof TypeError))throw e;
+   await new Promise(resolve=>setTimeout(resolve,300));
+  }
+ }
+}
 const cents=v=>{
  if(typeof v!=="string"||! /^-?\d{1,12}(?:\.\d{1,2})?$/.test(v))throw fail("INVALID_RESPONSE",502);
  const n=Math.round(Number(v)*100);if(!Number.isSafeInteger(n))throw fail("INVALID_RESPONSE",502);return n;
@@ -24,14 +37,12 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
   let requests=0;
   for(let from=start;from<endExclusive;){
    const to=shift(from,31)<endExclusive?shift(from,31):endExclusive;
+   const windowRecordStart=records.length;
    let complete=false;
    for(let page=0;page<20;page++){
    if(++requests>240)throw fail("INVALID_RESPONSE",502);
    const id=requests;
-   const response=await fetchImpl("https://app.remarked.ru/api/v1/api",{method:"POST",headers:{"content-type":"application/json"},redirect:"error",signal:AbortSignal.timeout(12000),
-   body:JSON.stringify({jsonrpc:"2.0",id,method:"PurchasesApi.GetPurchasesData",params:{token,point:pointNumber,from:from+" 00:00:00",to:to+" 00:00:00",order:"ASC",limit,offset:page*limit,with_items:false}})});
-   if(!response.ok)throw Object.assign(Error("upstream"),{upstreamStatus:response.status});
-   const payload=await response.json();
+   const payload=await readPage(fetchImpl,JSON.stringify({jsonrpc:"2.0",id,method:"PurchasesApi.GetPurchasesData",params:{token,point:pointNumber,from:from+" 00:00:00",to:to+" 00:00:00",order:"ASC",limit,offset:page*limit,with_items:false}}));
    if(payload?.jsonrpc!=="2.0"||payload.id!==id||payload.result?.status!=="ok"||!Array.isArray(payload.result.data)||payload.result.data.length>limit)throw fail("INVALID_RESPONSE",502);
    for(const r of payload.result.data){
     // Strict fail-closed point isolation; no aggregation if the API ignores the requested point.
@@ -55,6 +66,7 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
    if(payload.result.data.length<limit){complete=true;break;}
    }
    if(!complete)throw fail("INVALID_RESPONSE",502);
+   if(history)await history.persist({point,period:{start:from,end:shift(to,-1)},records:records.slice(windowRecordStart)});
    from=to;
   }
     const stats=historicalAnalytics({records,covered:[...daily.keys()],start,end,verifiedCoverage:false});
@@ -64,7 +76,6 @@ export function createRemarkedPurchasesAdapter({token,point,fetchImpl=globalThis
     const segments={oneVisit:rfm.recentSingle+rfm.olderSingle,repeatRecent:rfm.recentRepeat,repeatOlder:rfm.olderRepeat};
     const intelligence={observedRfm:{scope:"selected_period_only",recencyDays:14,frequencyMinimum:2,monetaryMedian:details.monetaryMedian,segments:observedRfm},averageCheck:sales?total/100/sales:null,identificationRate:sales?(sales-anonymous)/sales*100:null,identifiedRevenueShare:total>0&&identifiedAmount>=0&&identifiedAmount<=total?identifiedAmount/total*100:null,daily:[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date)).map(d=>({date:d.date,receipts:d.receipts,salesAmount:d.amount/100,identifiedReceipts:d.identifiedReceipts})),recencyFrequency:{thresholdDays:14,segments:rfm},sampleWarning:n<30,scope:"observed_period_only"};
     const marketing={intelligence,scope:"selected_period_identified_sales_only",observedRevenuePerGuest:n?identifiedAmount/100/n:null,averageReceiptsPerGuest:n?(sales-anonymous)/n:null,averageRecencyDays:details.averageRecencyDays,segments,historyComplete:false,lifetimeValue:null,churnProbability:null,campaignROI:null,recommendations:[...(segments.oneVisit?["Test a second-visit offer with a control group"]:[]),...(segments.repeatOlder?["Test a return-visit campaign; older receipts are not proof of churn"]:[])]};
-    if(history)await history.persist({point,period:{start,end},records});
     return {source:"ReMarked PurchasesApi",point,period:{start,end},salesReceipts:sales,salesAmount:total/100,identifiedGuestSalesAmount:identifiedAmount/100,anonymousSalesAmount:(total-identifiedAmount)/100,sourceRole:"marketing_loyalty",financialAuthority:false,coverage:"unverified",bonusRedemption:"unknown",marketing,method:stats.method,identifiedGuests:n,identifiedReceipts:stats.identifiedReceipts,identifiedVisitDays:stats.identifiedVisitDays,repeatGuests:retention.repeatGuests,repeatRate:retention.repeatRate,anonymousReceipts:anonymous,excludedOtherOrderTypes:unclassified,mapping:ids.size?"point_matched":"no_rows_mapping_unverified",scope:"sales_only_period_not_lifetime"};
  }});
 }

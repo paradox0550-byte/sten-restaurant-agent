@@ -397,3 +397,22 @@ body{font-family:Manrope,Inter,system-ui,sans-serif}
 .finance-period-table td:first-child{min-width:180px}
 .finance-import-status{border-left:3px solid var(--coo-accent);padding:10px;background:var(--coo-accent-bg)}
 .finance-periods textarea[name=lines]{font-family:ui-monospace,monospace;font-size:12px}
+
+/* ReMarked Intelligence: existing Graphite tokens, responsive workspace. */
+.loyalty-filters{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));align-items:end;gap:12px}
+.loyalty-tabs,.loyalty-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.loyalty-tabs button[aria-pressed=true]{border-color:var(--dg-green)!important;color:var(--dg-green)!important;background:var(--dg-green-soft)!important}
+.loyalty-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:12px 0}
+.loyalty-kpi{display:grid;gap:8px;align-content:start;padding:16px}
+.loyalty-kpi strong{font-size:clamp(18px,2.1vw,25px);font-variant-numeric:tabular-nums;color:var(--dg-text);overflow-wrap:anywhere}
+.loyalty-kpi small,.loyalty-kpi>span{font-size:12px;color:var(--dg-text-secondary)}
+.loyalty-coverage{display:grid;grid-template-columns:auto minmax(70px,1fr) auto;align-items:center;gap:12px;margin:12px 0;font-size:13px}
+.loyalty-coverage progress{width:100%;accent-color:var(--dg-green)}
+.loyalty-chart{height:180px;display:flex;align-items:end;gap:3px;padding:12px 0;border-bottom:1px solid var(--dg-border);overflow:hidden}
+.workspace .loyalty-chart .loyalty-bar{display:flex;align-items:end;flex:1;min-width:0;min-height:0;height:100%;padding:0;border:0;background:transparent;border-radius:4px}
+.loyalty-chart .loyalty-bar span{display:block;width:100%;height:var(--bar);background:var(--dg-green);border-radius:4px 4px 0 0;opacity:.72}
+.loyalty-chart .loyalty-bar:hover span,.loyalty-chart .loyalty-bar:focus span{opacity:1}
+.loyalty-scroll{overflow:auto;max-width:100%;margin-top:12px}
+.loyalty-scroll table{border-collapse:collapse;width:100%;font-size:13px}
+.loyalty-scroll th,.loyalty-scroll td{text-align:left;padding:10px;border-bottom:1px solid var(--dg-border);white-space:nowrap}
+@media(max-width:600px){.loyalty-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.loyalty-filters button{grid-column:span 2}.loyalty-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.loyalty-kpi{padding:12px}.loyalty-coverage{grid-template-columns:1fr auto}.loyalty-coverage progress{grid-row:2;grid-column:1/-1}.loyalty-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.loyalty-tabs button{flex:none}.loyalty-chart{height:140px;gap:2px}}

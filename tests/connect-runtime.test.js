@@ -48,7 +48,7 @@ test("due runner does not allow cross-tenant envelope or proceed on failed claim
  assert.deepEqual(await runtime.runDue(id),{status:"skipped"});assert.deepEqual(ops,["resolve","claim"]);
 });
 
-test("only the selected tenant, connection and revision can request archived ReMarked days",async()=>{
+test("only the selected tenant, connection and source generation can request archived ReMarked days",async()=>{
  const {createHash}=await import("node:crypto");
  const {vaultFor}=await import("../src/integrations/connect-runtime.js");
  const target=(tenant,k,revision)=>createHash("sha256").update(JSON.stringify([tenant,k,String(revision)])).digest("hex");
@@ -59,10 +59,12 @@ test("only the selected tenant, connection and revision can request archived ReM
  const scope={tenantId:actor.tenantId,objectId,provider:"remarked",connectionId:id};
  const row={tenant_id:actor.tenantId,connection_id:id,object_id:objectId,revision:"2",external_id:"42",provider:"remarked",
   envelope:vaultFor(env).seal(scope,{purchasesToken:"fixture"})};
- for(const [hash,expected] of [
+ for(const [hash,expected,generation] of [
   [target(actor.tenantId,id,2),"2024-01-01"],[target(actor.tenantId,id,1),"2026-03-01"],
-  [target("tenant-b",id,2),"2026-03-01"],[target(actor.tenantId,randomUUID(),2),"2026-03-01"]
+  [target("tenant-b",id,2),"2026-03-01"],[target(actor.tenantId,randomUUID(),2),"2026-03-01"],
+  [target(actor.tenantId,id,1),"2024-01-01",1],[target(actor.tenantId,id,2),"2026-03-01",1]
  ]){
+  row.history_revision=generation;
   let loaded,claim;
   const pool={connect:async()=>({release(){},async query(sql,p){
    if(sql.includes("worker_manage")){
@@ -80,4 +82,28 @@ test("only the selected tenant, connection and revision can request archived ReM
   assert.deepEqual(await runtime.runDue(id,new Date("2026-03-02T09:00:00Z")),{status:"success"});
   assert.equal(loaded,expected);
  }
+});
+
+test("Manual history loading resumes by verified coverage and rejects stale revisions",async()=>{
+ const {vaultFor}=await import("../src/integrations/connect-runtime.js");
+ const env={DUMICH_CONNECT_ACTIVE_VERSION:"v1",DUMICH_CONNECT_KEYS_JSON:JSON.stringify({v1:randomBytes(32).toString("hex")}),DUMICH_REMARKED_HISTORY_ENABLED:"true",DUMICH_REMARKED_HISTORY_KEY:randomBytes(32).toString("hex")};
+ const row={tenant_id:actor.tenantId,connection_id:id,object_id:objectId,revision:"4",external_id:"42",provider:"remarked",
+  envelope:vaultFor(env).seal({tenantId:actor.tenantId,objectId,provider:"remarked",connectionId:id},{purchasesToken:"fixture"})};
+ const days=new Set();let pulls=0;
+ const pool={connect:async()=>({release(){},async query(sql,p){
+  if(sql.includes("dumich_connect.manage"))return {rows:[{result:row}]};
+  if(sql.includes("history_coverage"))return {rows:[{result:[...days]}]};
+  if(sql.includes("history_write")){assert.equal(p[1],"4");for(let day=p[2];day<=p[3];day=new Date(Date.parse(day)+86400000).toISOString().slice(0,10))days.add(day);}
+  return {rows:[]};
+ }})};
+ const runtime=createConnectRuntime({pool,actor,env,adapters:{guestSales:async(_row,_credentials,period,sink)=>{pulls++;await sink.persist({period,records:[]});return {period};}}});
+ const request={start:"2025-01-01",end:"2025-01-08",revision:4,mode:"repair"};
+ await assert.rejects(runtime.historyStep(id,{...request,revision:3}),/revision_changed/);
+ assert.equal(pulls,0);
+ assert.equal((await runtime.historyStep(id,request)).coverage.coveredDays,7);
+ assert.equal((await runtime.historyStep(id,request)).coverage.complete,true);
+ assert.equal((await runtime.historyStep(id,request)).window,null);
+ assert.equal(pulls,2);
+ const report=await runtime.guestSales(id,{start:"2025-01-01",end:"2025-01-08"});
+ assert.equal(report.historySaved,true);
 });
