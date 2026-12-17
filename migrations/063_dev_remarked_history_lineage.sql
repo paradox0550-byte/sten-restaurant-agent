@@ -9,11 +9,11 @@ CREATE TABLE dumich_connect.marketing_purchases_backup_063 (LIKE dumich_connect.
 CREATE TABLE dumich_connect.marketing_history_days_backup_063 (LIKE dumich_connect.marketing_history_days INCLUDING ALL);
 INSERT INTO dumich_connect.marketing_purchases_backup_063 SELECT * FROM dumich_connect.marketing_purchases;
 INSERT INTO dumich_connect.marketing_history_days_backup_063 SELECT * FROM dumich_connect.marketing_history_days;
-DO $ BEGIN
+DO $$ BEGIN
  IF (SELECT count(*) FROM dumich_connect.marketing_purchases_backup_063)<>(SELECT count(*) FROM dumich_connect.marketing_purchases)
  OR (SELECT count(*) FROM dumich_connect.marketing_history_days_backup_063)<>(SELECT count(*) FROM dumich_connect.marketing_history_days)
  THEN RAISE EXCEPTION 'History backup inconsistent'; END IF;
-END $;
+END $$;
 ALTER TABLE dumich_connect.marketing_purchases_backup_063 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dumich_connect.marketing_purchases_backup_063 FORCE ROW LEVEL SECURITY;
 ALTER TABLE dumich_connect.marketing_history_days_backup_063 ENABLE ROW LEVEL SECURITY;
