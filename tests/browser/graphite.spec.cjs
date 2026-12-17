@@ -611,7 +611,12 @@ test("Finance article dictionary and monthly plan/fact are usable without real d
  await f.locator('[name="confirmScope"]').check();
  await f.getByRole("button",{name:"Проверить перед импортом"}).click();
  await expect(scope.getByRole("heading",{name:"Предварительный просмотр"})).toBeVisible();
- await expect(scope.getByRole("columnheader",{name:"План",exact:true})).toBeVisible();
+ const planTable=scope.locator(".finance-period-table").filter({has:page.locator('thead th[scope="col"]').filter({hasText:/^План$/})});
+ await expect(planTable).toBeVisible();
+ await expect(planTable.locator("thead th")).toHaveText(["Статья","План","Факт","Отклонение","% выручки"]);
+ await expect(planTable.locator("tbody tr").first().locator("td").nth(0)).toHaveText("100");
+ await expect(planTable.locator("tbody tr").first().locator("td").nth(1)).toHaveText("110");
+ await expect(planTable.locator("tbody tr").first().locator("td").nth(2)).toHaveText("10");
  page.once("dialog",d=>d.accept());
  await scope.getByRole("button",{name:"Сохранить отчёт отдельной версией"}).click();
  await expect.poll(()=>page.evaluate(()=>window.__syntheticReport?.report?.lines?.[0]?.planAmount)).toBe(100);
