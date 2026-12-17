@@ -51,3 +51,13 @@ revision-scoped reads and count all generations; never overwrite newer
 operational data by restoring the entire database. Keep backup tables restricted
 to database administration. The live rollback is not required for normal release
 and must not be executed against Production.
+
+## Worker-owned pseudonymization key
+Migration 064 adds a scoped, RLS-protected queue. Where the API lacks the existing
+history key, the request is queued instead of generating another key. Only the
+existing autonomous worker, using its current provider credentials and an active
+scheduler claim, can consume it. A verified enabled schedule is required; job
+progress is derived from committed history. The accepted publication refreshes
+the existing worker source and preserves its secrets and configuration. It does
+not copy the key to the API or modify it. The prior rollback disables queue triggers
+and retains queued records for review; do not run the new API against a reverted schema.

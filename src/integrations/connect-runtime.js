@@ -72,6 +72,15 @@ export function createConnectRepository({pool,actor,worker=false}){
  const result=await c.query(sql,args);await c.query("COMMIT");return result.rows[0]?.result;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
+ async function historyRequest(id,revision,period,mode,claimId){
+ const c=await pool.connect();let discard;
+ try{
+  await c.query("BEGIN");
+  await c.query("SELECT set_config('app.tenant_id',$1,true),set_config('app.actor_id',$2,true)",[actor.tenantId,actor.id]);
+  const result=worker?await c.query("SELECT dumich_connect.history_requested_window($1,$2,$3) AS result",[id,revision,claimId]):await c.query("SELECT dumich_connect.history_request($1,$2,$3,$4,$5) AS result",[id,revision,period.start,period.end,mode]);
+  await c.query("COMMIT");return result.rows[0]?.result??null;
+ }catch(e){try{await c.query("ROLLBACK");}catch(err){discard=err;}throw e;}finally{c.release(discard);}
+ }
  async function facts(filters=null){
  if(worker)throw fail("forbidden",403);
  const c=await pool.connect();let discard;
@@ -82,7 +91,7 @@ export function createConnectRepository({pool,actor,worker=false}){
  await c.query("COMMIT");return r.rows[0].result;
  }catch(e){try{await c.query("ROLLBACK");}catch(r){discard=r;}throw e;}finally{c.release(discard);}
  }
- return Object.freeze({facts,history,invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
+ return Object.freeze({facts,history,historyRequest,invoke,list:()=>invoke("list",null),resolve:(id,purpose)=>invoke("resolve",id,{purpose})});
 }
 export const boundedFetch=fetchImpl=>async(url,options={})=>{
  const u=new URL(url);
@@ -156,6 +165,7 @@ export function createConnectedAdapters({fetchImpl=globalThis.fetch}={}){
 export function createConnectRuntime({pool,actor,env=process.env,adapters=createConnectedAdapters()}){
  const repository=createConnectRepository({pool,actor,worker:env.DUMICH_WORKER_SCOPED_EXECUTION==="true"});
  const historyEnabled=env.DUMICH_REMARKED_HISTORY_ENABLED==="true";
+ const localHistoryKey=typeof env.DUMICH_REMARKED_HISTORY_KEY==="string"&&/^[0-9a-fA-F]{64}$/.test(env.DUMICH_REMARKED_HISTORY_KEY);
  const historySink=(row,claimId)=>{
   const raw=env.DUMICH_REMARKED_HISTORY_KEY;
   if(typeof raw!=="string"||! /^[0-9a-fA-F]{64}$/.test(raw))throw fail("VAULT_UNAVAILABLE",503);
@@ -247,7 +257,9 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const row=await repository.resolve(match.connection_id,"sync");
  if(row.object_id!==objectId||row.tenant_id!==actor.tenantId||row.provider!=="remarked")throw fail("forbidden",403);
  const data=await repository.history("read",match.connection_id,row.revision,period);
- return {objectId,sourceRevision:String(row.revision),sourceGeneration:String(row.history_revision??row.revision),source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
+ let historyRequest=null;
+ if(row.history_revision!=null&&!localHistoryKey)historyRequest=await repository.historyRequest(match.connection_id,row.revision,period,"status").catch(()=>null);
+ return {objectId,historyRequest,sourceRevision:String(row.revision),sourceGeneration:String(row.history_revision??row.revision),source:"Neon ReMarked history",...historicalAnalytics({...data,...period})};
  },
  async latestGuestSales(id){
  if(!uuid(id))throw fail("invalid_connection");
@@ -259,11 +271,17 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  async guestSales(id,period){
  if(!uuid(id))throw fail("invalid_connection");
  const {row,credentials}=await resolve(id,"sync");if(row.provider!=="remarked")throw fail("invalid_provider");
- const save=historyEnabled&&typeof period?.end==="string"&&period.end<=yesterday("Europe/Moscow");
- if(save)validateClosedPeriod(period);
+ const closed=historyEnabled&&typeof period?.end==="string"&&period.end<=yesterday("Europe/Moscow");
+ if(closed)validateClosedPeriod(period);
+ const save=closed&&localHistoryKey;
  const report=await adapters.guestSales(row,credentials,period,save?historySink(row):null);
  const current=await repository.resolve(id,"sync");if(String(current.revision)!==String(row.revision))throw fail("revision_changed",409);
- return {...report,objectId:row.object_id,historySaved:save};
+ let historyQueued=false,historyComplete=save,historyUnavailable=false;
+ if(closed&&!save){
+  try{const result=await repository.historyRequest(id,row.revision,period,"load");historyQueued=result?.queued===true;historyComplete=result?.coverage?.complete===true;}
+  catch{historyUnavailable=true;}
+ }
+ return {...report,objectId:row.object_id,historySaved:historyComplete,historyQueued,historyUnavailable};
  },
  // One bounded, resumable import request. Completed (including empty) days
  // are committed before returning; the next request resumes from coverage.
@@ -273,6 +291,7 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
   const period={start,end},expectedDays=validateClosedPeriod(period);
   return this.withActiveConnection(id,"remarked",async({row,credentials,assertCurrent})=>{
    if(Number(row.revision)!==revision)throw fail("revision_changed",409);
+   if(!localHistoryKey){const result=await repository.historyRequest(id,revision,period,mode);if(!result?.coverage)throw fail("INVALID_RESPONSE",502);return {...result,period,window:null,source:"Neon ReMarked history"};}
    let covered=await repository.history("coverage",id,revision,period);
    if(!Array.isArray(covered))throw fail("INVALID_RESPONSE",502);
    const window=mode==="refresh"?{start:end,end}:nextHistoryWindow({closedThrough:end,covered,historyDays:expectedDays,maxDays:7});
@@ -316,7 +335,13 @@ export function createConnectRuntime({pool,actor,env=process.env,adapters=create
  const recent=await repository.history("coverage",id,revision,{start:day,end:day},null,claimId);
  if(!Array.isArray(recent))throw fail("INVALID_RESPONSE",502);
  if(!recent.includes(day))await adapters.guestSales(row,credentials,{start:day,end:day},history);
- period=await planScheduledHistory({
+ const pending=row.history_revision==null?null:await repository.historyRequest(id,revision,null,null,claimId);
+ if(pending){
+  const days=1+(Date.parse(pending.end)-Date.parse(pending.start))/86400000;
+  if(!Number.isInteger(days)||days<1||days>365)throw fail("INVALID_RESPONSE",502);
+  const covered=await repository.history("coverage",id,revision,{start:pending.start,end:pending.end},null,claimId);
+  period=pending.mode==="refresh"?{start:pending.end,end:pending.end}:nextHistoryWindow({closedThrough:pending.end,historyDays:days,covered,maxDays:7})??{start:pending.end,end:pending.end};
+ }else period=await planScheduledHistory({
   priorityFrom:backfill?env.DUMICH_REMARKED_BACKFILL_PRIORITY:undefined,
   closedThrough:day,historyDays,backfillFrom:backfill?env.DUMICH_REMARKED_BACKFILL_FROM:undefined,
   coverage:window=>repository.history("coverage",id,revision,window,null,claimId)

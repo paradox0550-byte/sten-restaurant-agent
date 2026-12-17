@@ -124,10 +124,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
-      - name: Activate accepted Telegram dispatch worker (Dev only)
-        if: inputs.activate_telegram_tasks
+      - name: Deploy accepted autonomous worker source (Dev only)
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          ACTIVATE_TELEGRAM_TASKS: ${{ inputs.activate_telegram_tasks }}
         run: |
           set -euo pipefail
           test -n "$NEON_API_KEY"
@@ -138,19 +138,22 @@ jobs:
           old_id=$(jq -er .id <<<"$before")
           jq -e '.status=="completed" and (.secrets|type=="array")' <<<"$before" >/dev/null
           names=$(jq -c '.secrets' <<<"$before")
-          for name in DUMICH_SYNC_EXEC_DATABASE_URL DUMICH_ENGINE_DATABASE_URL DUMICH_CONNECT_SCHEDULER_DATABASE_URL DUMICH_NOTIFY_DATABASE_URL DUMICH_CONNECT_KEYS_JSON DUMICH_TELEGRAM_REPLY_PURGE_ENABLED DUMICH_TELEGRAM_DISPATCH_ENABLED DUMICH_TELEGRAM_MULTI_CHAT_ENABLED; do
+          for name in DUMICH_SYNC_EXEC_DATABASE_URL DUMICH_ENGINE_DATABASE_URL DUMICH_CONNECT_SCHEDULER_DATABASE_URL DUMICH_NOTIFY_DATABASE_URL DUMICH_CONNECT_KEYS_JSON DUMICH_TELEGRAM_REPLY_PURGE_ENABLED DUMICH_TELEGRAM_DISPATCH_ENABLED DUMICH_TELEGRAM_MULTI_CHAT_ENABLED DUMICH_REMARKED_HISTORY_KEY; do
             jq -e --arg n "$name" 'index($n)!=null' <<<"$names" >/dev/null
           done
-          npx --yes neon@latest functions deploy dumichautonomous --project-id "$project" --branch "$branch" --src functions/dumich-autonomous.mjs --env DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED=true
+          args=()
+          if [[ "$ACTIVATE_TELEGRAM_TASKS" == true ]]; then args+=(--env DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED=true); fi
+          npx --yes neon@latest functions deploy dumichautonomous --project-id "$project" --branch "$branch" --src functions/dumich-autonomous.mjs "${args[@]}"
           for i in $(seq 1 12); do
             after=$(get_worker)
             if jq -e --argjson old "$old_id" '.id!=$old and .status=="completed"' <<<"$after" >/dev/null; then break; fi
             sleep 5
           done
-          jq -e --argjson old "$old_id" --argjson names "$names" '.id!=$old and .status=="completed" and (.secrets|index("DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED")!=null) and (($names - .secrets|length)==0)' <<<"$after" >/dev/null
+          jq -e --argjson old "$old_id" --argjson names "$names" '.id!=$old and .status=="completed" and (($names - .secrets|length)==0)' <<<"$after" >/dev/null
           test "$(jq -cS '.config // {}' <<<"$before")" = "$(jq -cS '.config // {}' <<<"$after")"
           test "$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST "https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech/tick" -H 'Content-Type: application/json' -d '{}')" = 401
-          echo 'Telegram dispatch worker accepted; all existing secret names and readable config retained.'
+          if [[ "$ACTIVATE_TELEGRAM_TASKS" == true ]]; then jq -e '.secrets|index("DUMICH_TELEGRAM_EXTERNAL_TASKS_ENABLED")!=null' <<<"$after" >/dev/null; fi
+          echo 'Autonomous worker accepted; all existing secret names and readable config retained.'
       - name: Deploy accepted Dev API source, retain existing environment
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}

@@ -107,3 +107,19 @@ test("Manual history loading resumes by verified coverage and rejects stale revi
  const report=await runtime.guestSales(id,{start:"2025-01-01",end:"2025-01-08"});
  assert.equal(report.historySaved,true);
 });
+
+test("API without the worker history key queues work without generating or exposing a secret",async()=>{
+ const {vaultFor}=await import("../src/integrations/connect-runtime.js");
+ const env={DUMICH_CONNECT_ACTIVE_VERSION:"v1",DUMICH_CONNECT_KEYS_JSON:JSON.stringify({v1:randomBytes(32).toString("hex")}),DUMICH_REMARKED_HISTORY_ENABLED:"true"};
+ const row={tenant_id:actor.tenantId,connection_id:id,object_id:objectId,revision:"4",external_id:"42",provider:"remarked",
+  envelope:vaultFor(env).seal({tenantId:actor.tenantId,objectId,provider:"remarked",connectionId:id},{purchasesToken:"fixture"})};
+ let queued=0;
+ const pool={connect:async()=>({release(){},async query(sql,p){
+  if(sql.includes("dumich_connect.manage"))return {rows:[{result:row}]};
+  if(sql.includes("dumich_connect.history_request(")){queued++;assert.deepEqual(p,[id,4,"2025-01-01","2025-01-08","repair"]);return {rows:[{result:{queued:true,coverage:{coveredDays:0,expectedDays:8,complete:false}}}]};}
+  return {rows:[]};
+ }})};
+ const runtime=createConnectRuntime({pool,actor,env,adapters:{guestSales:async()=>{throw Error("Provider must be accessed only by the worker");}}});
+ const result=await runtime.historyStep(id,{start:"2025-01-01",end:"2025-01-08",revision:4,mode:"repair"});
+ assert.equal(result.queued,true);assert.equal(result.coverage.coveredDays,0);assert.equal(queued,1);
+});

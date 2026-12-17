@@ -4,6 +4,12 @@
 -- or destroy newer data. Re-activation requires a reviewed forward migration.
 BEGIN;
 SET LOCAL lock_timeout='5s';
+DO $$ BEGIN
+ IF to_regclass('dumich_connect.marketing_history_requests') IS NOT NULL THEN
+  ALTER TABLE dumich_connect.marketing_history_days DISABLE TRIGGER history_request_progress;
+  ALTER TABLE dumich_connect.schedules DISABLE TRIGGER history_request_continue;
+ END IF;
+END $$;
 ALTER TABLE dumich_connect.connections DISABLE TRIGGER remarked_history_generation;
 ALTER TABLE dumich_connect.credentials DISABLE TRIGGER remarked_history_credentials;
 DO $owner$
