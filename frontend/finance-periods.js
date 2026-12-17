@@ -58,3 +58,22 @@ export function approvedHistory(data,objectId){
  years:rollup(m=>m.slice(0,4)+"-01-01",12)};
 }
 export const FINANCE_RETENTION=Object.freeze({dailyYears:5,monthlyPnlYears:null,annualYears:null,accountingReportMinimumYears:5,correctionsYears:5,planFactYears:null,autoDelete:false});
+
+// Preview only: plan is not persisted and is never substituted for missing actuals.
+// Amounts are normalized signed amounts, not raw source values.
+export function compareArticlePlanFact(plan,report){
+ const actual=validateAccountingReport(report).lines;
+ if(!Array.isArray(plan)||plan.length>200)throw Error("invalid_plan");
+ const key=l=>l.group+":"+l.article.trim().toLowerCase();
+ const p=new Map(),a=new Map(actual.map(l=>[key(l),l]));
+ for(const l of plan){
+  if(!obj(l)||!Object.hasOwn(FINANCE_GROUPS,l.group)||typeof l.amount!=="number"||!Number.isFinite(l.amount)||Math.abs(l.amount)>1e10||Number(l.amount.toFixed(2))!==l.amount)throw Error("invalid_plan");
+  const article=clean(l.article,200),k=key({...l,article});if(p.has(k))throw Error("duplicate_article");p.set(k,{group:l.group,article,amount:l.amount});
+ }
+ return [...new Set([...a.keys(),...p.keys()])].map(k=>{
+  const x=p.get(k),y=a.get(k),l=y||x,planned=x?.amount??null,fact=y?.amount??null;
+  const income=["revenue","nonOperatingIncome"].includes(l.group);
+  const variance=planned===null||fact===null?null:((income?1:-1)*(Math.round(fact*100)-Math.round(planned*100)))/100;
+  return {group:l.group,article:l.article,plan:planned,fact,variance,variancePct:variance===null||planned===0?null:variance/Math.abs(planned)*100};
+ });
+}

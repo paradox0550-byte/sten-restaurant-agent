@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FINANCE_GROUPS,validateAccountingReport,validatePeriodAction,parseAccountingLines,comparison,summarizeApprovedPeriods,monthList,monthEnd,approvedHistory} from "../frontend/finance-periods.js";
+import {FINANCE_GROUPS,validateAccountingReport,validatePeriodAction,parseAccountingLines,comparison,summarizeApprovedPeriods,monthList,monthEnd,approvedHistory,compareArticlePlanFact} from "../frontend/finance-periods.js";
 import {handleFinancePeriods} from "../src/api/finance-periods-handler.js";
 const objectId="10000000-0000-4000-8000-000000000001",month="2025-01-01";
 const report={currency:"RUB",taxBasis:"Без НДС",source:"Fixture",documentRef:"Fixture-01",lines:Object.keys(FINANCE_GROUPS).map(group=>({group,article:group,amount:group==="revenue"?100:0}))};
@@ -51,4 +51,16 @@ test("Quarter and year totals require every approved month",()=>{
  assert.equal(h.quarters[0].totals.revenue,300);
  assert.equal(h.years[0].totals,null);
  assert.equal(approvedHistory({...data,periods:periods.slice(0,2)},objectId).quarters[0].totals,null);
+});
+
+test("Article plan/fact keeps missing and zero distinct, with favorable sign for income and expense",()=>{
+ const actual={...report,lines:report.lines.map(l=>({...l,amount:l.group==="revenue"?110:l.group==="cost"?30:0}))};
+ const rows=compareArticlePlanFact([{group:"revenue",article:"revenue",amount:100},{group:"cost",article:"cost",amount:40},{group:"labor",article:"labor",amount:0},{group:"other",article:"unmatched",amount:12}],actual);
+ assert.equal(rows.find(r=>r.group==="revenue").variance,10);
+ assert.equal(rows.find(r=>r.group==="cost").variance,10);
+ assert.equal(rows.find(r=>r.group==="labor").variance,0);
+ assert.equal(rows.find(r=>r.group==="labor").variancePct,null);
+ assert.equal(rows.find(r=>r.group==="rent").plan,null);
+ assert.equal(rows.find(r=>r.article==="unmatched").fact,null);
+ assert.throws(()=>compareArticlePlanFact([{group:"cost",article:"cost",amount:1},{group:"cost",article:" COST ",amount:2}],actual));
 });
