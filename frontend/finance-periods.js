@@ -73,7 +73,7 @@ export function compareArticlePlanFact(plan,report){
  return [...new Set([...a.keys(),...p.keys()])].map(k=>{
   const x=p.get(k),y=a.get(k),l=y||x,planned=x?.amount??null,fact=y?.amount??null;
   const income=["revenue","nonOperatingIncome"].includes(l.group);
-  const variance=planned===null||fact===null?null:((income?1:-1)*(Math.round(fact*100)-Math.round(planned*100)))/100;
+  const variance=planned===null||fact===null?null:(((income?1:-1)*(Math.round(fact*100)-Math.round(planned*100)))/100 || 0);
   return {group:l.group,article:l.article,plan:planned,fact,variance,variancePct:variance===null||planned===0?null:variance/Math.abs(planned)*100};
  });
 }
