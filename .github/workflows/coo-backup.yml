@@ -1,0 +1,36 @@
+name: Dumich COO — Encrypted database backup
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Enter BACKUP COO after private storage and role acceptance'
+        required: true
+        type: string
+  schedule:
+    - cron: '17 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: dumich-coo-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal' && ((github.event_name == 'workflow_dispatch' && inputs.confirmation == 'BACKUP COO' && vars.COO_BACKUP_LIVE_READY == 'true') || (github.event_name == 'schedule' && vars.COO_BACKUP_LIVE_READY == 'true' && vars.COO_BACKUP_SCHEDULE_ENABLED == 'true'))
+    environment: coo-backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install encryption and external storage client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age rclone
+          docker pull postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+      - name: Encrypted logical export and read-back verification
+        env:
+          PGPASSWORD: ${{ secrets.COO_BACKUP_DB_PASSWORD }}
+          COO_BACKUP_RECIPIENT: ${{ vars.COO_BACKUP_RECIPIENT }}
+          COO_BACKUP_RCLONE_CONFIG: ${{ secrets.COO_BACKUP_RCLONE_CONFIG }}
+        run: bash scripts/backup-working-db.sh

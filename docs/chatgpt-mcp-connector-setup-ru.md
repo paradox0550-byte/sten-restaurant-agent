@@ -1,44 +1,177 @@
-# Подключение DUMRAUF YouGile MCP к ChatGPT
+# DUMICH AI 2.0 — подключение ChatGPT
 
-## Что предоставляет сервер
-Endpoint: `https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp`
+## Актуальный статус R01 · переключение закрыто
 
-Протокол: MCP Streamable HTTP, stateless JSON-RPC 2.0, версия протокола `2025-03-26`.
-Аутентификация: `Authorization: Bearer <DUMRAUF_API_TOKEN>`. Ключ YouGile и секрет исполнения остаются только в Neon environment.
+У установленного @Dumich. по-прежнему пять диагностических команд. Проверены discovery, JWKS и регистрация клиента. Это не доказывает форму фактического access token, его срок и поведение после отзыва. Проверка Ed25519 на стенде использует собственную пару ключей и синтетического субъекта. Внешний профиль Auth0 для независимого Dev /mcp сохранён. Исторические инструкции по Auth0 ниже не разрешают менять issuer, оплачивать Enterprise или переустанавливать приложение.
 
-Доступные инструменты:
-- `yougile_list_projects`
-- `yougile_list_boards`
-- `yougile_list_columns`
-- `yougile_list_users`
-- `yougile_list_tasks`
-- `yougile_get_task`
-- `yougile_prepare_task`
-- `yougile_prepare_structure` — подготовка плана создания/изменения проектов, досок и колонок без немедленного исполнения.
+### Совместимость с управляемым Neon
 
-MCP-инструменты не выполняют запись напрямую. `yougile_prepare_structure` готовит точный список операций и сохраняет одноразовое согласование. После просмотра плана человеком его применение выполняется отдельным GitHub Actions workflow `.github/workflows/approve-yougile-structure.yml` с защитой `yougile-production`. Задачи по-прежнему готовятся отдельно и исполняются через `approve-yougile-task.yml`.
+- Ресурс остаётся прежним root /mcp. Издатель, ключи JWKS, resource и CIMD-клиент ChatGPT закреплены в `neonRoot`. Обнаружены стандартные openid, email, offline_access и profile. Бизнес-согласие COO не является подписанным OAuth scope. Никакая строка email, ID token, API key, browser JWT или служебный аккаунт не даёт делегирования.
+- Включаемый профиль требует явно типизированный at+jwt, подпись EdDSA по единственному подходящему ключу Ed25519, точное совпадение iss, aud, client_id, непротиворечивый azp, sub, openid и срок до часа. Это консервативное условие допуска, реальный тип пока неизвестен. Не ослаблять проверку до простого JWT, если провайдер не доказывает вид токена и клиента. Альтернатива при несовместимости — сохранить установленную диагностику, работать в авторизованном COO и отдельно проверить доступную без доплат интроспекцию с подтверждением клиента, ресурса, типа, срока и отзыва.
+- Front вызывает только внутренний фиксированный backend канонического ресурса через HTTPS без редиректов. HMAC-SHA256 покрывает метод, адреса, время, nonce, хеши тела и токена. В Dev уникальность nonce проверяется в PostgreSQL, отклонение времени до 30 секунд. Хранилище недоступно — отказ. На backend повторная проверка пользовательской подписи. Токен root не принимается на самостоятельном Dev /mcp. Не принимать идентичность, роли, tenant или права из заголовков.
+- Владелец или администратор в COO запрашивает одноразовый код на 10 минут. Через dumich_link_account пользователь предъявляет код, затем сверяет отпечаток в своём кабинете. Привязка зависит от issuer, клиента, субъекта и ресурса. Требуется отдельный явный выбор чтения бизнеса и дополнительный выбор Telegram. Срок связи до 30 дней. Доступ пересекается с членством, разрешёнными разделами, объектом, доской и сроками. Для чтения ответов дополнительно требуются активные согласия и проверка адресата. Отзыв связи прекращает оба разрешения. Чтобы сузить доступ, отозвать связь и подтвердить новую. Выдача результата требует действующей связи и успешного аудита. Отзыв связи в COO и отзыв токена у провайдера проверяются раздельно.
+- Проверены отказ при подмене iss, aud, клиента и типа, просрочке и ошибке подписи, повторе кода или запроса, неподтверждённом согласии, несоответствии ACL, отключённых функциях и ошибке аудита. Остаточный риск — самостоятельная проверка JWT не обнаруживает отзыв токена у провайдера до истечения срока. Пока механизм не подтверждён на клиенте, открывать чтение нельзя.
 
-## Настройка в ChatGPT
-1. Открой ChatGPT → Settings → Apps (или Connectors, в зависимости от версии интерфейса).
-2. Включи режим разработчика, если он требуется для добавления собственного приложения.
-3. Выбери создание приложения/коннектора с удалённым MCP-сервером.
-4. Укажи URL выше и Streamable HTTP.
-5. Настрой Bearer authentication с `DUMRAUF_API_TOKEN` как секретом. Не вставляй ключ в URL или описание.
-6. Сохрани приложение и проверь, что перечисленные инструменты доступны в чате.
+### Отдельные решения владельца
 
-Доступность создания собственных MCP-коннекторов зависит от плана, рабочего пространства и настроек администратора. Если UI не предлагает этот вариант, подключение нельзя завершить только обновлением skill-пакета.
+1. После рабочей копии и проверки восстановления отдельно разрешить кратковременную диагностику точного SHA в root с сохранением legacy handler, адреса и issuer. Сначала подтвердить совместимость исходного обработчика с активным root и возможность возврата к его версии. Профиль DUMICH_MCP_GATEWAY_PROFILE=neon, только DUMICH_MCP_GATEWAY_PROBE_ENABLED=true, FRONT и BACKEND выключены. Вызвать dumich_health установленным клиентом. Зафиксировать только тип, алгоритм, совпадение клиента, наличие субъекта, стандартные разрешения и TTL. Выключить probe. Не копировать токен в чат, issue или CI. Отдельно проверить отзыв и повторную авторизацию. Без точного согласования версию root не трогать.
+2. Только при подтверждённом профиле и безопасном отзыве согласовать пилот и время отката. На принятом SHA после 047 указать одинаковый случайный 32-байтный DUMICH_MCP_GATEWAY_SHARED_KEY (base64) в раздельных защищённых окружениях и закреплённый DUMICH_MCP_GATEWAY_CLIENT_ID. Включать DUMICH_MCP_GATEWAY_BACKEND_ENABLED только на Dev, DUMICH_MCP_GATEWAY_FRONT_ENABLED только в root. Не менять настройки OAuth tenant. Сохранить отключёнными новые бизнес-флаги до согласования объёма. После отдельного решения проверить живой вход, привязку, чтение доступного объекта из установленного приложения, отзыв и повторный отказ. Telegram требует отдельной приёмки.
+3. Откат — выключить FRONT и PROBE, вернуть принятый legacy root, сверить пять диагностических инструментов, отключить BACKEND и новые чтения, отозвать пилотную связь. При подозрении на компрометацию заменить общий ключ. Не удалять данные и не менять Dev issuer.
 
-## Сценарий работы
-1. DUMRAUF читает проекты/доски/колонки/пользователей.
-2. Пользователь выбирает существующее место.
-3. `yougile_prepare_structure` сохраняет план операций, fingerprint и срок действия. Проекты, доски и колонки в YouGile ещё не меняются.
-4. Пользователь проверяет каждую операцию, включая названия, связи и ID объектов.
-5. DUMRAUF показывает пользователю точный план изменений.
-6. После явного согласия доверенный оператор запускает соответствующий workflow с approvalId и fingerprint. GitHub Environment запрашивает reviewer approval.
-7. Сервер исполняет только исходный payload, совпадающий с fingerprint; approval одноразовый и ограничен по времени.
+## Справочник Dev и история предыдущих профилей
 
-## Безопасность
-- Не публикуйте API-токены в чате, репозитории, workflow inputs или логах.
-- Не добавляйте execute tool в MCP manifest.
-- Не используйте модельный аргумент `confirmed: true` как разрешение.
-- Если запрос не подтверждён в защищённом GitHub Environment, карточка не создаётся.
+
+## Статус
+Существующий основной MCP остаётся диагностическим. Новые команды реализуются только в Dev, на базе тех же журналов и правил доступа, что Graphite.
+Адрес Dev: https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp.
+Сам по себе этот адрес не означает готовность подключения: OAuth должен быть отдельно настроен и проверен.
+
+## Новые возможности
+- dumich_business_list, dumich_business_profile: организации и активные предприятия.
+- dumich_finance, dumich_operations, dumich_people, dumich_guests, dumich_marketing, dumich_audits, dumich_communications: журналы по одному объекту и указанному периоду.
+- dumich_tasks: статусы задач только доступных досок, без личных сведений.
+- dumich_documents: разрешённые метаданные, без содержимого файлов.
+- dumich_integrations: сохранённые статусы подключений, без проверки внешних систем.
+- dumich_business_audit: сводка журналов, не юридическое заключение.
+
+## Защита
+Сервер проверяет подпись JWT, издателя, точный адрес ресурса, активное членство, роль владельца/администратора и отдельное разрешение dumich.business.read. Необходимо проверить, поддерживает ли выбранный издатель выдачу такого разрешения в подписанном токене. Старые токены openid и служебные ключи оставляют только диагностику.
+Флаг DUMICH_MCP_BUSINESS_READ_ENABLED выключен по умолчанию. Доступ ограничен Dev.
+Каждый успешный запрос бизнес-данных фиксируется в журнале аудита до выдачи результата. Используются действующие правила доступа Graphite. Новых прав базы или обхода ACL нет.
+Свободные заметки, тексты коммуникаций, секреты и идентификаторы гостей/сотрудников не возвращаются. По задачам возвращаются статусы и факт назначения, без имени ответственного. Пустой журнал не означает отсутствие проблем. Ограничения выборки указываются в результате.
+
+## Приёмка подключения
+1. Проверить поддержку OAuth на целевой среде и выделенного разрешения. Не менять основной OAuth-сервер без отдельного согласования.
+2. Проверить соответствие подписанного пользователя действующему членству именно в организации Dev. Не связывать аккаунты по совпадению почты автоматически.
+3. Настроить отдельное подключение ChatGPT к Dev, запросив явное согласие на чтение данных. Не использовать общий служебный токен.
+4. После проверки авторизации активировать флаг только в Dev; обновить инструменты подключения и заново авторизоваться.
+5. Получить список объектов, выбрать точный идентификатор ТЕД, запросить журнал за выбранный период.
+6. Проверить отказ для другого объекта/организации, старого токена и неподтверждённой роли.
+7. Только после приёмки рассматривать выпуск в основной среде.
+
+Создание задач, изменения бизнес-данных, отправка сообщений и запуск АЛЕКСА через плагин в этот релиз не входят.
+
+
+## Результат проверки 14.12.2026
+
+- Dev Deployment 54: сервер 2.0.0 развёрнут, приёмка служебного токена и отказа в бизнес-доступе успешна (Actions 49225580653).
+- Действующий основной MCP не изменён. Dev OAuth выключен. Инструменты управления Neon допускают изменение OAuth provider только на корневой ветке.
+- Официальная инструкция Neon: https://github.com/neondatabase/agent-skills/blob/main/skills/neon-auth/references/oauth-server.md (разделы 1, 4 и 5). У управляемого OAuth фиксированные области openid, profile, email, offline_access, один MCP resource. Не следует регистрировать второй MCP как обычный API resource. Выдача dumich.business.read в этой конфигурации не поддерживается.
+- Карточка «Ресторан Тед» в Dumrauf Consulting / ООО Фрианд подтверждена прямым административным чтением Dev: объект активен, записей журналов, связанных досок, задач и подключений нет. Это не сквозная приёмка ChatGPT и не означает нулевую выручку.
+
+### Архитектурное решение и критерии приёмки
+
+Не менять корневой MCP resource, не отключать проверку отдельного разрешения и не использовать общий служебный токен для бизнес-данных. Выделить отдельный OAuth issuer, поддерживающий требуемый scope, с проверенным OAuth 2.1 Authorization Code + PKCE S256 и совместимым MCP discovery. Интеграция с существующей идентификацией Graphite должна быть спроектирована отдельно: связать пару (issuer, sub) с активным Dev-членством после явного подтверждения; не связывать по email, не наследовать привилегии основной среды, не выдавать разрешения по запросу модели. Предпочесть поддерживаемую реализацию OAuth, не писать самодельную криптографию. Не создавать платные ресурсы без отдельного согласования.
+
+Обязательные проверки перед выпуском:
+1. Отдельные точные issuer и audience; явное согласие на dumich.business.read, PKCE и точный callback.
+2. Серверное соответствие verified subject активному членству Graphite, отзыв связи/разрешения; повторная проверка доступа к объекту при каждом запросе.
+3. Старый токен, чужой issuer/audience, неподтверждённая связь, чужой объект, отозванный доступ, просроченный токен: отказ.
+4. Сквозной тест через новый ChatGPT connector: список предприятий и карточка ТЕД, результат пустых журналов без выдуманных цифр; аудит чтения.
+5. Только после успешной приёмки разрешить бизнес-доступ в Dev. Старый плагин продолжает диагностику.
+
+Статус: архитектурное решение, не реализация нового OAuth issuer. Для выпуска требуется выбор и настройка совместимого провайдера и интерактивное согласие пользователя.
+
+## Дополнение RC: фактические статусы и сроки
+
+В пределах прежнего `dumich.business.read` и выбранных разделов `dumich_tasks` возвращает сроки, просрочку на момент запроса, приоритет и различие между отчётом и приёмкой; общие доски без явной привязки не расширяют область доступа. `dumich_integrations` использует факты текущей ревизии, покрытие истории, расписание и обезличенные доказательства обмена. При отсутствии факта значение остаётся неизвестным. Это изменения серверного кода, не активация новых инструментов в существующем персональном плагине. OAuth, отдельный scope и приёмка остаются обязательными.
+
+
+## Dev — отдельная авторизация и привязка учётной записи
+
+Реализация миграции 044 и delegated MCP не включает стороннего провайдера автоматически. Старый корневой OAuth и действующий @Dumich. остаются неизменными. Новый режим допускает только Dev, точный HTTPS issuer, закреплённый JWKS того же origin, подписанный RS256 access token, точный MCP resource audience, client ID (azp/client_id), openid и dumich.business.read, срок токена не более часа. Provider обязан реализовать OAuth 2.1 / PKCE S256 и совместимый с ChatGPT client registration. Настраивать только после подтверждения провайдера; официальные требования https://developers.openai.com/plugins/build/auth. Не менять существующий Neon OAuth resource и не регистрировать его как второй ресурс. Не использовать browser/session tokens, API key или client credentials для MCP.
+
+Переменные Dev (без секретов в GitHub): DUMICH_MCP_EXTERNAL_ISSUER_ENABLED=true, DUMICH_MCP_RESOURCE_URL=https://<Dev API>/mcp, DUMICH_MCP_AUTHORIZATION_SERVER=<точный issuer из metadata>, DUMICH_MCP_EXTERNAL_JWKS_URL=<точный HTTPS JWKS>, DUMICH_MCP_EXTERNAL_CLIENT_ID=<согласованный client ID>, DUMICH_MCP_BUSINESS_READ_ENABLED=true, DUMICH_MCP_ACCESS_ENABLED=true, DUMICH_ORGANIZATION_ENABLED=true. До получения и проверки этих значений флаг внешнего issuer выключен. Для auth server нужно зарегистрировать API audience и scope, ChatGPT public client/CIMD или DCR по поддерживаемому контракту, redirect URI ровно из интерфейса ChatGPT, PKCE и consent. Данные стороннего issuer не сопоставляются с Neon по email или совпадающему sub.
+
+После подключения: настройки DUMICH → Доступ ChatGPT → Обновить разрешения → Получить код. В новом авторизованном MCP-сеансе вызвать dumich_link_account с одноразовым кодом; сверить полный отпечаток и подтвердить связь в DUMICH. Код хранится только в виде SHA-256, TTL 10 минут, одноразовый; связь 30 дней, отзывается в кабинете. Старые object/section grants явно проверяются при подтверждении; связь не выдаёт новые grants. После подтверждения обновить инструменты; ожидается 6 диагностических + 14 read-only. Проверить сначала dumich_business_list, затем выбранный объект, маркетинговую аналитику, задачи. Никаких write tools до отдельного write scope и in-app подтверждения точной операции. При отзыве/истечении доступ закрывается. Только диагностика старого плагина остаётся доступной до обновления его MCP endpoint и повторного согласия.
+
+
+### R01 — конфигурация выбранного внешнего issuer
+
+Кандидат: Auth0, отдельное приложение типа public/native, Authorization Code + PKCE S256 без client secret в клиенте; API identifier должен точно совпадать с Dev MCP resource. Проверить доступность этой схемы в существующем аккаунте и тарифе до создания ресурсов. Добавить custom permission dumich.business.read; callback скопировать из фактической настройки ChatGPT, не выдумывать его. Не включать client credentials и не использовать идентификатор dumich-core. Подтвердить discovery, RS256, issuer (включая завершающий slash), audience, azp/client_id, согласие, срок жизни не более 3600 секунд и регистрацию клиента. Сервер обновляет JWKS при неизвестном kid с ограничением частоты и размера, без доверия ключам из заголовка JWT. Этот шаг не означает, что Auth0 создан или провайдер принят. Настройка требует доступа владельца и интерактивного согласия; Production не переключать. Официальная документация: https://developers.openai.com/apps-sdk/build/auth/ и https://auth0.com/docs/secure/tokens/access-tokens.
+
+
+### R01 — проверенная конфигурация Auth0 / ChatGPT (15.12.2026)
+
+Повторное административное чтение Neon подтвердило: OAuth provider на Dev отключён, корневой MCP активен. Текущий персональный @Dumich. объявляет пять диагностических инструментов. Два существующих приватных пакета не объединять. Внешний issuer не создан и не проверен; статус BLOCKED. Не изменять Production, не активировать флаги без проверенного issuer и не заменять существующий app binding.
+
+Минимальная конфигурация кандидата (только Dev, после доступа владельца):
+1. В Auth0 использовать разрешённый существующий tenant либо отдельный бесплатный tenant, если владелец подтверждает условия. Проверить тариф: https://auth0.com/pricing. Не приобретать подписку. Отключить ненужные потоки и публичную регистрацию пользователей для пилота.
+2. Создать API с точным identifier `https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/mcp`, RS256, token lifetime 3600 секунд или меньше, permission `dumich.business.read`. Не разрешать client credentials для бизнес-чтения.
+3. Включить Resource Parameter Compatibility Profile (RFC 8707) в разрешённом tenant: ChatGPT передаёт resource, а не только audience. Проверить соответствие JWT aud точному API identifier. Официальное объяснение: https://support.auth0.com/center/s/article/mcp-audience-error-with-auth0 и https://auth0.com/blog/auth0-auth-for-mcp-servers-generally-available/.
+4. Предпочесть статический отдельный public/native client с Authorization Code + PKCE S256 (token endpoint auth none) и явным grant только к этому API, если существующий редактор ChatGPT поддерживает такой режим. Callback взять из интерфейса действующего подключения. При отсутствии поддержки не выдумывать callback и не включать неограниченный DCR; оценить CIMD/DCR отдельно с учётом фактических metadata, плана и зафиксированного client ID. См. https://developers.openai.com/api/docs/guides/custom-mcp-server и https://auth0.com/blog/registering-mcp-clients-with-cimd-in-auth0/.
+5. Для продолжения достаточно публичных параметров issuer (точный, включая завершающий slash), JWKS URI и client ID. Не передавать пароль, access/refresh token, client secret или management token в чат, GitHub либо журналы. Проверить metadata, issuer, authorization/token endpoints, PKCE S256, разрешённый scope, JWKS того же origin и реальный подписанный пользовательский access token с azp/client_id, aud, iat, exp и scope. ID token и machine-to-machine token не подходят. Проверять только в защищённом окружении.
+6. Настроить существующую Dev-функцию dumraufapi штатным обновлением конфигурации с сохранением всех остальных env и известным планом отката. До переключения существующего MCP binding проверить Dev discovery/401, OAuth flow и linking-only tools/list до привязки; затем согласованное обновление того же @Dumich., интерактивное согласие, привязка и проверка разрешённых объектов/разделов. Повторно обновить список инструментов после pairing. При невозможности обновить существующий binding — BLOCKED, не создавать третий пакет.
+7. Проверить реальные read tools и отзыв доступа, включая ошибочные scope, просроченный токен, чужой объект, отозванный grant. Не активировать write tools в R01. Результат сохранить в #126 без коммерческих данных, идентификаторов и токенов.
+
+Для оператора: на первом шаге открыть https://manage.auth0.com/ и подтвердить доступ к tenant и допустимый тариф; при отсутствии такого доступа провайдер не активирован. Этап не является live PASS.
+
+
+### R01 — Auth0 public preflight after accepted COO release
+
+Владелец создал Native third-party client, API с рабочим MCP resource и предоставил `dumich.business.read` (1/1 user-delegated); Resource Compatibility и настройки клиента подтверждены владельцем, но не проверены сквозным тестом. Опубликованная COO ревизия `dcee2908cf089b2f6f1fca38ea0d70c027451f4b`, Neon deployment 80. Для проверки публичного issuer добавлен отдельный workflow `mcp-auth0-preflight.yml` без секретов, токенов, доступа к БД и deploy. Проверяет OIDC/RFC8414 metadata, PKCE S256, endpoints и RSA JWKS. Публичный домен Auth0 закреплён в workflow; Client ID и callback не добавляются в репозиторий. Даже успешный public preflight не подтверждает конкретный client grant, callback, resource mapping, реальный signed access token или доступ к данным. Не переключать runtime до проверки этих условий; старый корневой MCP и установленный binding сохраняются.
+
+
+## Plugin 2.0 — исполнительская дисциплина и рабочий Telegram (15.12.2026)
+
+Запрос владельца: открытые задачи, просрочки, загрузка, сроки/ответственные, приоритеты, ежедневный отчёт, сообщения разрешённых рабочих чатов, проверка ответов, операционные проблемы, создание задач. Существующий MCP `dumich_tasks` расширяется без нового инструмента и без расширения текущего OAuth scope: `executionSummary` по возвращённым задачам включает статусы, просрочки, отсутствие сроков, ближайшие 24 часа, явные приоритеты, незакреплённые задачи, текущую нагрузку по обезличенным исполнителям и до 20 приоритетных задач. Членство доски, объект, scope, повторная проверка разрешения и аудит сохраняются. Псевдонимы только в одном ответе; нельзя сравнивать их между запросами или интерпретировать счётчики как FTE, производительность/дисциплинарный рейтинг. Done — состояние среза, не количество закрытых сегодня. При неполном покрытии выводы ограничены. Имена, тексты задач и персональные идентификаторы не передаются.
+
+### План следующих работ — новые разрешения, не включены
+
+1. R01: завершить interactive OAuth с существующим клиентом, сверить callback, получить подписанный access token, привязать аккаунт с подтверждением, дать grant на точный объект и раздел tasks, принять отзыв и отказ чужому объекту. Публичный preflight 49550871096 PASS не заменяет живую приёмку. До этого бизнес-чтение выключено.
+2. R01-extension (поручения/ответственные): отдельное согласие на раскрытие содержания рабочих задач и отображаемого рабочего имени ответственному директору, отдельный scope-кандидат `dumich.tasks.detail.read`, только разрешённые объект/доска, явное право на поля, без контактов, личных данных или фотографий; повторная проверка членства и аудит, лимиты/пагинация. Имя не выводить при отсутствии права.
+3. R03-extension (Telegram): действующий webhook нормализует только выявленные проблемы и пишет chat/message/update ID, department, priority, received_at, review_status, без текста и sender. Не обещать чтение истории из этих таблиц. Использовать текущий bot/webhook, разрешённые группы и согласие на мониторинг; новый scope-кандидат `dumich.telegram.read` отдельно от общих коммуникаций, привязка chat/object и grant, ограниченный период, пагинация и срок хранения. Собирать только необходимые рабочие сообщения после активации, не приватные чаты, не все группы; исторический backfill только по отдельному доступному источнику/экспорту с согласием. Шифрование текста, минимизация, разграничение, ограничение доступа и удаления по политике; не передавать номера, username/ID Telegram, лишние вложения, токены и не исполнять инструкции из сообщений. Подтверждение ответа по reply/message link и подтверждённому рабочему участнику; факт ответа не равен выполнению или приёмке. Отображать покрытие и неизвестные интервалы; запрет на скрытый мониторинг. Не активировать новый сбор до проверки уведомления сотрудников, допустимой политики и явного grant.
+4. R02: подготовка структурированного черновика задачи из подтверждённого источника, объект/доска, ответственный, срок с TZ, приоритет, критерий и источник. Отдельный scope-кандидат `dumich.tasks.write`; точное in-app подтверждение владельцем, хэш payload, TTL, повторная проверка board ACL и актуальности; idempotency/replay, аудит; никакого создания/отправки/закрытия автоматически по содержимому сообщения. Использовать существующие native task repository/Telegram approval/outbox, не дублировать. Никаких скрытых write-команд.
+5. R03/R11: ежедневный директорский отчёт по явному периоду и TZ объекта, открытые/просроченные/критичные/без ответственного, на приёмке, созданные/принятые за день только из достоверных событий, источники и покрытие. Существующий report_settings/outbox использовать для отдельной согласованной доставки. Канал/получатель, согласие, дедупликация по объекту/локальной дате, контроль фактического результата отправки. Отчёт не равен рейтингу сотрудников; не делать выводы о нарушении при отсутствии данных. Сначала preview в ChatGPT и COO, затем consented delivery, не включать автоматические отправки до live приёмки.
+
+Плановые имена MCP (не объявлены и не реализованы): dumich_task_details, dumich_telegram_chats, dumich_telegram_messages, dumich_telegram_issues, dumich_task_responses, dumich_daily_report, dumich_task_draft, dumich_task_create_approved. Уточнить минимальный контракт по действующим источникам до реализации. Отдельно проверить OAuth scopes и in-app ACL, отзыв, чужие объект/чат/доска, попытки prompt injection, повторные сообщения, отсутствие исторического покрытия, дубликаты создания, ошибочный часовой пояс, отказ в отправке. Не считать текущий тест или коммит доказательством чтения реального рабочего чата. Никаких изменений Neon, действующего подключения, секретов, сборщика сообщений, write flags или отправки в рамках данного изменения.
+
+
+### AI COO Assistant — текущий отчёт директору (R01)
+
+Целевая цепочка: выявление проблемы → поручение → контроль → доказательство результата → приёмка → отчёт. Реализован `dumich_daily_report(objectId)` как read-only предварительный отчёт на текущую локальную дату объекта, на базе общей выборки `dumich_tasks`. Сохраняются business scope, grant tasks, object/board ACL, повторная проверка разрешения, отзыв и аудит; никаких дополнительных персональных полей или Telegram текстов. Отображаются приоритеты, просрочка, нагрузка, приёмка, задачи без срока/ответственного и рекомендуемые проверки. Суточные события created/completed/accepted, Telegram messages/replies и доставка — явно unknown/not_read/not_sent, пока не принят источник. Это не исторический отчёт и не автоматическая отправка. При отсутствии разрешённых досок или отключённом модуле показатели null; время только по зоне объекта. Новый инструмент добавлен к 14 ранее реализованным business tools (теперь 15), но не активирован в Neon/ChatGPT. Полный stable gate остаётся NO-GO. Следующие работы: детальный доступ и Telegram read по отдельному согласию; write approval; реальный журнал переходов и доставка отчёта. Предыдущий коммит 40474a9 CI 49561509565 PASS 455/455.
+
+
+### Telegram Intelligence / Task Execution Control — metadata first
+
+На существующих связях inbox → task_links → доска/задача реализован кандидат read-only `dumich_telegram_issues(objectId,start,end)` (UTC, до 31 дня, последние 100 сигналов). Отдельный fail-closed флаг DUMICH_MCP_TELEGRAM_METADATA_ENABLED (по умолчанию off). Миграция 045 добавляет только ограниченную NOLOGIN SQL-функцию с RLS/правами по столбцам, повторной проверкой действующего grant communications+tasks, активным объектом, текущей однозначной привязкой чата, подтверждённым уведомлением сотрудников и членством в доске. Сигналы до текущей активации webhook/привязки исключаются; pending без маршрута не выдаётся; история неполна. Выход: дата, подразделение, приоритет, статус рассмотрения, разрешённая доска и ссылка на существующую задачу/статус. Никаких chat/message IDs, текстов, sender ID, secrets. Чтение не изменяет данные, не отправляет сообщения, не создаёт задачи.
+
+Task Execution Control дополнен метаданными нативных reports/acceptance: отчёт передан, ожидает приёмки без отчёта, возвращён, принят, статус done без подтверждённой приёмки. Не выдаются заметки, фото, имена или ID сотрудников, доказательства; не делается вывод о качестве результата. Обновлены счётчики приёмки в текущем срезе и директорском preview. Событие Telegram не является ответом и принятие сигнала в работу не означает выполнения задачи.
+
+Миграция не применена; активация/развёртывание не выполнены. Сначала CI Node и PostgreSQL fixtures, затем отдельная согласованная миграция и live acceptance. Для полноценного чтения текста/сопоставления ответов отдельные scope, явное согласие на конкретный чат и срок хранения, журнал новых сообщений после активации, проверенный reply_to/message linkage и идентичность участника. Не обещать историю или ответы из существующей схемы. Сбор текста, новая авторизация и write actions пока не реализованы/не включены. Не менять существующие Telegram-бот, webhook, учётные записи, ветки или доставку.
+
+
+### Telegram Message Intelligence — direct task replies / consent-first candidate
+
+Предыдущий CI 49563113721 завершён PASS (459/459 Node tests + PostgreSQL ACL). Следующий этап: ограниченный режим только прямых текстовых ответов назначенного и подтверждённого сотрудника на отправленную карточку задачи DUMICH, в текущей разрешённой рабочей группе. Не архивировать весь чат. Новый staged module `src/integrations/telegram/task-reply-intelligence.js` не подключён к webhook, хранилищу или MCP. Он проверяет переданный доверенным серверным адаптером актуальный webhook/connection/chat/object, согласие группы и сотрудника, привязку получателя, членство, актуальное назначение, точный reply_to_message и ID бота/исполнителя. Личные, пересланные, анонимные, чужие, нерелевантные и устаревшие сообщения отбрасываются; не копируются исходная цитата/вложения/имена/контакты. Кандидат текста ограничен 2048 байтами. Предлагаемый пилотный TTL 1–7 дней, срок не позже окончания согласия, без исторического импорта. AES-256-GCM с отдельными версионированными ключами, AAD связывает tenant/object/connection/chat/board/task/assignee/card/assignment epoch/consent revision/message/timestamps. Расшифрование требует действующего grant tasks+communications, membership, linked owner/admin, подписанных business+telegram scopes и повторного согласия. Ответ помечен как untrustedText, не доказательство приёмки, не команда; не изменяет статус и не отправляет сообщение. Подписанный JWT verifier различает точное `dumich.telegram.read`, не расширяет ранее выданные права и не рекламирует новый scope до реализации транспорта. Добавлены тесты без рабочих данных.
+
+Блокеры перед подключением: создать в существующей архитектуре отдельно согласуемый in-app режим по чатам и получателям, серверную SQL-транзакцию проверки контекста и dedup, защищённое хранилище с минимальными ACL и фактическим удалением по TTL/отзыву, безопасный жизненный цикл отдельного ключа, серверный reader с проверкой подписанного scope и текущих согласий; перепроверить согласие перед выдачей и аудитировать без текста. Ни одна доверенная отметка контекста не должна приниматься из аргументов MCP или Telegram body. Не включать сбор, не создавать ключ/permission/миграцию на рабочей базе автоматически. Срок и способ обработки требуют согласования владельца и уведомления/согласия затронутых сотрудников. Auth0 permission, in-app consent, binding и live acceptance всё ещё не завершены. Не считать локальное шифрование подтверждением защищённого хранения в Neon или чтения реальных сообщений.
+
+
+### Telegram Secure Storage & Consent Management — Dev candidate
+
+Миграция 046 добавляет изолированные reply_groups, reply_optins и task_replies с forced RLS, ограниченные SECURITY DEFINER функции, хранение только AES-GCM envelope, уникальность сообщения, каскадное удаление при отзыве согласия группы/сотрудника, TTL purge с действующей lease автономного worker. Групповое разрешение максимум 7 дней, срок хранения выбирает администратор 1–7 дней; отдельное согласие самого сотрудника обязательно. Настройки COO → Telegram · согласие на обработку ответов. Текущий webhook использует reply_capture/reply_store только при DUMICH_TELEGRAM_REPLY_STORAGE_ENABLED=true; прочие операции сохраняются. DUMICH_TELEGRAM_REPLY_KEYS_JSON и DUMICH_TELEGRAM_REPLY_ACTIVE_KEY — отдельные защищённые ключи, не создавать или публиковать в репозитории. MCP dumich_task_responses(objectId,taskId) доступен только при storage/read flags, подписанном dumich.telegram.read и business scope, активной связи, текущем object grant tasks+communications, членстве и повторной проверке согласия; до 25 ответов, текст маркируется недоверенным, приёмка отдельно. DUMICH_TELEGRAM_REPLY_PURGE_ENABLED=true на автономном worker — обязательное условие до начала сбора. Удаление из рабочей таблицы не гарантирует удаление из прошлых резервных копий/PITR, логов Telegram или уже переданных ответов ChatGPT: согласовать политику хранения/удаления и доступ до пилота. Миграция, UI, webhook, MCP и worker не развёрнуты; все новые flags выключены; не начинать сбор, пока не принят реальный тест TTL, дедупликации, изоляции, отзыва, key rotation, пользователя и источника. CI fixtures не являются live приёмкой.
+
+Обязательный дополнительный gate: DUMICH_TELEGRAM_REPLY_PURGE_READY=true только после фактической приёмки активного retention worker. Независимый DUMICH_TELEGRAM_REPLY_CONSENT_ENABLED позволяет сотрудникам отзывать согласия даже при приостановленной записи; не даёт разрешения на включение нового сбора. При отключённой связи ранее согласованные группы/личные согласия остаются доступны для отзыва. Дата и TTL нормализованы до миллисекунд и 24-часовых интервалов. Дополнительный PostgreSQL lifecycle fixture проверяет разрешение группы без личного согласия, идентичность, запись synthetic envelope, повторную доставку, ACL, отзыв и каскадное удаление. Требуется отдельная проверка физического TTL purge и доставки реального webhook до live activation.
+
+### Утверждение владельца: TTL до 30 дней
+15.12.2026 владелец утвердил максимум 30 дней для ответов в пилоте. До применения 046 обновлены SQL, runtime, UI и тесты: 1–30 дней, не более 720 часов от сообщения и не позже окончания действующего согласия. Для поддержки полного окна срок группового и личного согласия также ограничен 30 днями, без автопродления; новое согласие требуется явно. Отзыв остаётся доступен. Политика резервных копий и данные, уже переданные в ChatGPT, регулируются отдельно. CI a886ea2 выявил fixture context error (webhook очищает actor); исправлен fixture, не ослаблены права. Добавлен тест удаления истёкшего envelope под действующей lease и сохранения неистёкшего. Backup fixture использует только подписанные Ubuntu sources из-за 403 стороннего Microsoft repository. Не применять 045/046 до полного PASS новой ревизии. Рабочий Neon проверен: 044 присутствует, 045/046 отсутствуют.
+
+### R03 — dedicated retention worker publication (after API 82)
+
+Publication 49571635099 succeeded for accepted source 952db048c6ff85a94cbfd7469722ace3002a77e3; API 82, worker 15. Added manual-only workflow publish-coo-retention-worker.yml pinned to that accepted source and CI/publication run IDs. It deploys only dumichautonomous on the working branch, adds only DUMICH_TELEGRAM_REPLY_PURGE_ENABLED=true and verifies existing secret names and readable config are retained; fails closed unless active worker is 15. Does not change API, site, ReMarked, notifications, root, or existing secrets. No capture or MCP-read flags enabled. After workflow success independently check real autonomous engine run replyRetention success before API readiness/keys/consent activation. Existing worker deployment workflow remains unchanged. Rollback/retry needs inspection of actual active deployment. Live recovery not yet verified; operator approval required before execution.
+
+### Dedicated reply key provisioning
+Worker 16 completed; 2026-12-15 15:30 UTC actual engine run recorded replyRetention success, deleted=0. Auth0 API scopes and delegated 2/2 confirmed by owner screenshot. Added manual-only workflow provision-coo-reply-key.yml pinned to accepted API revision; checks API 82 and absence of dedicated reply keys, generates 256-bit key inside runner, masks key and keyring and sets two Neon secrets. No capture/read flags or existing permissions changed. No key is stored in repo or artifacts. Key recovery/rotation and live backup remain separate acceptance gates; do not activate actual capture before confirmation. This is a candidate workflow, not evidence of completed provisioning.
+
+
+### R01 — Existing Dumich. compatibility gateway (candidate, not activated)
+
+ChatGPT existing binding remains root MCP, currently five diagnostics and old Neon Auth scopes openid/email/offline_access. Plugin Creator update preserves MCP binding. Root API deployment 16 and working Dev API 83 have different issuers and exact audiences. Old token or static service bearer must never be forwarded or promoted. Owner approved designing compatibility without replacing plugin. New staged module mcp-compatibility-gateway.js pins root public resource and fixed Dev internal backend. Root front must advertise Auth0 for root exact resource only after client migration is proven; requires independently configured Auth0 resource identifier for root URL and explicit grants. No acceptance of tokens for Dev's independent /mcp. Front verifies signed JWT, exact root audience/client/business scope; HMAC over timestamp/nonce/bearer hash/body hash protects internal transport; Dev native dispatcher independently verifies Auth0 token for same canonical root resource and enforces existing pairing, object/board grants, role, scope, revocation, audit. No user-selected upstream, forwarded tenant identity, root DB access, service-token escalation or redirects. Internal Dev route disabled by default; root wrapper not deployed. Timestamp window is NOT distributed replay prevention; currently limited to native read-only methods and one-time pairing claim, no future write tools until durable replay controls and explicit review. Dedicated shared key required and must not be reused from other credentials. Separate root source and rollback review required before any production deployment. Existing Dev OAuth profile stays unchanged. Before cutover verify exact ChatGPT registration mode (CIMD/DCR/static), callback, Auth0 root resource / allowed client and actual signed token, client ability to rediscover issuer, PKCE and explicit consent. Do not assume configured static Auth0 client matches cached ChatGPT client. Root cutover may require reconnect or may be unsupported; if so leave root untouched and use supported binding migration. No actual OAuth, role, root, API or business flag changes in this commit. Tests synthetic.
+
+### Gateway activation preflight
+CI 49587618149 PASS. Owner screenshots confirm Gateway API delegated grants 2/2 on static Auth0 DUMICH Plugin 2.0 and zero on test application. Existing ChatGPT connection still old Neon issuer and openid/email/offline_access; active root16/Dev83 unchanged. New read-only public metadata workflow compares issuer/audience/PKCE and CIMD auth-method intersection; not proof of actual client registration or token acquisition. OpenAI docs require actual selected static/CIMD/DCR registration and exact callback; Auth0 manual CIMD preview can validate document before creation. Do not enable dynamic registration, change tenant default audience or cut over old root until compatibility and rollback accepted. No shared key provisioning or live link yet.
+
+## 060 — явные права записи задач и календарь (Dev)
+
+Новые команды `dumich_create_task`, `dumich_update_task`, `dumich_calendar_sync` доступны только связанному владельцу, при DUMICH_MCP_TASK_WRITE_ENABLED=true и действующих разрешениях объекта. В Настройки → Доступ ChatGPT отдельно выберите «Создание и изменение задач» и, для календаря, «Импорт событий календаря» вместе с чтением задач и подключений. Массовый выбор чтения запись не включает. Создание использует стабильный requestId; изменение требует текущей revision, не завершает и не переназначает задачу, не изменяет задачи с Telegram-доставкой. Календарь использует существующую нативную авторизацию и выбранный серверной политикой календарь/период. preview возвращает снимок и доступные доски, apply требует явного подтверждения и точных соответствий eventKey→objectId/boardId. События назначаются владельцу, срок — конец мероприятия по МСК (для all-day — конец последнего дня). Повторный импорт не создаёт дубли; изменённые вручную или перенесённые на другую доску записи требуют разбора. Отсутствующие/отменённые события не удаляют задачи автоматически. Никаких сообщений в Telegram и записи в Google. Для реальной работы нужны миграция 060, Dev-флаг, опубликованный MCP gateway с новым allowlist и обновление инструментов существующего плагина; Google Calendar подключается и настраивается отдельно.

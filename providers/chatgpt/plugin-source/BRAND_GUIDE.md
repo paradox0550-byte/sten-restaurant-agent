@@ -3,6 +3,8 @@
 ## Brand architecture
 - Product brand: DUMICH AI.
 - Product positioning: AI Management Partner.
+- Operational workspace: Dumich COO (formerly Graphite).
+- ChatGPT plugin: @Dumich.
 - Digital colleague: ALEX.
 - First specialist domain: HoReCa. The platform identity must remain suitable for other industries.
 - Author / rightsholder attribution: Думрауф Александр Сергеевич, where legally applicable.

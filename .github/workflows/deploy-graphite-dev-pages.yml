@@ -1,104 +1,16 @@
-name: DUMICH Graphite — Accepted Dev release via Main Pages
-
+name: Legacy Main Pages — retired
+# Do not republish a Dev-bound frontend when main receives a consolidation commit.
+# Dev is published by publish-graphite-dev-site.yml. A distinct Production
+# publication must be implemented and accepted with the Production API and auth.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "frontend/**"
-      - "src/finance/**"
-      - "scripts/build-graphite-pages.sh"
-      - "design-system/**"
-      - "app-shell/**"
-      - ".github/workflows/deploy-graphite-dev-pages.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: dumich-graphite-pages
-  cancel-in-progress: true
-
 jobs:
-  build:
-    if: github.ref == 'refs/heads/main'
+  retired:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout immutable accepted Dev frontend revision
-        uses: actions/checkout@v4
-        with:
-          ref: aac24922d4b6f8d847cd7d1c014ffabeda63c36b
-          persist-credentials: false
-
-      - name: Configure GitHub Pages
-        id: pages
-        uses: actions/configure-pages@v5
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm install --no-audit --no-fund
-      - run: bash scripts/build-graphite-pages.sh
-      - name: Verify accepted Dev build
+      - name: Refuse legacy publication
         run: |
-          set -euo pipefail
-          jq -e '.sha == "aac24922d4b6f8d847cd7d1c014ffabeda63c36b" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech" and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth"' _site/version.json
-          test -s _site/graphite-v2.css
-          test -s _site/task-boards.css
-          grep -Fq 'graphite-v2.css?v=aac24922d4b6f8d847cd7d1c014ffabeda63c36b' _site/index.html
-          grep -Fq 'function reportsPage' _site/app.js
-          test -s _site/frontend/business-ui.js
-          test -s _site/frontend/business-workspaces.js
-          grep -Fq 'function businessPage' _site/app.js
-          grep -Fq 'Электронная почта' _site/app.js
-          grep -Fq 'ПОМОЩНИК В УПРАВЛЕНИИ' _site/app.js
-          grep -Fq 'Доля себестоимости' _site/frontend/business-workspaces.js
-          grep -Fq 'id="build-identity" style="display:none"' _site/index.html
-          grep -Fq 'data-business-save' _site/frontend/business-ui.js
-          grep -Fq 'data-company-form' _site/app.js
-          grep -Fq 'data-yandex-signin' _site/app.js
-          grep -Fq 'yandexAuthEnabled: true' _site/index.html
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy Main Graphite to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-      - name: Verify published domain and build identity
-        env:
-          EXPECTED_SHA: aac24922d4b6f8d847cd7d1c014ffabeda63c36b
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 12); do
-            if curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/version.json?v=$EXPECTED_SHA" -o /tmp/dumich-version.json && \
-               curl --fail --silent --show-error --max-time 20 -H 'Cache-Control: no-cache' "https://app.dumrauf.online/?v=$EXPECTED_SHA" -o /tmp/dumich-index.html && \
-               jq -e --arg sha "$EXPECTED_SHA" '.sha == $sha and .neonAuthBaseUrl == "https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth" and .apiBaseUrl == "https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech"' /tmp/dumich-version.json && \
-               grep -Fq "name=\"dumich-build\" content=\"$EXPECTED_SHA\"" /tmp/dumich-index.html && \
-               grep -Fq 'https://ep-royal-mountain-bg0ntrfi.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' /tmp/dumich-index.html && \
-               grep -Fq 'yandexAuthEnabled: true' /tmp/dumich-index.html && \
-               grep -Fq "graphite-v2.css?v=$EXPECTED_SHA" /tmp/dumich-index.html && \
-               curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/graphite-v2.css?v=$EXPECTED_SHA" -o /tmp/dumich-v2.css && \
-               grep -Fq '#13C8BE' /tmp/dumich-v2.css && \
-               curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/task-boards.css?v=$EXPECTED_SHA" -o /tmp/dumich-task-boards.css && \
-               grep -Fq '.task-board' /tmp/dumich-task-boards.css && \
-               curl --fail --silent --show-error --max-time 20 "https://app.dumrauf.online/frontend/business-ui.js?v=$EXPECTED_SHA" -o /tmp/dumich-business-ui.js && \
-               grep -Fq 'data-business-save' /tmp/dumich-business-ui.js; then
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "::error::Published domain does not match expected Graphite build"
+          echo "::error::Retired Main Pages workflow. Use the accepted Dev pipeline or an explicitly approved future Production pipeline."
           exit 1

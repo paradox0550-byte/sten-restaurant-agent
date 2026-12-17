@@ -35,25 +35,25 @@ createServer(async (req, res) => {
     }
     if(req.method!=="GET"){res.writeHead(405).end();return;}
     let pathname = decodeURIComponent(url.pathname);
-    if (pathname === "/vendor/exceljs.min.js") pathname = "/node_modules/exceljs/dist/exceljs.min.js";
-    if (pathname === "/app.js") pathname = "/frontend/app.js";
-    if (pathname === "/styles.css") pathname = "/frontend/styles.css";
-    if (pathname === "/" || !extname(pathname)) {
-      pathname = "/frontend/index.html";
-    } else if (pathname === "/frontend" || pathname === "/frontend/") {
-      pathname = "/frontend/index.html";
+    const built = process.env.DUMICH_PREVIEW_BUILT === "1";
+    const staticRoot = built ? resolve(root,"_site") : root;
+    // Only known application routes and public assets are served. Local fixture APIs
+    // remain loopback-only and are never copied into the deployed Pages artifact.
+    const isRoute=/^\/(?:home|analytics|objects|tasks|integrations|finance|knowledge|guests|alex|settings|operations|people|marketing|audits|communications)\/?$/.test(pathname);
+    const routeShell=isRoute&&built?pathname.replace(/\/$/,"")+"/index.html":null;
+    if(pathname==="/"||isRoute)pathname="/index.html";
+    if(!/^\/(?:index\.html|app\.js|styles\.css|task-boards\.css|graphite-v2\.css|vendor\/exceljs\.min\.js|design-system\/(?:tokens|components|responsive)\.css|frontend\/(?:finance-input|finance-periods|finance-periods-ui|management-overview|guest-analytics|premium-bonus-import|business-ui|business-workspaces|marketing-ui|product-identity)\.js|src\/integrations\/loyalty\/(?:historical-analytics|marketing-planner)\.js|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js)$/.test(pathname)){res.writeHead(404).end();return;}
+    const isIndex=pathname==="/index.html";
+    if(!built){
+      if(pathname==="/vendor/exceljs.min.js")pathname="/node_modules/exceljs/dist/exceljs.min.js";
+      else if(/^\/(?:index\.html|app\.js|styles\.css|task-boards\.css|graphite-v2\.css)$/.test(pathname))pathname="/frontend"+pathname;
     }
-
-    if(!/^\/(?:frontend\/(?:index\.html|app\.js|styles\.css|finance-input\.js)|design-system\/(?:tokens|components|responsive)\.css|src\/finance\/(?:normalize|pnl|iiko-olap-profiles|investment-model)\.js|node_modules\/exceljs\/dist\/exceljs\.min\.js)$/.test(pathname)){res.writeHead(404).end();return;}
-    const file = resolve(root, "." + pathname);
-    if (file !== root && !file.startsWith(root + sep)) {
-      res.writeHead(403).end("Forbidden");
-      return;
-    }
+    const file=resolve(staticRoot,"."+(routeShell||pathname));
+    if(!file.startsWith(staticRoot+sep)){res.writeHead(403).end();return;}
     const info = await stat(file);
     if (!info.isFile()) throw new Error("Not a file");
     let body = await readFile(file);
-    if(pathname==="/frontend/index.html"&&url.searchParams.get("fixture")==="1"){body=Buffer.from(body.toString("utf8").replace(/<link[^>]+https:\/\/fonts\.[^>]+>\s*/g,""));}
+    if(isIndex&&url.searchParams.get("fixture")==="1"){body=Buffer.from(body.toString("utf8").replace(/<link[^>]+https:\/\/fonts\.[^>]+>\s*/g,""));}
     res.writeHead(200, {
       "Content-Type": mime[extname(file)] || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",

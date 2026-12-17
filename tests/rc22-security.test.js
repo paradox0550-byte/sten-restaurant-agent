@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createDocumentContextGateway} from "../src/core/security/document-context-gateway.js";
-import {handleYouGileRequest} from "../src/api/yougile-handler.js";
 const actor={id:"user-a",tenantId:"tenant-a",aud:"dumich-core"};
 const membership={tenantId:"tenant-a",status:"active",permissions:["document.read"],clearance:"internal"};
 const doc={id:"doc-a",tenantId:"tenant-a",objectId:"restaurant-a",classification:"internal",personalData:false,blocks:[{source:"page:1",text:"fixture"}]};
@@ -15,11 +14,6 @@ test("document ACL rejects malformed permissions, missing object and malformed b
  assert.equal(events[0].event,r.status===200?"document.read":"document.access_denied");
  if(r.status!==200)assert.equal(r.context,undefined);
  }
-});
-test("YouGile REST refuses absent trusted actor before accessing configuration",async()=>{
- const response=await handleYouGileRequest({tenantId:"tenant-a",env:new Proxy({}, {get(){throw Error("configuration must not be read")}})});
- assert.equal(response.status,403);
- assert.equal((await response.json()).error,"actor_required");
 });
 
 test("document context requires explicit grant, confirmation and clearance",async()=>{

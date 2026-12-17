@@ -1,0 +1,40 @@
+name: Graphite 2.0 browser acceptance
+on:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: ['frontend/**','design-system/**','scripts/build-graphite-pages.sh','tests/browser/**','.github/workflows/graphite-v2-browser.yml']
+  pull_request:
+    branches: [dev/dumich-1.1-universal]
+    paths: ['frontend/**','design-system/**','scripts/build-graphite-pages.sh','tests/browser/**','.github/workflows/graphite-v2-browser.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: bash scripts/build-graphite-pages.sh
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Test built site with isolated fixture
+        run: |
+          DUMICH_PREVIEW_BUILT=1 node frontend/preview-server.mjs > /tmp/graphite-fixture.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:4173/index.html >/dev/null && break; sleep 1; done
+          curl -fsS -H 'X-Local-Preview: 1' -H 'Authorization: Bearer fixture-manager' http://127.0.0.1:4173/__local/unified/fact | jq -e '.mode=="synthetic" and .finding.delta==5' >/dev/null
+          npx playwright test tests/browser/graphite.spec.cjs --workers=1
+      - name: Upload synthetic director workspace previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coo-redesign-preview
+          path: test-results/coo-redesign/
+          if-no-files-found: ignore

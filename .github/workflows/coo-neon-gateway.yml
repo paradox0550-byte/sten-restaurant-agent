@@ -1,0 +1,89 @@
+name: COO Neon gateway
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        required: true
+        type: choice
+        options: [activate, rollback]
+      revision:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: dumich-graphite-pages
+  cancel-in-progress: false
+jobs:
+  gateway:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal' && github.sha == inputs.revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e3841a34e859094122314290a029845985842240
+          path: legacy
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare pinned Agent release
+        working-directory: legacy
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Build and verify both sides before activating
+        if: inputs.operation == 'activate'
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund
+          npm run build:knowledge-core
+          node --test tests/mcp-compatibility-gateway.test.js tests/mcp-delegated.test.js tests/dumich-mcp-business.test.js
+          cp src/api/mcp-delegated-auth.js legacy/src/api/
+          node --input-type=module <<'JS'
+          import fs from "node:fs";
+          const source=fs.readFileSync("src/api/mcp-compatibility-gateway.js","utf8");
+          const front=source.split("// Backend is a private implementation route")[0].replace(/^import .*mcp-delegated-link.*$/m,"");
+          if(!front.includes("export async function handleGatewayFront")||front.includes("handleDelegatedMcp"))throw Error("Unexpected gateway source");
+          fs.writeFileSync("legacy/src/api/mcp-compatibility-gateway.js",front);
+          const file="legacy/functions/dumrauf-api.mjs";
+          const entry=fs.readFileSync(file,"utf8");
+          if(!entry.includes("async function handler(request) {"))throw Error("Unexpected entry");
+          fs.writeFileSync(file,'import {handleGatewayFront} from "../src/api/mcp-compatibility-gateway.js";\n'+entry.replace("async function handler(request) {",`async function handler(request) {
+            const responseFromGateway=await handleGatewayFront({request,env:process.env});
+            if(responseFromGateway)return responseFromGateway;`));
+          JS
+          node --check legacy/functions/dumrauf-api.mjs
+          node --check legacy/src/api/mcp-compatibility-gateway.js
+      - name: Activate Dev backend then Agent on existing URL
+        if: inputs.operation == 'activate'
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev/dumich-1.1-universal" --jq .object.sha)" = "$GITHUB_SHA"
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          opts=(--project-id rough-cherry-52252655 --src functions/dumrauf-api.mjs --env DUMICH_MCP_GATEWAY_PROFILE=neon --env DUMICH_MCP_GATEWAY_CLIENT_ID=https://chatgpt.com/oauth/client.json --env "DUMICH_MCP_GATEWAY_SHARED_KEY=$key")
+          npx --yes neon@latest functions deploy dumraufapi --branch br-icy-union-bg1psn45 "${opts[@]}" --env DUMICH_MCP_GATEWAY_BACKEND_ENABLED=true --env DUMICH_MCP_EXTERNAL_ISSUER_ENABLED=true --env DUMICH_MCP_ACCESS_ENABLED=true --env DUMICH_MCP_BUSINESS_READ_ENABLED=true
+          url=https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech/internal/mcp-compatibility
+          ready=false
+          for i in {1..30}; do
+            if test "$(curl -sS --max-time 10 -o /tmp/gateway-check -w '%{http_code}' -X POST "$url")" = 401 && jq -e '.error=="gateway_denied"' /tmp/gateway-check; then ready=true; break; fi
+            sleep 5
+          done
+          jq -e '.error=="gateway_denied"' /tmp/gateway-check
+          test "$ready" = true
+          cd legacy
+          npx --yes neon@latest functions deploy dumraufapi --branch br-royal-moon-bgg0di2k "${opts[@]}" --env DUMICH_MCP_GATEWAY_FRONT_ENABLED=true --env DUMICH_MCP_GATEWAY_PROBE_ENABLED=false
+      - name: Publish only the Agent function
+        if: inputs.operation == 'rollback'
+        working-directory: legacy
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          npx --yes neon@latest functions deploy dumraufapi --project-id rough-cherry-52252655 --branch br-royal-moon-bgg0di2k --src functions/dumrauf-api.mjs

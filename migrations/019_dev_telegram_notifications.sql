@@ -1,0 +1,14 @@
+BEGIN;
+SET LOCAL search_path=pg_catalog;
+CREATE TABLE dumich_telegram.recipients(tenant_id text NOT NULL,actor_id text NOT NULL,chat_id text NOT NULL CHECK(chat_id ~ '^[0-9]{1,20}$'),opted_in boolean NOT NULL DEFAULT false,PRIMARY KEY(tenant_id,actor_id),UNIQUE(chat_id));
+CREATE TABLE dumich_telegram.report_settings(tenant_id text PRIMARY KEY,director_id text NOT NULL,timezone text NOT NULL,report_time time NOT NULL DEFAULT '09:00',enabled boolean NOT NULL DEFAULT false);
+CREATE TABLE dumich_telegram.outbox(tenant_id text NOT NULL,id uuid NOT NULL,dedup_key text NOT NULL,recipient_id text NOT NULL,kind text NOT NULL CHECK(kind IN ('assigned','reminder','overdue','escalation','daily_report')),body text NOT NULL CHECK(length(body) BETWEEN 1 AND 4000),state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','claimed','sent','failed','uncertain','cancelled')),available_at timestamptz NOT NULL DEFAULT now(),claimed_at timestamptz,finished_at timestamptz,PRIMARY KEY(tenant_id,id),UNIQUE(tenant_id,dedup_key));
+CREATE INDEX telegram_outbox_pending ON dumich_telegram.outbox(available_at) WHERE state='pending';
+ALTER TABLE dumich_telegram.recipients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_telegram.recipients FORCE ROW LEVEL SECURITY;
+ALTER TABLE dumich_telegram.report_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_telegram.report_settings FORCE ROW LEVEL SECURITY;
+ALTER TABLE dumich_telegram.outbox ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dumich_telegram.outbox FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON dumich_telegram.recipients,dumich_telegram.report_settings,dumich_telegram.outbox FROM PUBLIC,dumich_app_dev;
+COMMIT;

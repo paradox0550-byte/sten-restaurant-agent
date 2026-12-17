@@ -1,6 +1,6 @@
 {
   "name": "dumich-ai",
-  "version": "1.0.8",
+  "version": "1.1.0-rc.1",
   "private": false,
   "type": "module",
   "description": "DUMICH AI — AI Management Partner. HoReCa is the first specialist domain.",
@@ -12,7 +12,8 @@
     "package:source": "node scripts/create-source-archive.js",
     "build:chatgpt-plugin": "node scripts/build-chatgpt-plugin.js",
     "validate:proofs": "node src/evidence/proof-cli.js",
-    "validate:chatgpt-project": "node scripts/validate-chatgpt-project-pack.js"
+    "validate:chatgpt-project": "node scripts/validate-chatgpt-project-pack.js",
+    "build:knowledge-core": "node scripts/knowledge-core-source.js"
   },
   "engines": {
     "node": ">=18"
@@ -32,7 +33,9 @@
   "overrides": {
     "exceljs": {
       "uuid": "11.1.1",
-      "unzipper": "0.12.4"
+      "unzipper": "0.12.5",
+      "archiver": "7.0.1",
+      "glob": "15.0.5"
     }
   }
 }

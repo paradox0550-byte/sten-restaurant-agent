@@ -1,0 +1,40 @@
+name: Dumich COO — Gateway OAuth preflight
+on:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: [.github/workflows/mcp-gateway-oauth-preflight.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Compare live resource metadata and OAuth client capabilities
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const root="https://br-royal-moon-bgg0di2k-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech";
+          const dev="https://br-icy-union-bg1psn45-dumraufapi.compute.c-9.eu-central-1.aws.neon.tech";
+          const issuer="https://dev-6a437yq7qgocmjgs.us.auth0.com/";
+          async function get(url){
+            const r=await fetch(url,{headers:{accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
+            if(!r.ok||!r.body)throw Error("HTTP "+r.status+" from "+new URL(url).hostname);
+            const reader=r.body.getReader(),chunks=[];let n=0;
+            try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;if(n>65536){await reader.cancel();throw Error("oversize metadata");}chunks.push(value);}}finally{reader.releaseLock();}
+            return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          }
+          const check=(v,m)=>{if(!v)throw Error(m);};
+          const [old,working,auth,cimd]=await Promise.all([get(root+"/.well-known/oauth-protected-resource/mcp"),get(dev+"/.well-known/oauth-protected-resource/mcp"),get(issuer+".well-known/oauth-authorization-server"),get("https://chatgpt.com/oauth/client.json")]);
+          check(old.resource===root+"/mcp","Root audience mismatch");
+          check(working.resource===dev+"/mcp","Dev audience mismatch");
+          check(working.authorization_servers?.includes(issuer),"Dev issuer mismatch");
+          check(auth.issuer===issuer&&auth.authorization_endpoint===issuer+"authorize"&&auth.token_endpoint===issuer+"oauth/token","Auth0 endpoint mismatch");
+          check(auth.code_challenge_methods_supported?.includes("S256"),"Missing PKCE");
+          check(cimd.client_id==="https://chatgpt.com/oauth/client.json","ChatGPT metadata ID mismatch");
+          const methods=cimd.token_endpoint_auth_methods_supported??[cimd.token_endpoint_auth_method];
+          const common=methods.filter(m=>auth.token_endpoint_auth_methods_supported?.includes(m));
+          console.log(JSON.stringify({rootIssuer:old.authorization_servers,devIssuer:working.authorization_servers,auth0CimdAdvertised:auth.client_id_metadata_document_supported===true,auth0IssuerIdentification:auth.authorization_response_iss_parameter_supported===true,chatgptClientAuthMethods:methods,commonAuthMethods:common,stableCallbackListed:cimd.redirect_uris?.includes("https://chatgpt.com/connector_platform_oauth_redirect")===true}));
+          console.log("Public metadata only. Client registration, API grants, callback acceptance and actual user tokens NOT verified. Do not cut over on this result.");
+          NODE

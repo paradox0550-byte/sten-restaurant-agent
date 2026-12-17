@@ -1,0 +1,54 @@
+name: Secure ReMarked Dev runtime
+on:
+  push:
+    branches: [dev/dumich-1.1-universal]
+    paths: [.github/workflows/deploy-autonomous-dev.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dumich-autonomous-dev-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/dev/dumich-1.1-universal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run validate:package
+      - run: npm run scan:secrets
+      - name: Preserve existing history key and activate Dev runtime
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$NEON_API_KEY"
+          project=rough-cherry-52252655
+          branch=br-icy-union-bg1psn45
+          # Fail closed unless the CLI returns the active deployment secret names.
+          info=$(npx --yes neon@latest functions get dumichautonomous --project-id "$project" --branch "$branch" --output json)
+          names=$(printf '%s' "$info" | jq -ce '(.data // .).active_deployment.secrets | select(type=="array")')
+          for name in DUMICH_SYNC_EXEC_DATABASE_URL DUMICH_ENGINE_DATABASE_URL DUMICH_CONNECT_SCHEDULER_DATABASE_URL DUMICH_NOTIFY_DATABASE_URL DUMICH_CONNECT_KEYS_JSON; do
+            printf '%s' "$names" | jq -e --arg n "$name" 'index($n)!=null' >/dev/null
+          done
+          args=()
+          if ! printf '%s' "$names" | jq -e 'index("DUMICH_REMARKED_HISTORY_KEY")!=null' >/dev/null; then
+            key=$(openssl rand -hex 32)
+            echo "::add-mask::$key"
+            args+=(--env "DUMICH_REMARKED_HISTORY_KEY=$key")
+          fi
+          npx --yes neon@latest functions deploy dumichautonomous --project-id "$project" --branch "$branch" --src functions/dumich-autonomous.mjs "${args[@]}" --env DUMICH_REMARKED_HISTORY_ENABLED=true --env DUMICH_REMARKED_HISTORY_DAYS=30 --env DUMICH_CONNECT_REMARKED_ENABLED=true --env DUMICH_CONNECT_SCHEDULER_ENABLED=true --env DUMICH_IIKO_ENABLED=false --env DUMICH_TELEGRAM_DISPATCH_ENABLED=true --env DUMICH_AUTONOMOUS_HEALTH_ENABLED=false --env DUMICH_CONNECT_NOTIFY_WORKER_ENABLED=false
+          unset key args info
+      - name: Reject unauthenticated execution
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' -X POST https://br-icy-union-bg1psn45-dumichautonomous.compute.c-9.eu-central-1.aws.neon.tech/tick -H 'Content-Type: application/json' -d '{}')
+          test "$status" = 401

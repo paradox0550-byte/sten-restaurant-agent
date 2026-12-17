@@ -1,0 +1,107 @@
+{
+  "version": "1.1.0",
+  "releaseState": "NO-GO",
+  "scope": "full-master-plan",
+  "approvedByOwner": false,
+  "stages": [
+    {
+      "id": "R00",
+      "status": "technical-pass",
+      "remaining": "Installed skill sources checked. Owner review of COO branding and plugin 2.0 RC update pending.",
+      "evidence": []
+    },
+    {
+      "id": "R01",
+      "status": "blocked",
+      "remaining": "Signed synthetic Neon profile, local consent, nonce and audit tested. Real token type, client binding, revocation and installed-client reads still unverified. No root switch.",
+      "evidence": []
+    },
+    {
+      "id": "R02",
+      "status": "blocked",
+      "remaining": "Native preview, dispatch and lifecycle events tested. R01, separate scoped MCP write and confirmed batch operations pending.",
+      "evidence": []
+    },
+    {
+      "id": "R03",
+      "status": "blocked",
+      "remaining": "Synthetic card, direct reply, acceptance, rotation, expiry and revocation tested. Live group and individual consent, board, delivery, recovery and owner acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R04",
+      "status": "blocked",
+      "remaining": "iiko contract credentials and independently reconciled finance reports pending.",
+      "evidence": []
+    },
+    {
+      "id": "R05",
+      "status": "blocked",
+      "remaining": "Partial ReMarked history and internal comparison only. Complete available coverage, independent reconciliation, bookings/UTM and supplier contracts pending.",
+      "evidence": []
+    },
+    {
+      "id": "R06",
+      "status": "blocked",
+      "remaining": "Selected read preview code; explicit scoped OAuth and real document runtime acceptance pending. Native XLSX cloud content unavailable.",
+      "evidence": []
+    },
+    {
+      "id": "R07",
+      "status": "blocked",
+      "remaining": "Selected plain-text preview code; dedicated work account, scoped OAuth and operational workflow acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R08",
+      "status": "blocked",
+      "remaining": "Read-only calendar and scoped cursor; live authorized calendar, long-term sync and write approval pending.",
+      "evidence": []
+    },
+    {
+      "id": "R09",
+      "status": "blocked",
+      "remaining": "Local import only; supplier API contract and consented sample pending.",
+      "evidence": []
+    },
+    {
+      "id": "R10",
+      "status": "blocked",
+      "remaining": "161 canonical records and 28 skill sources checked. Expert review and real ALEX/plugin acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R11",
+      "status": "blocked",
+      "remaining": "Browser and mobile group setup fixtures tested. Real owner, isolated tenant provisioning and pilot acceptance pending.",
+      "evidence": []
+    },
+    {
+      "id": "R12",
+      "status": "blocked",
+      "remaining": "Dedicated role prepared without login. Encrypted synthetic two-tenant restore tested. Protected live backup, recovery drill, reviewed Dev deployment and owner sign-off pending.",
+      "evidence": []
+    }
+  ],
+  "ownerApprovalReference": null,
+  "technicalCheckpoint": {
+    "sourceRevision": "f6d84793b9b8dd530d19eadc2aed43c0186ab09c",
+    "publishedDevRevision": "952db048c6ff85a94cbfd7469722ace3002a77e3",
+    "ciRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49637654966",
+    "publishedRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49571635099",
+    "browserRun": "https://github.com/paradox0550-byte/sten-restaurant-agent/actions/runs/49570927693",
+    "checkpoint": "https://github.com/paradox0550-byte/sten-restaurant-agent/issues/126#issuecomment-7750155112",
+    "note": "Verified starting SHA and its CI. Published Dev and its browser run refer to the prior deployment. Candidate SHA and run links are tracked separately in issue 126. No live acceptance implied.",
+    "devApi": 83,
+    "devWorker": 16,
+    "legacyRootApi": 16,
+    "replyRetentionHoursMax": 720,
+    "replyCollectionEnabled": false,
+    "stagedMigrations": [
+      "047",
+      "048",
+      "049"
+    ],
+    "appliedAclCorrection": "050"
+  }
+}
