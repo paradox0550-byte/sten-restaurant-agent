@@ -114,6 +114,9 @@ jobs:
               node tests/telegram-cycle.mjs "$socket/pg" cycle
             fi
           done
+          # Roll back only the disposable fixture, then assert legacy functions and backups remain.
+          docker exec -i connect-pg psql -U postgres -d neondb -v ON_ERROR_STOP=1 < docs/rollback-063-remarked-history.sql
+          docker exec connect-pg psql -U postgres -d neondb -Atc "SELECT (position('history_revision' in pg_get_functiondef('dumich_connect.history_read(uuid,bigint,date,date)'::regprocedure))=0 AND to_regclass('dumich_connect.marketing_purchases_backup_063') IS NOT NULL AND to_regclass('dumich_connect.marketing_history_days_backup_063') IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname IN ('remarked_history_generation','remarked_history_credentials') AND tgenabled<>'D'))" | grep -qx t
 
   dependency-audit:
     runs-on: ubuntu-latest

@@ -19,6 +19,13 @@ ALTER TABLE dumich_connect.marketing_purchases_backup_063 FORCE ROW LEVEL SECURI
 ALTER TABLE dumich_connect.marketing_history_days_backup_063 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dumich_connect.marketing_history_days_backup_063 FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON dumich_connect.marketing_purchases_backup_063,dumich_connect.marketing_history_days_backup_063 FROM PUBLIC;
+-- Preserve the existing encrypted backup role's read-only coverage. CI creates
+-- this role after migrations; live Dev already has it.
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='dumich_backup_read') THEN
+  GRANT SELECT ON dumich_connect.marketing_purchases_backup_063,dumich_connect.marketing_history_days_backup_063 TO dumich_backup_read;
+ END IF;
+END $$;
 ALTER TABLE dumich_connect.connections ADD COLUMN history_revision bigint;
 UPDATE dumich_connect.connections SET history_revision=revision WHERE provider='remarked';
 GRANT UPDATE(updated_at) ON dumich_connect.marketing_history_days TO dumich_connect_runtime;
