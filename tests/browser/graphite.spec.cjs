@@ -56,7 +56,7 @@ test("Every business route has a working workspace shell, no fake records or ext
  for(const m of ["operations","people","marketing","audits","communications","finance","guests"]){
   await page.goto("http://127.0.0.1:4173/"+m+"?fixture=1");
   await expect(page.locator(".business-workspace:not(.finance-periods)")).toBeVisible();
-  if(m==="finance"){await expect(page.locator(".finance-periods")).toHaveCount(0);await expect(page.locator(".section-index button")).toHaveCount(5);await page.locator('[data-scroll-section="finance-investment"]').click();await expect(page.locator("#finance-investment")).toBeFocused();await expect(page.locator("[data-finance-period-action]")).toHaveCount(0);}
+  if(m==="finance"){await expect(page.locator(".finance-periods")).toHaveCount(0);await expect(page.locator(".section-index button")).toHaveCount(6);await page.locator('[data-scroll-section="finance-investment"]').click();await expect(page.locator("#finance-investment")).toBeFocused();await expect(page.locator("[data-finance-period-action]")).toHaveCount(0);}
   await expect(page.locator('[data-business-filter="'+m+'"]')).toBeVisible();
   await expect(page.locator('[data-business-filter="'+m+'"] button')).toBeDisabled();
   await expect(page.locator(".business-record")).toHaveCount(0);
@@ -559,4 +559,63 @@ for(const [width,height,suffix] of [[1440,900,"desktop"],[430,932,"mobile"]])tes
   await expect(page.locator(anchor)).toBeVisible();
   await page.screenshot({path:"test-results/coo-redesign/"+path+"-"+suffix+".png",animations:"disabled"});
  }
+});
+
+test("Finance article dictionary and monthly plan/fact are usable without real data",async({page,context})=>{
+ const origin="http://127.0.0.1:4173";
+ await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ await page.setViewportSize({width:430,height:932});
+ await page.goto(origin+"/finance?fixture=1");
+ await expect(page.locator("#finance-catalog")).toContainText("123 базовые статьи");
+ await page.locator('[data-scroll-section="finance-catalog"]').click();
+ await expect(page.locator("#finance-catalog")).toBeFocused();
+ await page.locator("#finance-catalog summary").first().click();
+ await expect(page.locator("#finance-catalog tbody tr").first()).toBeVisible();
+ const workbookReview=await page.evaluate(async()=>{
+  const {readStenWorkbook}=await import("/frontend/finance-periods.js");
+  const wb=new globalThis.ExcelJS.Workbook(),ws=wb.addWorksheet("STEN_Export");
+  ws.getRow(4).values=["schema_version","restaurant_code","period","metric_code","section_code","article_name","plan_amount","fact_amount","unit"];
+  ws.getRow(5).values=["1.0","fixture","2025-01","ARTICLE","ВЫРУЧКА","Выручка банкетов и мероприятий",100,110,"RUB"];
+  ws.getRow(6).values=["1.0","fixture","2025-01","REVENUE_TOTAL","ВЫРУЧКА","Итого",100,110,"RUB"];
+  const file=new File([await wb.xlsx.writeBuffer()],"fixture.xlsx");
+  const result=await readStenWorkbook(file,{month:"2025-01-01",currency:"RUB",ExcelJS:globalThis.ExcelJS});
+  return {articles:result.rows.length,plan:result.rows[0].planAmount,ignored:result.ignored};
+ });
+ expect(workbookReview).toEqual({articles:1,plan:100,ignored:1});
+ await page.evaluate(async()=>{
+  const {createFinancePeriodsUI}=await import("/frontend/finance-periods-ui.js");
+  const root=document.createElement("section");root.className="workspace";root.id="synthetic-finance-monthly";document.querySelector(".main-column").append(root);
+  const objectId="10000000-0000-4000-8000-000000000001",objects=[{id:objectId,name:"Учебный объект",active:true}];let ui,posted=null;
+  const esc=x=>String(x??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  const api=async(url,opts)=>{
+   const q=new URL(url,location.origin).searchParams;
+   if(opts?.method==="POST"){posted=JSON.parse(opts.body);window.__syntheticReport=posted;return {revision:1};}
+   const month=q.get("from");return {objectId:q.get("objectId"),objects,periods:[{month,status:posted?"received":"waiting",revision:posted?1:0,operational:{days:1,expectedDays:31,currency:"RUB",taxBasis:"Без НДС",totals:{}},latest:posted?{report:posted.report}:null} ]};
+  };
+  const render=()=>{root.innerHTML=ui.panel();};
+  ui=createFinancePeriodsUI({api,escape:esc,render,epoch:()=>1,activePath:()=>"/finance",isFixture:()=>false,getRole:()=>"owner",share:()=>{}});
+  render();ui.ensure();
+ });
+ const scope=page.locator("#synthetic-finance-monthly");
+ await expect(scope.locator('[name="objectId"]')).toHaveValue("10000000-0000-4000-8000-000000000001");
+ await scope.locator('[name="month"]').fill("2025-01");
+ await scope.locator('[data-finance-period-filter] button').click();
+ await scope.getByText("Импортировать отчёт",{exact:true}).click();
+ const f=scope.locator("[data-finance-period-preview]");
+ await f.locator('[name="source"]').fill("Учебный источник");
+ await f.locator('[name="documentRef"]').fill("Тест-001");
+ await f.locator('[name="taxBasis"]').selectOption("Без НДС");
+ const groups=["revenue","cost","labor","rent","other","nonOperatingIncome","nonOperatingExpense","incomeTax"];
+ await f.locator('[name="lines"]').fill("group;article;amount;plan;code;section;reason\n"+groups.map(g=>g+";"+g+";"+(g==="revenue"?110:0)+";"+(g==="revenue"?100:0)+";fixture."+g+";Fixture;").join("\n"));
+ await f.locator('[name="note"]').fill("Учебная проверка");
+ await f.locator('[name="confirmScope"]').check();
+ await f.getByRole("button",{name:"Проверить перед импортом"}).click();
+ await expect(scope.getByRole("heading",{name:"Предварительный просмотр"})).toBeVisible();
+ await expect(scope.getByRole("columnheader",{name:"План",exact:true})).toBeVisible();
+ page.once("dialog",d=>d.accept());
+ await scope.getByRole("button",{name:"Сохранить отчёт отдельной версией"}).click();
+ await expect.poll(()=>page.evaluate(()=>window.__syntheticReport?.report?.lines?.[0]?.planAmount)).toBe(100);
+ await expect(scope).toContainText("Получен бухгалтерский отчёт");
+ expect(await page.evaluate(()=>window.__syntheticReport?.action)).toBe("import");
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });

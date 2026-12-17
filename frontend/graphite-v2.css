@@ -385,3 +385,15 @@ body{font-family:Manrope,Inter,system-ui,sans-serif}
  .workspace .business-workspace form[data-business-filter],.workspace .business-workspace form[data-business-report]{gap:8px}
  .business-workspace form[data-business-filter] input[type=date],.business-workspace form[data-business-report] input[type=date]{padding-inline:7px}
 }
+
+/* Financial article dictionary and durable plan/fact. */
+.finance-catalog{display:grid;gap:8px;min-width:0}
+.finance-catalog>h2,.finance-catalog>p{margin:0}
+.finance-catalog details{margin:0}
+.finance-catalog .finance-period-table td:nth-child(2){text-align:left;white-space:normal;min-width:180px}
+.finance-catalog .finance-period-table td:nth-child(3){white-space:normal}
+.finance-total-row{background:var(--dg-surface-2);font-weight:700}
+.finance-period-table td,.finance-period-table th{vertical-align:top}
+.finance-period-table td:first-child{min-width:180px}
+.finance-import-status{border-left:3px solid var(--coo-accent);padding:10px;background:var(--coo-accent-bg)}
+.finance-periods textarea[name=lines]{font-family:ui-monospace,monospace;font-size:12px}

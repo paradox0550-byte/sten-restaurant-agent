@@ -563,6 +563,7 @@
     "migrations/059_dev_telegram_verified_contacts.sql",
     "migrations/060_dev_mcp_task_write.sql",
     "migrations/061_dev_finance_periods.sql",
+    "migrations/062_dev_finance_article_plan.sql",
     "neon.ts",
     "package-manifest.json",
     "package.json",

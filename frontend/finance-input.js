@@ -58,9 +58,10 @@ export function mapIikoActual(report,mapping,context,signMode) {
  return result;
 }
 
-// Strict ZIP subset: no ZIP64, descriptors, encryption or overlapping entries.
+// Strict ZIP subset: no ZIP64, encryption or overlapping entries. Signed data descriptors
+// may be explicitly enabled for a normalized workbook source; verify central/local sizes and descriptor.
 // Verify actual inflated bytes before passing the same buffer to ExcelJS.
-export async function guardXlsx(buffer){
+export async function guardXlsx(buffer,{allowDescriptors=false}={}){
  const b=new Uint8Array(buffer),v=new DataView(b.buffer,b.byteOffset,b.byteLength);
  const fail=()=>{throw Error("Unsafe or unsupported XLSX archive")};
  const u16=i=>v.getUint16(i,true),u32=i=>v.getUint32(i,true);
@@ -71,13 +72,15 @@ export async function guardXlsx(buffer){
  let p=start,total=0;const ranges=[],names=new Set();
  for(let i=0;i<count;i++){
  if(p+46>e||u32(p)!==0x02014b50)fail();
- const flags=u16(p+8),method=u16(p+10),c=u32(p+20),n=u32(p+24),nl=u16(p+28),xl=u16(p+30),cl=u16(p+32),o=u32(p+42);
- if(flags&~0x800||![0,8].includes(method)||u16(p+34)||xl||p+46+nl+xl+cl>e||o+30>start||u32(o)!==0x04034b50)fail();
+ const flags=u16(p+8),descriptor=!!(flags&8),method=u16(p+10),crc=u32(p+16),c=u32(p+20),n=u32(p+24),nl=u16(p+28),xl=u16(p+30),cl=u16(p+32),o=u32(p+42);
+ if(flags&~(allowDescriptors?0x808:0x800)||![0,8].includes(method)||u16(p+34)||xl||p+46+nl+xl+cl>e||o+30>start||u32(o)!==0x04034b50)fail();
  const name=new TextDecoder("utf-8",{fatal:true}).decode(b.subarray(p+46,p+46+nl));
  if(!name||names.has(name)||name.includes("..")||name.includes("\\")||name.startsWith("/"))fail();names.add(name);
- if(u16(o+6)!==flags||u16(o+8)!==method||u32(o+18)!==c||u32(o+22)!==n||u16(o+26)!==nl||u16(o+28)!==0)fail();
+ if(u16(o+6)!==flags||u16(o+8)!==method||(!descriptor&&(u32(o+18)!==c||u32(o+22)!==n))||(descriptor&&![0,c].includes(u32(o+18)))||(descriptor&&![0,n].includes(u32(o+22)))||(descriptor&&![0,crc].includes(u32(o+14)))||u16(o+26)!==nl||u16(o+28)!==0)fail();
  const d=o+30+nl;if(d+c>start||!b.subarray(o+30,d).every((x,j)=>x===b[p+46+j]))fail();
- if(ranges.some(([a,z])=>o<z&&d+c>a))fail();ranges.push([o,d+c]);
+ const dataEnd=d+c,end=dataEnd+(descriptor?16:0);
+ if(end>start||(descriptor&&(u32(dataEnd)!==0x08074b50||u32(dataEnd+4)!==crc||u32(dataEnd+8)!==c||u32(dataEnd+12)!==n)))fail();
+ if(ranges.some(([a,z])=>o<z&&end>a))fail();ranges.push([o,end]);
  if(n>16000000||total+n>48000000)fail();
  if(method===0){if(c!==n)fail();}else{
  const reader=new Blob([b.subarray(d,d+c)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();let actual=0;
