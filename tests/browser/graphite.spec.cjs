@@ -453,6 +453,8 @@ test("Mobile integrations separate recent coverage, archive and webhook registra
  await page.locator("[data-conn-open=tg]").click();
  await expect(center).toContainText("Приём настроен");
  await expect(center).not.toContainText("Включить получение сообщений Telegram");
+ await expect(center.getByRole("button",{name:"Повторно активировать вебхук Telegram"})).toBeVisible();
+ await expect(center.locator('[data-connect-action="telegram/activate"]')).toHaveCount(1);
 });
 
 test("Mobile version check detects stale HTML and only reloads on confirmation",async({page})=>{
